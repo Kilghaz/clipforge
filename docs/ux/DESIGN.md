@@ -106,7 +106,9 @@ not belong in a desktop app.
 - **Dialogs are rare.** Prefer inline editing, inspector panels and toasts.
   A dialog is used for irreversible confirmations. Export and Settings have
   their own non-modal windows (`ui/export_window.slint`,
-  `ui/settings_window.slint`) so the editor stays usable next to them. Button order follows the platform: Windows `[OK] [Cancel]`,
+  `ui/settings_window.slint`) so the editor stays usable next to them;
+  Settings and Projects are owned by the main window (they stay above it,
+  not above other apps; `clipforge_platform::window::keep_above`). Button order follows the platform: Windows `[OK] [Cancel]`,
   macOS `[Cancel] [OK]`; the primary action is named after the verb
   ("Export", not "OK").
 - **Empty states explain and offer the next step**: what this area is, why

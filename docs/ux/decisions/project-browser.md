@@ -21,6 +21,10 @@ titles over file names).
 
 - Its own window ("Projects"), like Export and Settings; the editor stays
   behind it. Closing it keeps the current project.
+- Projects and Settings always stay above the main window (user request,
+  2026-09-30): owned windows on Windows, child windows on macOS (they
+  move with the main window there), never "always on top" of other apps.
+- The main window's title is "<project title> – ClipForge".
 - Header: search (title), sort (Last modified, Event date, Title,
   Created), "Open a file…", primary "New project".
 - Cards in a grid: cover (first photo or video of the project), title,

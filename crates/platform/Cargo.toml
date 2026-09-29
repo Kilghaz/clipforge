@@ -9,6 +9,14 @@ publish.workspace = true
 [dependencies]
 directories.workspace = true
 thiserror.workspace = true
+# Tool windows above the main window (same versions winit already uses).
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.5"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -1245,3 +1245,6 @@ msgstr "Das Projekt wird entfernt. Ihre Fotos, Videos und Musik bleiben, wo sie 
 
 msgid "Delete"
 msgstr "Löschen"
+
+msgid "{} – ClipForge"
+msgstr "{} – ClipForge"

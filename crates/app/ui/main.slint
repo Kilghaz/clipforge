@@ -41,7 +41,8 @@ export component MainWindow inherits Window {
     // (Button behind ActionButton, ComboBox, Switch, LineEdit) match our
     // own controls. Without it Slint falls back to 12 px (DESIGN.md §2).
     default-font-size: Theme.font-body;
-    title: @tr("ClipForge");
+    // The project's title first (Windows "document – app" convention).
+    title: EditorState.project-title == "" ? @tr("ClipForge") : @tr("{} – ClipForge", EditorState.project-title);
     preferred-width: 1400px;
     preferred-height: 860px;
     min-width: 900px;

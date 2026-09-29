@@ -21,6 +21,7 @@ mod player;
 mod preview_worker;
 mod projects;
 mod projects_ui;
+mod reentry;
 mod session;
 mod settings;
 mod text_view;
@@ -117,18 +118,33 @@ fn main() -> Result<()> {
             }
         });
         let weak = settings_window.as_weak();
+        let main = window.as_weak();
         settings_window.on_close_window(move || {
-            if let Some(w) = weak.upgrade() {
+            if let (Some(w), Some(m)) = (weak.upgrade(), main.upgrade()) {
+                window_chrome::release_from_main(w.window(), m.window());
                 let _ = w.hide();
             }
         });
+        // The title bar's close button too: let go of the main window first.
         let weak = settings_window.as_weak();
+        let main = window.as_weak();
+        settings_window.window().on_close_requested(move || {
+            if let (Some(w), Some(m)) = (weak.upgrade(), main.upgrade()) {
+                window_chrome::release_from_main(w.window(), m.window());
+            }
+            slint::CloseRequestResponse::HideWindow
+        });
+        let weak = settings_window.as_weak();
+        let main = window.as_weak();
         window.global::<ui::Shell>().on_open_settings(move || {
             if let Some(w) = weak.upgrade() {
                 if let Err(e) = w.show() {
                     warn!(error = %e, "cannot show the settings window");
                 }
                 window_chrome::dark_title_bar(w.window());
+                if let Some(m) = main.upgrade() {
+                    window_chrome::keep_above_main(w.window(), m.window());
+                }
             }
         });
     }
@@ -188,6 +204,7 @@ fn main() -> Result<()> {
             again();
         });
         let weak = settings_window.as_weak();
+        let main = window.as_weak();
         window.global::<ui::Shell>().on_open_settings(move || {
             refresh();
             if let Some(w) = weak.upgrade() {
@@ -195,6 +212,9 @@ fn main() -> Result<()> {
                     warn!(error = %e, "cannot show the settings window");
                 }
                 window_chrome::dark_title_bar(w.window());
+                if let Some(m) = main.upgrade() {
+                    window_chrome::keep_above_main(w.window(), m.window());
+                }
             }
         });
     }

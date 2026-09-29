@@ -12,6 +12,7 @@ pub mod cloud;
 pub mod codecs;
 pub mod dirs;
 pub mod reveal;
+pub mod window;
 
 pub use cloud::{CloudStatus, IcloudStub, cloud_status, hydrate, icloud_stub};
 pub use codecs::{HEVC_STORE_URI, hevc_playback};

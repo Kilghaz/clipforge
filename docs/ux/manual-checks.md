@@ -372,3 +372,11 @@ Things CI cannot verify. Run before tagging a milestone.
       folder; "Open a file…" copies an outside project in.
 - [ ] Save a copy… writes a file elsewhere; the open project stays in the
       projects folder. Export suggests "<title>.mp4".
+- [ ] Settings and Projects stay above the main window when you click the
+      main window, but not above other apps; closing them with the title
+      bar button and reopening works; on macOS they do not pop back up
+      when the main window is clicked after closing.
+- [ ] The window title shows "<project title> – ClipForge" and follows a
+      rename.
+- [ ] With a file dialog open (Add files…, Save a copy…, Export…), wait a
+      few seconds: no crash, the library keeps updating after it closes.

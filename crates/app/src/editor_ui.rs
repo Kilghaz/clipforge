@@ -30,6 +30,7 @@ use crate::format;
 use crate::lru::ByteLru;
 use crate::player::Player;
 use crate::preview_worker::PreviewWorker;
+use crate::reentry::run_or_defer;
 use crate::session;
 use crate::ui::{EditorState, ExportState, ExportWindow, MainWindow, TimelineClip};
 
@@ -580,8 +581,12 @@ impl EditorController {
         {
             let inner = Rc::clone(&inner);
             timer.start(TimerMode::Repeated, Duration::from_millis(16), move || {
-                let mut i = inner.borrow_mut();
-                i.tick();
+                // A native modal loop (file dialog, menu, a window being
+                // created) can fire timers while the editor is busy further
+                // down the stack: skip this tick then.
+                if let Ok(mut i) = inner.try_borrow_mut() {
+                    i.tick();
+                }
             });
         }
         inner.borrow_mut().sync_all();
@@ -594,27 +599,27 @@ impl EditorController {
     /// Closure handles for other controllers.
     pub(crate) fn add_media_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
         let inner = Rc::clone(&self.inner);
-        Rc::new(move |ids| inner.borrow_mut().add_media(&ids))
+        Rc::new(move |ids| run_or_defer(&inner, move |i| i.add_media(&ids)))
     }
 
     /// Drag hover from the library: `Some(x)` in strip content pixels shows
     /// the drop marker, `None` hides it.
     pub(crate) fn drop_hover_handle(&self) -> Rc<dyn Fn(Option<f32>)> {
         let inner = Rc::clone(&self.inner);
-        Rc::new(move |x| inner.borrow_mut().library_drop_hover(x))
+        Rc::new(move |x| run_or_defer(&inner, move |i| i.library_drop_hover(x)))
     }
 
     /// Drop from the library at strip content x.
     pub(crate) fn drop_insert_handle(&self) -> Rc<dyn Fn(Vec<MediaId>, f32)> {
         let inner = Rc::clone(&self.inner);
-        Rc::new(move |ids, x| inner.borrow_mut().insert_media_at_x(&ids, x))
+        Rc::new(move |ids, x| run_or_defer(&inner, move |i| i.insert_media_at_x(&ids, x)))
     }
 
     /// The library fixed items (capture date, rotation): clips of the open
     /// project follow, as one undo step.
     pub(crate) fn media_fixed_handle(&self) -> Rc<dyn Fn(Vec<clipforge_core::MediaRef>)> {
         let inner = Rc::clone(&self.inner);
-        Rc::new(move |refs| inner.borrow_mut().media_fixed(refs))
+        Rc::new(move |refs| run_or_defer(&inner, move |i| i.media_fixed(refs)))
     }
 
     /// The projects folder, shared with the project browser.
@@ -641,16 +646,17 @@ impl EditorController {
         let retitle = Rc::clone(&self.inner);
         ProjectHandles {
             retitle: Rc::new(move |title| {
-                let mut i = retitle.borrow_mut();
-                let event_date_ms = i.project.event_date_ms;
-                i.apply(Command::SetProjectInfo {
-                    title,
-                    event_date_ms,
+                run_or_defer(&retitle, move |i| {
+                    let event_date_ms = i.project.event_date_ms;
+                    i.apply(Command::SetProjectInfo {
+                        title,
+                        event_date_ms,
+                    });
+                    i.save_managed();
                 });
-                i.save_managed();
             }),
-            open: Rc::new(move |path| open.borrow_mut().open_project_path(path)),
-            new: Rc::new(move || new.borrow_mut().new_project()),
+            open: Rc::new(move |path| run_or_defer(&open, move |i| i.open_project_path(path))),
+            new: Rc::new(move || run_or_defer(&new, Inner::new_project)),
             current: Rc::new(move || {
                 current
                     .try_borrow()
@@ -666,11 +672,12 @@ impl EditorController {
                 })
             },
             deleted: Rc::new(move |path| {
-                let mut i = forget.borrow_mut();
-                if i.project_path.as_deref() == Some(path.as_path()) {
-                    i.project_path = None;
-                    i.new_project();
-                }
+                run_or_defer(&forget, move |i| {
+                    if i.project_path.as_deref() == Some(path.as_path()) {
+                        i.project_path = None;
+                        i.new_project();
+                    }
+                });
             }),
         }
     }
@@ -684,7 +691,7 @@ impl EditorController {
 
     pub(crate) fn preview_thumb_handle(&self) -> Rc<dyn Fn(MediaId, PathBuf)> {
         let inner = Rc::clone(&self.inner);
-        Rc::new(move |id, path| inner.borrow_mut().load_preview_image(id, &path))
+        Rc::new(move |id, path| run_or_defer(&inner, move |i| i.load_preview_image(id, &path)))
     }
 
     /// Opens the project at `path` (command line, "Open with").

@@ -75,9 +75,16 @@ impl ProjectsController {
             i.sort = SortBy::from_index(idx);
             i.show_list();
         });
-        on!(on_close_window, |i| {
-            let _ = i.window.hide();
-        });
+        on!(on_close_window, |i| i.hide());
+        {
+            let inner = Rc::clone(&inner);
+            window.window().on_close_requested(move || {
+                if let Ok(i) = inner.try_borrow() {
+                    i.release();
+                }
+                slint::CloseRequestResponse::HideWindow
+            });
+        }
         // Editor calls below may call back into the browser; release the
         // borrow first.
         {
@@ -89,7 +96,7 @@ impl ProjectsController {
                 };
                 if let Some(path) = path {
                     open(path);
-                    let _ = inner.borrow().window.hide();
+                    inner.borrow().hide();
                 }
             });
         }
@@ -98,7 +105,7 @@ impl ProjectsController {
             window.on_new_project(move || {
                 let new = Rc::clone(&inner.borrow().editor.new);
                 new();
-                let _ = inner.borrow().window.hide();
+                inner.borrow().hide();
             });
         }
         {
@@ -112,7 +119,7 @@ impl ProjectsController {
                 };
                 let open = Rc::clone(&inner.borrow().editor.open);
                 open(file);
-                let _ = inner.borrow().window.hide();
+                inner.borrow().hide();
             });
         }
         {
@@ -189,7 +196,7 @@ impl ProjectsController {
             // asks the editor for its current project.
             let inner = Rc::clone(&inner);
             slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                inner.borrow_mut().show();
+                crate::reentry::run_or_defer(&inner, Inner::show);
             });
         })
     }
@@ -210,6 +217,21 @@ impl Inner {
             warn!(error = %e, "cannot show the projects window");
         }
         crate::window_chrome::dark_title_bar(self.window.window());
+        // Above the main window, not above other apps.
+        if let Some(main) = self.main.upgrade() {
+            crate::window_chrome::keep_above_main(self.window.window(), main.window());
+        }
+    }
+
+    fn release(&self) {
+        if let Some(main) = self.main.upgrade() {
+            crate::window_chrome::release_from_main(self.window.window(), main.window());
+        }
+    }
+
+    fn hide(&self) {
+        self.release();
+        let _ = self.window.hide();
     }
 
     fn path_at(&self, idx: i32) -> Option<PathBuf> {

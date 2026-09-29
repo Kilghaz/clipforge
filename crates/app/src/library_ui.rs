@@ -25,6 +25,7 @@ use crate::library_view::{
     self, GridNav, GridSelection, KeyMode, ThumbWindow, ViewState, columns_for_width, grid_nav,
     row_count, row_of,
 };
+use crate::reentry::run_or_defer;
 use crate::ui::{
     Crumb, FolderCell, FolderChoice, GridRow, InspectorInfo, LibraryState, MainWindow, MediaCell,
     Shell, TagChip, TagView,
@@ -149,8 +150,26 @@ impl LibraryController {
                 });
             }};
         }
-        on!(on_add_files, |i| i.add_files());
-        on!(on_add_folder, |i| i.add_folder());
+        // File dialogs run a native modal loop: pick first, without holding
+        // the controller, then import.
+        {
+            let inner = Rc::clone(&inner);
+            state.on_add_files(move || {
+                let exts: Vec<&str> = MediaKind::supported_extensions().collect();
+                let picked = rfd::FileDialog::new()
+                    .add_filter("Media", &exts)
+                    .pick_files()
+                    .unwrap_or_default();
+                inner.borrow().start_import(picked);
+            });
+        }
+        {
+            let inner = Rc::clone(&inner);
+            state.on_add_folder(move || {
+                let picked = rfd::FileDialog::new().pick_folders().unwrap_or_default();
+                inner.borrow().start_import(picked);
+            });
+        }
         on!(on_search_changed, |i, text| {
             i.view.search = text.to_string();
             i.mark_dirty();
@@ -299,7 +318,11 @@ impl LibraryController {
         {
             let inner = Rc::clone(&inner);
             timer.start(TimerMode::Repeated, Duration::from_millis(40), move || {
-                let mut i = inner.borrow_mut();
+                // Skip the tick when a native modal loop runs while the
+                // library is busy further down the stack (see editor timer).
+                let Ok(mut i) = inner.try_borrow_mut() else {
+                    return;
+                };
                 i.poll_width();
                 i.pump_events();
                 if i.dirty && i.last_refresh.elapsed() >= REFRESH_INTERVAL {
@@ -348,19 +371,14 @@ impl LibraryController {
     /// The editor reports which items the open project uses.
     pub(crate) fn used_handle(&self) -> Rc<dyn Fn(HashSet<MediaId>)> {
         let inner = Rc::clone(&self.inner);
-        Rc::new(move |used| {
-            // Called from inside editor updates; never re-enter a borrow.
-            if let Ok(mut i) = inner.try_borrow_mut() {
-                i.set_used(used);
-            }
-        })
+        Rc::new(move |used| run_or_defer(&inner, move |i| i.set_used(used)))
     }
 
     /// A cloneable closure that starts an import; for event hooks that
     /// outlive borrows of the controller.
     pub(crate) fn import_handle(&self) -> Rc<dyn Fn(Vec<PathBuf>)> {
         let inner = Rc::clone(&self.inner);
-        Rc::new(move |paths| inner.borrow().start_import(paths))
+        Rc::new(move |paths| run_or_defer(&inner, move |i| i.start_import(paths)))
     }
 }
 
@@ -1380,20 +1398,6 @@ impl Inner {
         if !refs.is_empty() {
             hook(refs);
         }
-    }
-
-    fn add_files(&self) {
-        let exts: Vec<&str> = MediaKind::supported_extensions().collect();
-        let picked = rfd::FileDialog::new()
-            .add_filter("Media", &exts)
-            .pick_files()
-            .unwrap_or_default();
-        self.start_import(picked);
-    }
-
-    fn add_folder(&self) {
-        let picked = rfd::FileDialog::new().pick_folders().unwrap_or_default();
-        self.start_import(picked);
     }
 
     fn remove_selected(&mut self) {

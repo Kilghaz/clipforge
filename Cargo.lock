@@ -893,8 +893,11 @@ name = "clipforge-platform"
 version = "0.1.0"
 dependencies = [
  "directories",
+ "objc2 0.5.2",
+ "raw-window-handle",
  "tempfile",
  "thiserror 2.0.20",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
