@@ -48,6 +48,8 @@ export global ExportState {
     callback close();
     // Windows without the HEVC Video Extensions: say how to play the file.
     in-out property <bool> export-hevc-hint;
+    // Videos that could not be decoded (shown black), comma separated.
+    in-out property <string> export-undecodable;
     // Timeline files that are only in the cloud (downloaded while exporting).
     in-out property <int> export-cloud-count;
     callback open-hevc-store();
@@ -277,6 +279,7 @@ export component ExportWindow inherits Window {
                         }
                         SecondaryText {
                             text: ExportState.export-status == 2 ? @tr("Saved {0} ({1})", ExportState.export-output-name, ExportState.export-size-text)
+                                : ExportState.export-status == 4 && ExportState.export-undecodable != "" ? @tr("Saved {0}, but these videos could not be decoded and are black: {1}", ExportState.export-output-name, ExportState.export-undecodable)
                                 : ExportState.export-status == 4 ? @tr("Saved {0}, but the file differs from the plan: {1}", ExportState.export-output-name, ExportState.export-message)
                                 : @tr("Export failed: {0}", ExportState.export-message);
                             color: Theme.text;

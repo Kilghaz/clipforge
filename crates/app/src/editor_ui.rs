@@ -114,7 +114,8 @@ struct TrimState {
 enum ExportEvent {
     Progress(f32),
     /// The report and what ffprobe found wrong with the file (empty: fine).
-    Finished(Result<(clipforge_export::ExportReport, Vec<String>), String>),
+    /// Also the names of videos that could not be decoded (shown black).
+    Finished(Result<(clipforge_export::ExportReport, Vec<String>, Vec<String>), String>),
 }
 
 struct ExportRun {
@@ -1323,6 +1324,21 @@ impl Inner {
             self.last_prune = now;
             self.preview.player.prune();
         }
+        // Videos whose decoder kept failing: say which, show the placeholder.
+        for id in self.preview.player.take_broken() {
+            let name = self
+                .project
+                .media_ref(id)
+                .map_or_else(String::new, |m| m.name.clone());
+            self.preview_dirty = true;
+            self.status_since = Some(now);
+            if let Some(w) = self.state() {
+                let strings = w.global::<crate::ui::Strings>();
+                strings.set_name(name.into());
+                w.global::<EditorState>()
+                    .set_status_text(strings.get_video_broken());
+            }
+        }
         if self.preview_dirty && now - self.last_preview >= PREVIEW_MIN_INTERVAL {
             self.render_preview();
         }
@@ -1912,7 +1928,16 @@ impl Inner {
                         audio.is_some(),
                         &report.output,
                     );
-                    (report, problems.iter().map(ToString::to_string).collect())
+                    let undecodable = sources
+                        .undecodable()
+                        .into_iter()
+                        .filter_map(|id| project.media_ref(id).map(|m| m.name.clone()))
+                        .collect();
+                    (
+                        report,
+                        problems.iter().map(ToString::to_string).collect(),
+                        undecodable,
+                    )
                 });
                 let _ = tx.send(ExportEvent::Finished(result.map_err(|e| e.to_string())));
                 Ok(())
@@ -1923,6 +1948,7 @@ impl Inner {
             started: std::time::Instant::now(),
         });
         s.set_export_message(SharedString::default());
+        s.set_export_undecodable(SharedString::default());
         self.set_export_status(1);
         self.set_export_progress(0.0, -1);
         self.set_export_unseen(false);
@@ -1960,9 +1986,11 @@ impl Inner {
                         left.map_or(-1, |m| i32::try_from(m).unwrap_or(-1)),
                     );
                 }
-                ExportEvent::Finished(Ok((report, problems))) => {
-                    info!(?report, ?problems, "export finished");
-                    self.set_export_status(if problems.is_empty() { 2 } else { 4 });
+                ExportEvent::Finished(Ok((report, problems, undecodable))) => {
+                    info!(?report, ?problems, ?undecodable, "export finished");
+                    let clean = problems.is_empty() && undecodable.is_empty();
+                    self.set_export_status(if clean { 2 } else { 4 });
+                    s.set_export_undecodable(undecodable.join(", ").into());
                     self.set_export_progress(1.0, -1);
                     s.set_export_output_name(
                         report

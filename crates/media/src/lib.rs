@@ -19,6 +19,7 @@ pub mod image_backend;
 pub mod info;
 pub mod kind;
 pub mod probe;
+mod process;
 pub mod stream;
 
 pub use backends::Backends;

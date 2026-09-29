@@ -15,6 +15,9 @@ pub enum MediaError {
     ToolMissing { tool: String, detail: String },
     #[error("{tool} failed: {detail}")]
     ToolFailed { tool: String, detail: String },
+    /// The watchdog stopped a process that delivered nothing for too long.
+    #[error("{tool} stopped responding (nothing for {seconds} s)")]
+    ToolStalled { tool: String, seconds: u64 },
 }
 
 impl MediaError {

@@ -191,3 +191,11 @@ GpuCompositor::render_hlg ─► Frame16 ─► Yuv420::from_frame16 (10-bit BT.
   the `session.running` marker (left behind = the last session crashed) and
   the panic hook that writes `crash-<ms>.log`. Every start resumes the last
   session; after a crash the editor shows an `InfoBar`.
+- **Watchdog:** `media::process::Process` runs every streaming ffmpeg
+  (video and audio) with a watchdog thread: a read that waits longer than
+  60 s (first data) or 15 s (later) kills the process and fails with
+  `MediaError::ToolStalled`; a non-zero exit at end of output is
+  `ToolFailed`, not the end of the video. The preview (`Player`) and the
+  export (`FileSources`) give a video up after three failures in a row: it
+  shows black / the placeholder, the status line or the export result
+  names it.

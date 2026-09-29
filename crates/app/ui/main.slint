@@ -17,6 +17,9 @@ export global Strings {
     in-out property <int> count;
     out property <string> added-clips: @tr("Added {} items to the timeline", self.count);
     out property <string> skipped-items: @tr("{} items skipped (not read yet or unreadable)", self.count);
+    // A file name for messages that need one.
+    in-out property <string> name;
+    out property <string> video-broken: @tr("\"{0}\" could not be decoded and shows as black.", self.name);
     out property <string> skipped-cloud: @tr("{0} files are not downloaded yet. Select them and choose Download.", self.count);
     out property <string> added-songs: @tr("Added {} songs to the music", self.count);
     out property <string> opening-title: @tr("My slideshow");

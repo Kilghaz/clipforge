@@ -40,7 +40,15 @@ pub struct FileSources {
     infos: Mutex<HashMap<MediaId, Option<MediaInfo>>>,
     /// One streaming reader per video, reopened when a request goes backwards.
     readers: Mutex<HashMap<MediaId, VideoReader>>,
+    /// Decoder failures in a row per video.
+    failures: Mutex<HashMap<MediaId, u32>>,
+    /// Videos given up after `MAX_DECODE_FAILURES`: rendered black, not
+    /// reopened for every frame (a hung decoder costs the watchdog limit).
+    undecodable: Mutex<std::collections::BTreeSet<MediaId>>,
 }
+
+/// Decoder failures in a row after which a video is given up.
+pub const MAX_DECODE_FAILURES: u32 = 3;
 
 impl std::fmt::Debug for FileSources {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -66,6 +74,35 @@ impl FileSources {
             cache: Mutex::new(HashMap::new()),
             infos: Mutex::new(HashMap::new()),
             readers: Mutex::new(HashMap::new()),
+            failures: Mutex::new(HashMap::new()),
+            undecodable: Mutex::new(std::collections::BTreeSet::new()),
+        }
+    }
+
+    /// Videos that could not be decoded (shown black in the export).
+    #[must_use]
+    pub fn undecodable(&self) -> Vec<MediaId> {
+        self.undecodable
+            .lock()
+            .map(|u| u.iter().copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// Counts a failure; gives the video up after `MAX_DECODE_FAILURES`.
+    fn failed(&self, media: MediaId, error: &clipforge_media::MediaError) {
+        let count = self.failures.lock().map_or(MAX_DECODE_FAILURES, |mut f| {
+            let n = f.entry(media).or_insert(0);
+            *n += 1;
+            *n
+        });
+        tracing::warn!(%media, count, %error, "video decoding failed");
+        if let Ok(mut readers) = self.readers.lock() {
+            readers.remove(&media);
+        }
+        if count >= MAX_DECODE_FAILURES
+            && let Ok(mut u) = self.undecodable.lock()
+        {
+            u.insert(media);
         }
     }
 
@@ -109,6 +146,9 @@ impl FileSources {
     /// reader while the requests move forward.
     fn frame(&self, media: MediaId, source_time: Ticks, max_edge: u32) -> Option<VideoFrame> {
         let cli = self.ffmpeg.as_ref()?;
+        if self.undecodable.lock().ok()?.contains(&media) {
+            return None;
+        }
         let path = self.paths.get(&media)?;
         let info = self.info(media)?;
         let (dw, dh) = info.display_size()?;
@@ -119,11 +159,31 @@ impl FileSources {
             !r.can_reach(source_time) || rw.max(rh) < wanted_edge
         });
         if needs_new {
-            let reader = VideoReader::open(cli, path, &info, source_time, max_edge).ok()?;
-            readers.insert(media, reader);
+            match VideoReader::open(cli, path, &info, source_time, max_edge) {
+                Ok(reader) => {
+                    readers.insert(media, reader);
+                }
+                Err(e) => {
+                    drop(readers);
+                    self.failed(media, &e);
+                    return None;
+                }
+            }
         }
         let reader = readers.get_mut(&media)?;
-        reader.frame_at(source_time).ok()?
+        match reader.frame_at(source_time) {
+            Ok(frame) => {
+                if let Ok(mut f) = self.failures.lock() {
+                    f.remove(&media);
+                }
+                frame
+            }
+            Err(e) => {
+                drop(readers);
+                self.failed(media, &e);
+                None
+            }
+        }
     }
 }
 
@@ -222,6 +282,50 @@ mod tests {
             "parallel tone map 4K: {:.1} ms/frame",
             start.elapsed().as_secs_f64() * 200.0
         );
+    }
+
+    /// A video whose decoder always crashes is given up after three tries
+    /// and then costs nothing per frame.
+    #[test]
+    #[cfg(unix)]
+    fn a_video_that_keeps_failing_is_given_up() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("ffmpeg");
+        std::fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut v = media_ref(dir.path().join("clip.mov"));
+        v.kind = RefKind::Video;
+        let mut p = Project::new();
+        p.media.insert(v.id, v.clone());
+        let mut s = FileSources::for_project(&p, Backends::new(None));
+        s.ffmpeg = Some(FfmpegCli::new(clipforge_media::FfmpegLocation {
+            ffmpeg: script.clone(),
+            ffprobe: script,
+        }));
+        s.infos.lock().unwrap().insert(
+            v.id,
+            Some(MediaInfo {
+                kind: clipforge_media::MediaKind::Video,
+                width: Some(64),
+                height: Some(36),
+                rotation: clipforge_media::Rotation::None,
+                duration: Some(Ticks::SECOND),
+                frame_rate: Some(FrameRate::FPS_30),
+                has_audio: false,
+                transfer: clipforge_media::ColorTransfer::Sdr,
+                captured_at_ms: None,
+                codec: "h264".into(),
+            }),
+        );
+        for _ in 0..MAX_DECODE_FAILURES {
+            assert!(s.video_frame(v.id, Ticks::ZERO, 64).is_none());
+        }
+        assert_eq!(s.undecodable(), [v.id]);
+        // Given up: no more processes.
+        std::fs::remove_file(dir.path().join("ffmpeg")).unwrap();
+        assert!(s.video_frame(v.id, Ticks::ZERO, 64).is_none());
+        assert_eq!(s.undecodable(), [v.id]);
     }
 
     fn fixture(name: &str) -> PathBuf {

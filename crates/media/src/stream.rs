@@ -2,11 +2,11 @@
 //!
 //! A [`VideoReader`] streams raw RGBA frames at a requested size from a
 //! start time; an [`AudioReader`] streams interleaved stereo `f32` PCM at
-//! 48 kHz. Both kill their child process on drop.
+//! 48 kHz. Both kill their child process on drop, and a watchdog kills it
+//! when a read waits too long (`crate::process`).
 
-use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use clipforge_core::{FrameRate, Ticks};
@@ -16,6 +16,7 @@ use crate::ffmpeg_cli::FfmpegCli;
 use crate::info::MediaInfo;
 use crate::kind::ColorTransfer;
 use crate::probe::{DecodedImage, fit_within};
+use crate::process::Process;
 
 /// A decoded video frame. SDR sources arrive as 8-bit RGBA ready to show;
 /// HDR sources (HLG, PQ) as 16-bit BT.2020 RGB in their own transfer, for
@@ -93,7 +94,7 @@ fn seconds(t: Ticks) -> String {
     format!("{:.6}", t.as_seconds_f64().max(0.0))
 }
 
-fn spawn(cli: &FfmpegCli, args: &[String], path: &Path) -> Result<Child> {
+pub(crate) fn spawn(cli: &FfmpegCli, args: &[String], path: &Path) -> Result<Child> {
     Command::new(&cli.location().ffmpeg)
         .args(args)
         .stdin(Stdio::null())
@@ -108,8 +109,8 @@ fn spawn(cli: &FfmpegCli, args: &[String], path: &Path) -> Result<Child> {
 
 /// Streams video frames in presentation order from `start`.
 pub struct VideoReader {
-    child: Child,
-    out: BufReader<ChildStdout>,
+    /// The ffmpeg child, watched: a stalled read kills it.
+    proc: Process,
     width: u32,
     height: u32,
     frame_rate: FrameRate,
@@ -210,14 +211,8 @@ impl VideoReader {
             pix_fmt.into(),
             "pipe:1".into(),
         ]);
-        let mut child = spawn(cli, &args, path)?;
-        let stdout = child.stdout.take().ok_or_else(|| MediaError::ToolFailed {
-            tool: "ffmpeg".into(),
-            detail: "no stdout".into(),
-        })?;
         Ok(VideoReader {
-            child,
-            out: BufReader::with_capacity(1 << 20, stdout),
+            proc: Process::spawn(cli, &args, path, 1 << 20)?,
             width,
             height,
             frame_rate,
@@ -242,14 +237,8 @@ impl VideoReader {
         tracing::warn!(path = %path.display(), "hardware decoding produced no frames; using software");
         HWACCEL_BROKEN.store(true, Ordering::Relaxed);
         let fresh = Self::open_with(&cli, &path, &info, self.start, max_edge, None)?;
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        // Take the new process over; `fresh` must not kill it on drop.
-        let mut fresh = std::mem::ManuallyDrop::new(fresh);
-        std::mem::swap(&mut self.child, &mut fresh.child);
-        std::mem::swap(&mut self.out, &mut fresh.out);
-        // The old (dead) child now sits in `fresh`; reap it explicitly.
-        let _ = fresh.child.wait();
+        // The old process is killed and reaped as it drops.
+        self.proc = fresh.proc;
         self.finished = false;
         Ok(true)
     }
@@ -257,6 +246,12 @@ impl VideoReader {
     #[must_use]
     pub fn size(&self) -> (u32, u32) {
         (self.width, self.height)
+    }
+
+    /// Changes how long the watchdog lets the first and later reads wait
+    /// before it kills ffmpeg (defaults 60 s and 15 s).
+    pub fn set_stall_limits(&self, first: std::time::Duration, next: std::time::Duration) {
+        self.proc.set_limits(first, next);
     }
 
     /// Presentation time of the next frame to be read.
@@ -283,7 +278,7 @@ impl VideoReader {
             pixels * 4
         };
         let mut bytes = vec![0u8; len];
-        match self.out.read_exact(&mut bytes) {
+        match self.proc.read_exact(&mut bytes) {
             Ok(()) => {
                 let pts = self.next_pts();
                 self.next += 1;
@@ -308,17 +303,19 @@ impl VideoReader {
                 self.last = Some((pts, img.clone()));
                 Ok(Some(img))
             }
-            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && !self.proc.stalled() => {
                 if self.fall_back_to_software()? {
                     return self.next_frame();
                 }
                 self.finished = true;
+                // A crash mid-stream must not look like the end of the video.
+                self.proc.finish()?;
                 Ok(None)
             }
-            Err(e) => Err(MediaError::ToolFailed {
-                tool: "ffmpeg".into(),
-                detail: e.to_string(),
-            }),
+            Err(e) => {
+                self.finished = true;
+                Err(self.proc.failure(&e))
+            }
         }
     }
 
@@ -355,17 +352,9 @@ impl VideoReader {
     }
 }
 
-impl Drop for VideoReader {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
 /// Streams interleaved stereo `f32` samples at 48 kHz from `start`.
 pub struct AudioReader {
-    child: Child,
-    out: BufReader<ChildStdout>,
+    proc: Process,
     finished: bool,
     /// Samples (per channel) delivered so far.
     position: u64,
@@ -400,14 +389,8 @@ impl AudioReader {
             "f32le".into(),
             "pipe:1".into(),
         ];
-        let mut child = spawn(cli, &args, path)?;
-        let stdout = child.stdout.take().ok_or_else(|| MediaError::ToolFailed {
-            tool: "ffmpeg".into(),
-            detail: "no stdout".into(),
-        })?;
         Ok(AudioReader {
-            child,
-            out: BufReader::with_capacity(1 << 16, stdout),
+            proc: Process::spawn(cli, &args, path, 1 << 16)?,
             finished: false,
             position: 0,
             start,
@@ -425,18 +408,24 @@ impl AudioReader {
         let mut bytes = vec![0u8; want * 4];
         let mut filled = 0;
         while filled < bytes.len() {
-            match self.out.read(&mut bytes[filled..]) {
+            match self.proc.read(&mut bytes[filled..]) {
                 Ok(0) => {
                     self.finished = true;
+                    if self.position > 0 || filled > 0 {
+                        // A crash mid-stream must not sound like the end.
+                        self.proc.finish()?;
+                    } else if self.proc.stalled() {
+                        return Err(self.proc.failure(&std::io::ErrorKind::TimedOut.into()));
+                    }
+                    // No data and a failed exit: the file has no audio
+                    // stream (ffmpeg refuses to write an empty output).
                     break;
                 }
                 Ok(n) => filled += n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted && !self.proc.stalled() => {}
                 Err(e) => {
-                    return Err(MediaError::ToolFailed {
-                        tool: "ffmpeg".into(),
-                        detail: e.to_string(),
-                    });
+                    self.finished = true;
+                    return Err(self.proc.failure(&e));
                 }
             }
         }
@@ -454,13 +443,6 @@ impl AudioReader {
         #[allow(clippy::cast_possible_wrap)]
         let samples = self.position as i64;
         self.start + Ticks::from_samples(samples, AUDIO_SAMPLE_RATE)
-    }
-}
-
-impl Drop for AudioReader {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
     }
 }
 
@@ -621,5 +603,91 @@ mod tests {
             "{} distinct 12-bit levels",
             levels.len()
         );
+    }
+
+    /// A stand-in for ffmpeg: a shell script with `body`.
+    #[cfg(unix)]
+    fn fake_ffmpeg(body: &str) -> (tempfile::TempDir, FfmpegCli, MediaInfo) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("ffmpeg");
+        std::fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cli = FfmpegCli::new(crate::ffmpeg_cli::FfmpegLocation {
+            ffmpeg: script.clone(),
+            ffprobe: script,
+        });
+        let info = MediaInfo {
+            kind: crate::kind::MediaKind::Video,
+            width: Some(64),
+            height: Some(36),
+            rotation: crate::info::Rotation::None,
+            duration: Some(Ticks::SECOND),
+            frame_rate: Some(FrameRate::FPS_30),
+            has_audio: false,
+            transfer: ColorTransfer::Sdr,
+            captured_at_ms: None,
+            codec: "h264".into(),
+        };
+        (dir, cli, info)
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_hung_decoder_is_killed_and_reported() {
+        let (_dir, cli, info) = fake_ffmpeg("sleep 30");
+        let mut r =
+            VideoReader::open_with(&cli, Path::new("x.mov"), &info, Ticks::ZERO, 64, None).unwrap();
+        r.set_stall_limits(
+            std::time::Duration::from_millis(300),
+            std::time::Duration::from_millis(300),
+        );
+        let started = std::time::Instant::now();
+        let err = r.next_frame().unwrap_err();
+        assert!(matches!(err, MediaError::ToolStalled { .. }), "{err}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(r.next_frame().unwrap(), None, "finished after the stall");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_crashed_decoder_is_an_error_not_the_end_of_the_video() {
+        let (_dir, cli, info) = fake_ffmpeg("exit 3");
+        let mut r =
+            VideoReader::open_with(&cli, Path::new("x.mov"), &info, Ticks::ZERO, 64, None).unwrap();
+        let err = r.next_frame().unwrap_err();
+        assert!(matches!(err, MediaError::ToolFailed { .. }), "{err}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_decoder_that_ends_cleanly_is_the_end_of_the_video() {
+        let (_dir, cli, info) = fake_ffmpeg("exit 0");
+        let mut r =
+            VideoReader::open_with(&cli, Path::new("x.mov"), &info, Ticks::ZERO, 64, None).unwrap();
+        assert_eq!(r.next_frame().unwrap(), None);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_hung_audio_decoder_is_killed_too() {
+        let (_dir, cli, _) = fake_ffmpeg("sleep 30");
+        let mut r = AudioReader::open(&cli, Path::new("x.m4a"), Ticks::ZERO).unwrap();
+        r.proc.set_limits(
+            std::time::Duration::from_millis(300),
+            std::time::Duration::from_millis(300),
+        );
+        let mut buf = [0f32; 64];
+        let err = r.read(&mut buf).unwrap_err();
+        assert!(matches!(err, MediaError::ToolStalled { .. }), "{err}");
+        // A crash after some samples is an error...
+        let (_dir2, cli2, _) =
+            fake_ffmpeg("printf '\\000\\000\\000\\000\\000\\000\\000\\000'; exit 2");
+        let mut crashed = AudioReader::open(&cli2, Path::new("x.m4a"), Ticks::ZERO).unwrap();
+        assert!(crashed.read(&mut buf).is_err(), "crash is an error");
+        // ...a failed exit without any data means "no audio stream".
+        let (_dir3, cli3, _) = fake_ffmpeg("exit 234");
+        let mut silent = AudioReader::open(&cli3, Path::new("x.m4a"), Ticks::ZERO).unwrap();
+        assert_eq!(silent.read(&mut buf).unwrap(), 0);
     }
 }

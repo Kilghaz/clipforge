@@ -958,3 +958,9 @@ msgstr "Es musste nichts wiederhergestellt werden."
 
 msgid "Show crash report"
 msgstr "Absturzbericht zeigen"
+
+msgid "\"{0}\" could not be decoded and shows as black."
+msgstr "„{0}“ konnte nicht dekodiert werden und bleibt schwarz."
+
+msgid "Saved {0}, but these videos could not be decoded and are black: {1}"
+msgstr "{0} gespeichert, aber diese Videos konnten nicht dekodiert werden und sind schwarz: {1}"

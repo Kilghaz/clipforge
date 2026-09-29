@@ -273,3 +273,6 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] Quit normally, start again: the same project, no InfoBar.
 - [ ] After a real crash (panic), "Show crash report" selects a
       `crash-*.log` in the data folder that names the version and error.
+- [ ] A broken video on the timeline (e.g. a truncated .mov): the preview
+      shows the placeholder, the status line names the file, the app stays
+      responsive; the export finishes and its result names the video.

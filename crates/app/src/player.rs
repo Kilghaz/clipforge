@@ -14,12 +14,15 @@ use clipforge_media::{
     AUDIO_CHANNELS, AUDIO_SAMPLE_RATE, AudioReader, FfmpegCli, MediaInfo, VideoReader,
 };
 use clipforge_render::SourceImage;
-use tracing::{debug, warn};
+use tracing::warn;
 
 /// Fetchers idle longer than this are shut down.
 const FETCHER_IDLE: Duration = Duration::from_secs(4);
 /// Requests further ahead than this reopen the reader instead of decoding through.
 const MAX_SKIP: Ticks = Ticks::from_seconds(3);
+/// Decoder failures in a row after which a video is given up for the
+/// session (a hung ffmpeg costs the watchdog limit every time).
+pub(crate) const MAX_DECODE_FAILURES: u32 = 3;
 /// Audio ring buffer size in stereo frames (0.4 s).
 const RING_FRAMES: usize = 19_200;
 
@@ -28,6 +31,8 @@ struct FetcherShared {
     latest: Mutex<Option<(Ticks, SourceImage)>>,
     changed: AtomicBool,
     stop: AtomicBool,
+    /// The decoder failed `MAX_DECODE_FAILURES` times in a row; given up.
+    broken: AtomicBool,
     cv: Condvar,
 }
 
@@ -50,6 +55,7 @@ impl FrameFetcher {
             latest: Mutex::new(None),
             changed: AtomicBool::new(false),
             stop: AtomicBool::new(false),
+            broken: AtomicBool::new(false),
             cv: Condvar::new(),
         });
         let worker = Arc::clone(&shared);
@@ -95,6 +101,7 @@ fn fetch_loop(
     max_edge: u32,
 ) {
     let mut reader: Option<VideoReader> = None;
+    let mut failures = 0u32;
     loop {
         let wanted = {
             let Ok(mut guard) = shared.wanted.lock() else {
@@ -118,8 +125,10 @@ fn fetch_loop(
             match VideoReader::open(cli, path, info, wanted, max_edge) {
                 Ok(r) => reader = Some(r),
                 Err(e) => {
-                    warn!(error = %e, "cannot open video for preview");
                     reader = None;
+                    if give_up(shared, &mut failures, "cannot open video for preview", &e) {
+                        return;
+                    }
                     continue;
                 }
             }
@@ -127,6 +136,7 @@ fn fetch_loop(
         if let Some(r) = reader.as_mut() {
             match r.frame_at(wanted) {
                 Ok(Some(img)) => {
+                    failures = 0;
                     // HDR video is tone mapped for the (SDR) preview.
                     let src = clipforge_export::sdr_frame(img);
                     if let Ok(mut l) = shared.latest.lock() {
@@ -136,12 +146,32 @@ fn fetch_loop(
                 }
                 Ok(None) => {}
                 Err(e) => {
-                    debug!(error = %e, "video read failed; will reopen");
                     reader = None;
+                    if give_up(shared, &mut failures, "video read failed; will reopen", &e) {
+                        return;
+                    }
                 }
             }
         }
     }
+}
+
+/// Counts a decoder failure; `true` (and the video flagged broken) once
+/// `MAX_DECODE_FAILURES` happened in a row.
+fn give_up(
+    shared: &FetcherShared,
+    failures: &mut u32,
+    what: &str,
+    e: &clipforge_media::MediaError,
+) -> bool {
+    *failures += 1;
+    warn!(error = %e, failures = *failures, "{what}");
+    if *failures >= MAX_DECODE_FAILURES {
+        shared.broken.store(true, Ordering::SeqCst);
+        shared.changed.store(true, Ordering::SeqCst);
+        return true;
+    }
+    false
 }
 
 /// True if playing from `from` would make any sound.
@@ -276,6 +306,8 @@ fn feed_loop(
 pub(crate) struct Player {
     cli: Option<FfmpegCli>,
     fetchers: Mutex<HashMap<MediaId, FrameFetcher>>,
+    /// Videos whose decoder kept failing; not reopened this session.
+    broken: Mutex<std::collections::HashSet<MediaId>>,
     audio: Mutex<Option<AudioOutput>>,
     audio_failed: AtomicBool,
     max_edge: u32,
@@ -292,6 +324,7 @@ impl Player {
         Player {
             cli,
             fetchers: Mutex::new(HashMap::new()),
+            broken: Mutex::new(std::collections::HashSet::new()),
             audio: Mutex::new(None),
             audio_failed: AtomicBool::new(false),
             max_edge,
@@ -307,6 +340,9 @@ impl Player {
         open: impl FnOnce() -> Option<(std::path::PathBuf, MediaInfo)>,
     ) -> Option<SourceImage> {
         let cli = self.cli.as_ref()?;
+        if self.broken.lock().ok()?.contains(&media) {
+            return None;
+        }
         let mut fetchers = self.fetchers.lock().ok()?;
         let f = match fetchers.entry(media) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
@@ -333,6 +369,24 @@ impl Player {
             changed |= f.shared.changed.swap(false, Ordering::SeqCst);
         }
         changed
+    }
+
+    /// Videos given up since the last call (their decoder kept failing);
+    /// they show the placeholder from now on.
+    pub(crate) fn take_broken(&self) -> Vec<MediaId> {
+        let (Ok(mut fetchers), Ok(mut broken)) = (self.fetchers.lock(), self.broken.lock()) else {
+            return Vec::new();
+        };
+        let newly: Vec<MediaId> = fetchers
+            .iter()
+            .filter(|(_, f)| f.shared.broken.load(Ordering::SeqCst))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in &newly {
+            fetchers.remove(id);
+            broken.insert(*id);
+        }
+        newly
     }
 
     /// Drops fetchers nobody asked for recently.
