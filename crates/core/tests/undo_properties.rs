@@ -294,19 +294,25 @@ fn concrete(op: &Op, p: &Project) -> Option<Command> {
             if idx.is_empty() {
                 return None;
             }
-            Command::SetGaps {
+            // 0 re-attaches; otherwise -1 s .. +3 s.
+            Command::SetOffsets {
                 entries: idx
                     .into_iter()
-                    .map(|i| (i, Ticks::from_seconds(i64::from(*secs))))
+                    .map(|i| {
+                        (
+                            i,
+                            (*secs > 0).then(|| Ticks::from_seconds(i64::from(*secs) - 2)),
+                        )
+                    })
                     .collect(),
             }
         }
-        // An in-place edit: a clip with a new gap and, for stills, a new
+        // An in-place edit: a clip with a new offset and, for stills, a new
         // length (what a trim in the timeline produces).
         Op::Stretch(i, secs) => {
             let i = usize::from(*i) % len.max(1);
             let mut c = p.clips.get(i)?.clone();
-            c.gap = Ticks::from_millis(i64::from(*secs) * 500);
+            c.offset = Some(Ticks::from_millis(i64::from(*secs) * 500 - 1_000));
             if c.is_still() {
                 c.set_still_duration(Ticks::from_seconds(1 + i64::from(*secs)));
             }

@@ -46,6 +46,8 @@ combinations text fields do not, so typing is never affected.
 | Cmd/Ctrl+T | Add a text at the playhead (selected; typing replaces the placeholder) | M5 |
 | Mouse wheel / trackpad over the timeline | Scroll the timeline sideways (dragging never scrolls; it moves, trims or scrubs) | M5 |
 | Alt/Option + mouse wheel / trackpad over the timeline | Zoom the timeline around the pointer | M8+ |
+| Drag a clip (or one of several selected) | Move it / them in place; other clips stay | M8+ |
+| Alt/Option + drag a clip | Reorder at the insert marker | M8+ |
 
 ## Editor: music and texts
 

@@ -114,21 +114,18 @@ struct TrimState {
     index: usize,
     left: bool,
     edge_x: f32,
-    /// A video's source length; `None` for stills.
-    natural: Option<Ticks>,
     shown: Vec<clipforge_core::Clip>,
     /// Escape was pressed; ignore further moves until the button is released.
     cancelled: bool,
 }
 
-/// A drag of a clip's transition line: the line's x and transition time
-/// when it started, and the time under the pointer now.
-#[derive(Copy, Clone, Debug)]
+/// A drag of a clip's transition line: the pointer x when it started and
+/// the clips as they would be now (shown live, applied on release).
+#[derive(Clone, Debug)]
 struct TransitionDrag {
     index: usize,
-    line_x: f32,
-    start: Ticks,
-    now: Ticks,
+    from_x: f32,
+    shown: Vec<clipforge_core::Clip>,
     cancelled: bool,
 }
 
@@ -348,8 +345,9 @@ impl EditorController {
         }
         on!(on_clip_pressed, |i, idx, shift, toggle| i
             .clip_pressed(idx, shift, toggle));
-        on!(on_clip_dragged, |i, x| i.clip_dragged(x));
-        on!(on_clip_released, |i, x| i.clip_released(x));
+        on!(on_clip_dragged, |i, x, reorder| i.clip_dragged(x, reorder));
+        on!(on_clip_released, |i, x, reorder| i
+            .clip_released(x, reorder));
         on!(on_scrub, |i, x| i.scrub(x));
         on!(on_toggle_play, |i| i.toggle_play());
         on!(on_zoom_changed, |i, pps| {
@@ -852,7 +850,7 @@ impl Inner {
         self.sync_timeline();
     }
 
-    /// Context menu "Remove gaps": the selected clips touch again (with the
+    /// Context menu "Remove gaps": the selected clips attach again (with the
     /// overlap their transitions need); later clips move up. One undo step.
     fn remove_gaps(&mut self) {
         let indices = self.selection.indices(&self.project.clips);
@@ -860,7 +858,7 @@ impl Inner {
         if entries.is_empty() {
             return;
         }
-        self.apply(Command::SetGaps { entries });
+        self.apply(Command::SetOffsets { entries });
         self.preview_dirty = true;
     }
 
@@ -1095,10 +1093,15 @@ impl Inner {
     /// in-place move in progress applied. Display only; the project changes
     /// on release.
     fn display_clips(&self) -> std::borrow::Cow<'_, [clipforge_core::Clip]> {
-        match (&self.trim, &self.shifted) {
-            (Some(t), _) if !t.cancelled => std::borrow::Cow::Borrowed(&t.shown),
-            (_, Some(shown)) => std::borrow::Cow::Borrowed(shown),
-            _ => std::borrow::Cow::Borrowed(&self.project.clips),
+        if let Some(t) = self.trim.as_ref().filter(|t| !t.cancelled) {
+            return std::borrow::Cow::Borrowed(&t.shown);
+        }
+        if let Some(d) = self.transition_drag.as_ref().filter(|d| !d.cancelled) {
+            return std::borrow::Cow::Borrowed(&d.shown);
+        }
+        match &self.shifted {
+            Some(shown) => std::borrow::Cow::Borrowed(shown),
+            None => std::borrow::Cow::Borrowed(&self.project.clips),
         }
     }
 
@@ -1107,8 +1110,7 @@ impl Inner {
     }
 
     /// Width of each clip's transition overlay in px: the overlap with its
-    /// neighbour, or the fade in from black after a gap; a transition line
-    /// being dragged sits under the pointer.
+    /// neighbour, or the fade in from black when it does not overlap.
     fn display_overlays(
         &self,
         clips: &[clipforge_core::Clip],
@@ -1119,7 +1121,7 @@ impl Inner {
             let secs = t.as_seconds_f64() as f32;
             secs * self.pps
         };
-        let mut out: Vec<f32> = boxes
+        boxes
             .iter()
             .enumerate()
             .map(|(i, b)| {
@@ -1130,35 +1132,31 @@ impl Inner {
                     b.overlap
                 }
             })
-            .collect();
-        if let Some(d) = self.transition_drag.filter(|d| !d.cancelled)
-            && let Some(w) = out.get_mut(d.index)
-        {
-            *w = px(d.now);
-        }
-        out
+            .collect()
+    }
+
+    /// Source length of every clip that is a video (trim limits).
+    fn naturals(&self) -> Vec<Option<Ticks>> {
+        self.project
+            .clips
+            .iter()
+            .map(|c| {
+                c.is_video()
+                    .then(|| self.project.media.get(&c.media).and_then(|m| m.duration))
+                    .flatten()
+            })
+            .collect()
     }
 
     /// Starts a trim gesture on first move: remembers where the edge was.
     fn begin_trim(&mut self, index: usize, left: bool) -> Option<TrimState> {
-        let clip = self.project.clips.get(index)?;
-        let natural = if clip.is_video() {
-            Some(
-                self.project
-                    .media
-                    .get(&clip.media)
-                    .and_then(|m| m.duration)?,
-            )
-        } else {
-            None
-        };
+        self.project.clips.get(index)?;
         let boxes = layout(&self.project.clips, self.pps);
         let b = boxes.get(index)?;
         Some(TrimState {
             index,
             left,
             edge_x: if left { b.x } else { b.x + b.width },
-            natural,
             shown: self.project.clips.clone(),
             cancelled: false,
         })
@@ -1171,7 +1169,7 @@ impl Inner {
             state.index,
             state.left,
             dt,
-            state.natural,
+            &self.naturals(),
         )
     }
 
@@ -1253,40 +1251,34 @@ impl Inner {
         }
     }
 
-    fn transition_at(&self, d: &TransitionDrag, x: f32) -> Ticks {
-        let cap = editor_view::transition_cap(&self.project.clips, d.index);
-        let t = d.start + Ticks::from_seconds_f64(f64::from((x - d.line_x) / self.pps));
-        t.clamp(editor_view::MIN_TRANSITION.min(cap), cap)
+    fn transition_shown(&self, d: &TransitionDrag, x: f32) -> Vec<clipforge_core::Clip> {
+        let dt = Ticks::from_seconds_f64(f64::from((x - d.from_x) / self.pps));
+        editor_view::drag_transition(&self.project.clips, d.index, dt, &self.naturals())
     }
 
     fn transition_dragged(&mut self, idx: i32, x: f32) {
         let Ok(index) = usize::try_from(idx) else {
             return;
         };
-        let mut d = match self.transition_drag {
-            Some(d) if d.cancelled => return,
+        let mut d = match self.transition_drag.take() {
+            Some(d) if d.cancelled => {
+                self.transition_drag = Some(d);
+                return;
+            }
             Some(d) if d.index == index => d,
             _ => {
-                let clips = &self.project.clips;
-                let Some(clip) = clips.get(index) else {
+                if index >= self.project.clips.len() {
                     return;
-                };
-                let boxes = layout(clips, self.pps);
-                let overlays = self.display_overlays(clips, &boxes);
-                let start = clip
-                    .transition_in
-                    .overlap()
-                    .min(editor_view::transition_cap(clips, index));
+                }
                 TransitionDrag {
                     index,
-                    line_x: boxes[index].x + overlays[index],
-                    start,
-                    now: start,
+                    from_x: x,
+                    shown: self.project.clips.clone(),
                     cancelled: false,
                 }
             }
         };
-        d.now = self.transition_at(&d, x);
+        d.shown = self.transition_shown(&d, x);
         self.transition_drag = Some(d);
         self.sync_timeline();
     }
@@ -1295,23 +1287,12 @@ impl Inner {
         let Some(d) = self.transition_drag.take() else {
             return;
         };
-        let Some(clip) = self.project.clips.get(d.index) else {
-            return;
-        };
-        let now = self.transition_at(&d, x);
-        if d.cancelled || usize::try_from(idx) != Ok(d.index) || now == d.start {
+        if d.cancelled || usize::try_from(idx) != Ok(d.index) {
             self.sync_timeline();
             return;
         }
-        let transition = clipforge_core::project::Transition {
-            kind: clip.transition_in.kind,
-            duration: now,
-        };
-        self.apply(Command::SetTransition {
-            indices: vec![d.index],
-            transition,
-        });
-        self.preview_dirty = true;
+        let shown = self.transition_shown(&d, x);
+        self.apply_edited(shown);
     }
 
     /// Escape during a transition drag: back to the old time.
@@ -1424,32 +1405,31 @@ impl Inner {
         }
     }
 
-    /// A single clip dropped where it would not change the order moves in
-    /// place within its free space; `None` means reorder (or nothing).
+    /// The dragged clips moved in place by the pointer's travel (the other
+    /// clips stay); `None` before the first move or when nothing changes.
     fn shift_for(&self, pressed: usize, x: f32) -> Option<Vec<clipforge_core::Clip>> {
         let from = self.drag_from?;
-        if self.dragged_indices(pressed) != [pressed] {
-            return None;
-        }
-        let boxes = layout(&self.project.clips, self.pps);
-        let to = editor_view::drop_index(&boxes, x);
-        if to != pressed && to != pressed + 1 {
-            return None;
-        }
         let dt = Ticks::from_seconds_f64(f64::from((x - from) / self.pps));
-        let shown = editor_view::shift_in_place(&self.project.clips, pressed, dt);
+        let moving = self.dragged_indices(pressed);
+        let shown = editor_view::move_in_place(&self.project.clips, &moving, dt);
         (shown != self.project.clips).then_some(shown)
     }
 
-    fn clip_dragged(&mut self, x: f32) {
+    fn clip_dragged(&mut self, x: f32, reorder: bool) {
         let Some((pressed, _)) = self.drag else {
             return;
         };
         if self.drag_from.is_none() {
             self.drag_from = Some(x);
         }
-        self.shifted = self.shift_for(pressed, x);
-        if self.shifted.is_some() {
+        // A plain drag moves in place (never pushing other clips); with
+        // Alt/Option it reorders at the insert marker.
+        self.shifted = if reorder {
+            None
+        } else {
+            self.shift_for(pressed, x)
+        };
+        if !reorder {
             if let Some(w) = self.state() {
                 w.global::<EditorState>().set_drop_marker(-1);
             }
@@ -1470,11 +1450,11 @@ impl Inner {
         }
     }
 
-    fn clip_released(&mut self, x: f32) {
+    fn clip_released(&mut self, x: f32, reorder: bool) {
         let Some((pressed_index, was_selected)) = self.drag.take() else {
             return;
         };
-        if self.shifted.take().is_some() {
+        if self.shifted.take().is_some() && !reorder {
             let shown = self.shift_for(pressed_index, x);
             self.drag_from = None;
             if let Some(w) = self.state() {
@@ -1486,7 +1466,7 @@ impl Inner {
             }
             return;
         }
-        self.drag_from = None;
+        let dragged = self.drag_from.take().is_some();
         let had_marker = self
             .state()
             .is_some_and(|w| w.global::<EditorState>().get_drop_marker() >= 0);
@@ -1495,7 +1475,7 @@ impl Inner {
         }
         if !had_marker {
             // A plain click on an already selected clip (no drag) makes it the only selection.
-            if was_selected {
+            if was_selected && !dragged {
                 self.selection
                     .click(&self.project.clips, pressed_index, false, false);
                 self.sync_timeline();

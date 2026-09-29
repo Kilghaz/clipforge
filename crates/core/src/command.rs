@@ -153,9 +153,10 @@ pub enum Command {
     RestoreClips {
         entries: Vec<(usize, Clip)>,
     },
-    /// Sets the gap before clips (0 = touching). "Remove gaps".
-    SetGaps {
-        entries: Vec<(usize, Ticks)>,
+    /// Sets where clips sit relative to the clip before (`Clip::offset`;
+    /// `None` attaches them with their transition: "Remove gaps").
+    SetOffsets {
+        entries: Vec<(usize, Option<Ticks>)>,
     },
     /// Replaces clips with edited versions of themselves (same ids): the
     /// result of an in-place trim or move, which changes lengths and gaps
@@ -191,7 +192,7 @@ impl Command {
                 .first()
                 .map_or(CommandLabel::Settings, Command::label),
             Command::RestoreClips { .. } => CommandLabel::Fit,
-            Command::SetGaps { .. } | Command::UpdateClips { .. } => CommandLabel::Trim,
+            Command::SetOffsets { .. } | Command::UpdateClips { .. } => CommandLabel::Trim,
         }
     }
 
@@ -350,7 +351,14 @@ impl Command {
                 if transition.duration < Ticks::ZERO {
                     return Err(CommandError::NonPositiveDuration);
                 }
-                set_field(project, &indices, |c| c.transition_in = transition)
+                // Clips that touch or overlap their neighbour attach again,
+                // so the new time is the overlap; clips after a gap stay.
+                set_field(project, &indices, |c| {
+                    c.transition_in = transition;
+                    if c.offset.is_some_and(|o| o <= Ticks::ZERO) {
+                        c.offset = None;
+                    }
+                })
             }
             Command::SetMuted { indices, muted } => {
                 set_field(project, &indices, |c| c.muted = muted)
@@ -489,16 +497,16 @@ impl Command {
                 inverses.reverse();
                 Ok(Command::Batch { commands: inverses })
             }
-            Command::SetGaps { entries } => {
+            Command::SetOffsets { entries } => {
                 let len = project.clips.len();
                 let indices: Vec<usize> = entries.iter().map(|(i, _)| *i).collect();
                 let indices = unique_sorted(&indices, len)?;
-                if entries.iter().any(|(_, g)| !g.in_span()) {
+                if entries.iter().any(|(_, o)| !offset_in_span(*o)) {
                     return Err(CommandError::NonPositiveDuration);
                 }
                 let before = snapshot(project, &indices);
-                for (i, gap) in entries {
-                    project.clips[i].gap = gap;
+                for (i, offset) in entries {
+                    project.clips[i].offset = offset;
                 }
                 Ok(Command::RestoreClips { entries: before })
             }
@@ -613,6 +621,15 @@ fn set_each<T>(
     Ok(Command::RestoreClips { entries: before })
 }
 
+/// Offsets may be negative (overlap); their size is bounded like a span.
+pub(crate) fn offset_in_span(offset: Option<Ticks>) -> bool {
+    offset.is_none_or(|o| {
+        o.flicks()
+            .checked_abs()
+            .is_some_and(|a| Ticks::from_flicks(a).in_span())
+    })
+}
+
 fn set_field(
     project: &mut Project,
     indices: &[usize],
@@ -631,23 +648,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gaps_are_set_and_undone_in_one_step() {
+    fn offsets_are_set_and_undone_in_one_step() {
         let mut p = project_with(3); // 1 s, 2 s, 3 s
-        let inv = Command::SetGaps {
-            entries: vec![(1, Ticks::SECOND), (2, Ticks::from_seconds(2))],
+        let inv = Command::SetOffsets {
+            entries: vec![(1, Some(Ticks::SECOND)), (2, Some(Ticks::from_seconds(2)))],
         }
         .apply(&mut p)
         .unwrap();
-        assert_eq!(p.clips[1].gap, Ticks::SECOND);
+        assert_eq!(p.clips[1].offset, Some(Ticks::SECOND));
         assert_eq!(
             crate::timeline::total_duration(&p.clips),
             Ticks::from_seconds(9)
         );
         inv.apply(&mut p).unwrap();
-        assert!(p.clips.iter().all(|c| c.gap == Ticks::ZERO));
+        assert!(p.clips.iter().all(|c| c.offset.is_none()));
         assert!(
-            Command::SetGaps {
-                entries: vec![(9, Ticks::SECOND)]
+            Command::SetOffsets {
+                entries: vec![(9, None)]
             }
             .apply(&mut p)
             .is_err()
@@ -655,10 +672,29 @@ mod tests {
     }
 
     #[test]
+    fn a_new_transition_reattaches_touching_clips_and_keeps_gaps() {
+        let mut p = project_with(3);
+        p.clips[1].offset = Some(Ticks::ZERO);
+        p.clips[2].offset = Some(Ticks::SECOND);
+        let t = Transition {
+            kind: TransitionKind::CrossDissolve,
+            duration: Ticks::from_millis(400),
+        };
+        Command::SetTransition {
+            indices: vec![1, 2],
+            transition: t,
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert_eq!(p.clips[1].offset, None);
+        assert_eq!(p.clips[2].offset, Some(Ticks::SECOND));
+    }
+
+    #[test]
     fn update_clips_replaces_edited_copies_only_and_keeps_the_project_valid() {
         let mut p = project_with(2); // 1 s, 2 s
         let mut edited = p.clips[0].clone();
-        edited.gap = Ticks::SECOND;
+        edited.offset = Some(Ticks::SECOND);
         edited.source = ClipSource::Photo {
             duration: Ticks::from_seconds(5),
         };

@@ -35,6 +35,7 @@ impl Project {
             .and_then(serde_json::Value::as_array)
             .is_some_and(|a| a.iter().any(|t| t.get("lane").is_none()));
         sizes_to_points(&mut value);
+        gaps_to_offsets(&mut value);
         let mut project: Project = serde_json::from_value(value)?;
         if project.version > PROJECT_FORMAT_VERSION {
             return Err(PersistError::TooNew {
@@ -113,6 +114,25 @@ fn sizes_to_points(value: &mut serde_json::Value) {
             let points =
                 (size * u64::from(crate::text::TextStyle::REFERENCE_LINES) + 5_000) / 10_000;
             style.insert("points".to_owned(), serde_json::Value::from(points));
+        }
+    }
+}
+
+/// A build of 2026-09-29 stored a positive `gap` before a clip; it is an
+/// `offset` now (the clip otherwise stays attached).
+fn gaps_to_offsets(value: &mut serde_json::Value) {
+    let Some(clips) = value.get_mut("clips").and_then(|c| c.as_array_mut()) else {
+        return;
+    };
+    for clip in clips {
+        let Some(obj) = clip.as_object_mut() else {
+            continue;
+        };
+        let Some(gap) = obj.remove("gap") else {
+            continue;
+        };
+        if gap.as_i64().is_some_and(|g| g > 0) && !obj.contains_key("offset") {
+            obj.insert("offset".to_owned(), gap);
         }
     }
 }
@@ -375,5 +395,19 @@ mod tests {
         let back = Project::from_json(&value.to_string()).unwrap();
         assert_eq!(back.texts[0].style.points, 65);
         assert_eq!(back.texts[0].style.font, "Caveat");
+    }
+
+    #[test]
+    fn a_gap_from_the_first_gap_build_becomes_an_offset() {
+        let mut p = sample();
+        let m = p.clips[0].media;
+        p.clips.truncate(1);
+        p.clips.push(Clip::photo(m, Ticks::SECOND));
+        let mut v: serde_json::Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
+        v["clips"][0]["gap"] = serde_json::Value::from(0);
+        v["clips"][1]["gap"] = serde_json::Value::from(Ticks::SECOND.flicks());
+        let back = Project::from_json(&v.to_string()).unwrap();
+        assert_eq!(back.clips[0].offset, None);
+        assert_eq!(back.clips[1].offset, Some(Ticks::SECOND));
     }
 }

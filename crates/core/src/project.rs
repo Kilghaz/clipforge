@@ -384,10 +384,14 @@ pub struct Clip {
     /// Ken Burns movement. Only applied to photos.
     #[serde(default)]
     pub motion: Motion,
-    /// Black time before the clip (0 = it touches the previous clip).
-    /// After a gap the clip's transition plays in from black.
-    #[serde(default)]
-    pub gap: Ticks,
+    /// Where the clip starts relative to the end of the previous one (the
+    /// start of the show for the first clip). `None`: attached, overlapping
+    /// by its transition (the default). `Some(t)`: placed by hand; negative
+    /// overlaps (the transition plays over the overlap), zero touches,
+    /// positive leaves a gap (black). Without an overlap the transition
+    /// plays in from black. Overlaps are capped at half of either clip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<Ticks>,
 }
 
 fn default_volume() -> u16 {
@@ -434,7 +438,7 @@ impl Clip {
             muted: false,
             volume_percent: 100,
             motion: Motion::None,
-            gap: Ticks::ZERO,
+            offset: None,
         }
     }
 
@@ -454,7 +458,7 @@ impl Clip {
             muted: false,
             volume_percent: 100,
             motion: Motion::None,
-            gap: Ticks::ZERO,
+            offset: None,
         }
     }
 
@@ -474,7 +478,7 @@ impl Clip {
             muted: false,
             volume_percent: 100,
             motion: Motion::None,
-            gap: Ticks::ZERO,
+            offset: None,
         }
     }
 
@@ -653,12 +657,15 @@ impl Project {
                     out_point - in_point
                 }
             };
-            if !length.in_span() || !clip.transition_in.duration.in_span() || !clip.gap.in_span() {
+            if !length.in_span()
+                || !clip.transition_in.duration.in_span()
+                || !crate::command::offset_in_span(clip.offset)
+            {
                 return Err(format!("clip {i} is longer than a project allows"));
             }
             total = total
                 .checked_add(length.flicks())
-                .and_then(|t| t.checked_add(clip.gap.flicks()))
+                .and_then(|t| t.checked_add(clip.offset.unwrap_or(Ticks::ZERO).flicks().abs()))
                 .ok_or_else(|| "the show is longer than a project allows".to_owned())?;
             if !clip.is_title() && !self.media.contains_key(&clip.media) {
                 return Err(format!("clip {i} references unknown media {}", clip.media));

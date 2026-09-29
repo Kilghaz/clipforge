@@ -97,7 +97,7 @@ fn dragging_a_clip_in_a_long_timeline_moves_the_clip_not_the_view() {
     many_clips(&s);
     let dragged = Rc::new(RefCell::new(Vec::new()));
     let d = Rc::clone(&dragged);
-    s.on_clip_dragged(move |x| d.borrow_mut().push(x));
+    s.on_clip_dragged(move |x, _| d.borrow_mut().push(x));
     let clip = only(
         ElementHandle::find_by_accessible_label(&w, "Clip 1, 5.0 s"),
         "clip",
@@ -626,4 +626,27 @@ fn photo_edges_trim_and_the_transition_line_drags() {
     assert!(ev.contains(&"trim 1 false".to_owned()), "{ev:?}");
     assert!(ev.contains(&"line 1".to_owned()), "{ev:?}");
     assert!(ev.contains(&"line up 1".to_owned()), "{ev:?}");
+}
+
+#[test]
+fn a_clip_drag_reorders_only_with_alt() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let flags = Rc::new(RefCell::new(Vec::new()));
+    let f = Rc::clone(&flags);
+    s.on_clip_released(move |_, reorder| f.borrow_mut().push(reorder));
+    let clip = only(
+        ElementHandle::find_by_accessible_label(&w, "Clip 1, 5.0 s"),
+        "clip",
+    );
+    let from = centre(&clip);
+    drag_along(&w, from, &[40.0, 80.0]);
+    let alt: SharedString = Key::Alt.into();
+    w.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: alt.clone() });
+    drag_along(&w, from, &[40.0, 80.0]);
+    w.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: alt });
+    assert_eq!(*flags.borrow(), [false, true]);
 }

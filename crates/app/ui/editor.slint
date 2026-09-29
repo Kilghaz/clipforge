@@ -197,8 +197,10 @@ export global EditorState {
     in-out property <bool> export-unseen;
 
     callback clip-pressed(int, bool, bool);
-    callback clip-dragged(float);
-    callback clip-released(float);
+    /// Clip drag: pointer x in strip px, and whether Alt/Option is held
+    /// (reorder with the insert marker instead of moving in place).
+    callback clip-dragged(float, bool);
+    callback clip-released(float, bool);
     callback scrub(float);
     callback toggle-play();
     callback zoom-changed(float);
@@ -354,9 +356,9 @@ export component ClipView inherits Rectangle {
                 root.pressed-any();
                 EditorState.clip-pressed(root.item.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta);
             } else if e.kind == PointerEventKind.move && self.pressed {
-                EditorState.clip-dragged(root.item.x + self.mouse-x / 1px);
+                EditorState.clip-dragged(root.item.x + self.mouse-x / 1px, e.modifiers.alt);
             } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                EditorState.clip-released(root.item.x + self.mouse-x / 1px);
+                EditorState.clip-released(root.item.x + self.mouse-x / 1px, e.modifiers.alt);
             }
         }
     }
@@ -444,9 +446,11 @@ export component ClipView inherits Rectangle {
         border-width: 2px;
         border-color: Theme.focus-ring;
     }
+    // Narrow clips (zoomed out) keep a grabbable middle.
+    property <length> handle-width: min(16px, root.width / 3);
     trim-left := TouchArea {
         x: 0;
-        width: 16px;
+        width: root.handle-width;
         mouse-cursor: MouseCursor.col-resize;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down { root.pressed-any(); }
@@ -459,18 +463,18 @@ export component ClipView inherits Rectangle {
         Rectangle { width: 4px; height: parent.height; x: 0; background: Theme.text; opacity: root.hovered || root.item.selected ? 0.7 : 0.25; animate opacity { duration: Theme.motion-fast; } }
     }
     trim-right := TouchArea {
-        x: parent.width - 16px;
-        width: 16px;
+        x: parent.width - root.handle-width;
+        width: root.handle-width;
         mouse-cursor: MouseCursor.col-resize;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down { root.pressed-any(); }
             if e.kind == PointerEventKind.move && self.pressed {
-                EditorState.trim-dragged(root.item.index, false, root.item.x + (parent.width - 16px + self.mouse-x) / 1px);
+                EditorState.trim-dragged(root.item.index, false, root.item.x + (self.x + self.mouse-x) / 1px);
             } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                EditorState.trim-released(root.item.index, false, root.item.x + (parent.width - 16px + self.mouse-x) / 1px);
+                EditorState.trim-released(root.item.index, false, root.item.x + (self.x + self.mouse-x) / 1px);
             }
         }
-        Rectangle { width: 4px; height: parent.height; x: 12px; background: Theme.text; opacity: root.hovered || root.item.selected ? 0.7 : 0.25; animate opacity { duration: Theme.motion-fast; } }
+        Rectangle { width: 4px; height: parent.height; x: parent.width - 4px; background: Theme.text; opacity: root.hovered || root.item.selected ? 0.7 : 0.25; animate opacity { duration: Theme.motion-fast; } }
     }
     // The transition line: drag it to change the transition time. Only
     // when the overlay is wide enough to leave room for the trim handle.

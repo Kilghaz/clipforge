@@ -308,20 +308,21 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] Right-click a clip that is not selected: it becomes the selection,
       the menu shows "Select all", "Remove from timeline", "Remove gaps".
       Right-click empty strip space: "Select all" only.
-- [ ] Drag the end of a photo left: it gets shorter, the next clip stays
-      put and a gap (black in the preview) appears. Drag it right: the gap
-      is used up first, then the later clips move. Photos stop at 0.5 s.
-- [ ] Drag the start of a clip that follows a cut or a gap: its start
-      moves, its end stays. A clip that crossfades in from its neighbour
-      trims as before.
-- [ ] A clip after a gap fades in from black; "Remove gaps" on a selection
-      with gaps closes them in one undo step and the crossfade returns.
-- [ ] Drag a clip within its gap: it moves in place; drag it onto another
-      clip: the insert marker shows and it reorders. Esc during any drag
-      puts everything back.
-- [ ] Drag a transition's end line (zoom in if the line is not grabbable):
-      only the line follows; on release the clips reflow and the inspector
-      shows the new time. Esc cancels.
+- [ ] Drag any edge of any clip (photo, video, colour card, next to a
+      crossfade or not): only that edge moves; no other clip moves. A
+      shortened crossfade stays a shorter crossfade, then a gap. Photos
+      stop at 0.5 s, videos at their source, extensions at half the
+      neighbour.
+- [ ] Zoomed far out, clips are drawn at their true length (no minimum
+      width); trimming a tiny clip never moves later clips.
+- [ ] Drag a clip: it moves in place; with several selected, all move
+      together; it stops at a neighbour. Alt/Option-drag shows the insert
+      marker and reorders. Esc during any drag puts everything back.
+- [ ] Drag a crossfade's end line: the previous clip gets longer or
+      shorter, the crossfade follows, nothing else moves. After a gap the
+      line changes only the fade from black.
+- [ ] "Remove gaps" on a selection re-attaches the clips with their
+      transitions in one undo step.
 - [ ] Clip and music volume sliders stop at 100 %; old projects louder
       than 100 % open at 100 %.
 - [ ] Alt/Option + wheel over the timeline zooms around the pointer.

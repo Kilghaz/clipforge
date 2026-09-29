@@ -86,11 +86,15 @@ bulk: Command::SetTransition / SetMotion (same value), SetTransitionEach /
       SetMotionEach (per clip, from shuffle::{transitions, motions}(seed))
 ```
 
-Gaps: every clip has a `gap` before it (0 = touching). A gap means black
-and no overlap; the clip after it plays its transition in from black
-(`timeline::entry_overlap`, like the first clip). Editor gestures that
-change lengths and positions in place (`editor_view::{trim_in_place,
-shift_in_place, close_gaps}`) apply one `UpdateClips` / `SetGaps` step.
+Offsets: `Clip.offset` is `None` for a clip attached to the previous one
+(overlapping by its transition, the default) or `Some(t)` for a clip
+placed by hand relative to the previous clip's end (negative overlaps,
+positive leaves a gap = black). The transition plays over the actual
+overlap; without one it plays in from black (`timeline::entry_overlap`,
+like the first clip). Overlaps are capped at half of either clip. Timeline
+gestures (`editor_view::{trim_in_place, move_in_place, drag_transition}`)
+never move other clips and apply one `UpdateClips`; "Remove gaps"
+(`SetOffsets` with `None`) re-attaches.
 Texts sit in fixed lanes (`TextItem.lane`, `text::{lane_free,
 paint_order}`); upper lanes are drawn on top.
 

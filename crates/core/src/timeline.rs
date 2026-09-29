@@ -23,16 +23,19 @@ impl Placement {
     }
 }
 
-/// Effective overlap of clip `i` with its predecessor: never more than half
-/// of either neighbour, so transitions cannot swallow a clip.
+/// Effective overlap of clip `i` with its predecessor: its transition when
+/// attached, the hand-placed overlap otherwise; never more than half of
+/// either neighbour, so at most two clips are visible at any instant.
 #[must_use]
 pub fn effective_overlap(clips: &[Clip], i: usize) -> Ticks {
-    // After a gap the clip does not overlap its predecessor; its transition
-    // plays in from black instead (`entry_overlap`).
-    if i == 0 || clips[i].gap > Ticks::ZERO {
+    if i == 0 || i >= clips.len() {
         return Ticks::ZERO;
     }
-    let wanted = clips[i].transition_in.overlap();
+    let wanted = match clips[i].offset {
+        None => clips[i].transition_in.overlap(),
+        Some(o) if o < Ticks::ZERO => Ticks::ZERO - o,
+        Some(_) => return Ticks::ZERO,
+    };
     let cap = (clips[i - 1].duration() / 2).min(clips[i].duration() / 2);
     wanted.min(cap).max(Ticks::ZERO)
 }
@@ -45,12 +48,13 @@ pub fn opening_overlap(clips: &[Clip]) -> Ticks {
     entry_overlap(clips, 0)
 }
 
-/// How long clip `i`'s transition plays in from black: for the first clip
-/// and for a clip after a gap (no neighbour to blend with); zero otherwise.
+/// How long clip `i`'s transition plays in from black: when it does not
+/// overlap its predecessor (the first clip, a clip after a gap or touching
+/// one); zero while it blends with its neighbour.
 #[must_use]
 pub fn entry_overlap(clips: &[Clip], i: usize) -> Ticks {
     match clips.get(i) {
-        Some(c) if i == 0 || c.gap > Ticks::ZERO => c
+        Some(c) if effective_overlap(clips, i) == Ticks::ZERO => c
             .transition_in
             .overlap()
             .min(c.duration() / 2)
@@ -59,13 +63,17 @@ pub fn entry_overlap(clips: &[Clip], i: usize) -> Ticks {
     }
 }
 
-/// Start/end of every clip, accounting for transition overlap.
+/// Start/end of every clip, accounting for offsets and transition overlap.
 #[must_use]
 pub fn placements(clips: &[Clip]) -> Vec<Placement> {
     let mut out = Vec::with_capacity(clips.len());
     let mut cursor = Ticks::ZERO;
     for (i, clip) in clips.iter().enumerate() {
-        let start = cursor + clip.gap - effective_overlap(clips, i);
+        let gap = match clip.offset {
+            Some(o) if o > Ticks::ZERO => o,
+            _ => Ticks::ZERO,
+        };
+        let start = cursor + gap - effective_overlap(clips, i);
         let end = start + clip.duration();
         out.push(Placement {
             index: i,
@@ -203,7 +211,7 @@ mod tests {
     use super::*;
 
     fn gapped(mut c: Clip, secs: i64) -> Clip {
-        c.gap = Ticks::from_seconds(secs);
+        c.offset = Some(Ticks::from_seconds(secs));
         c
     }
 
@@ -220,6 +228,33 @@ mod tests {
             "the gap is black"
         );
         assert_eq!(frame_at(&clips, s(3)).unwrap().current, (1, Ticks::ZERO));
+    }
+
+    #[test]
+    fn hand_placed_offsets_overlap_touch_or_leave_gaps_exactly() {
+        let placed = |mut c: Clip, ms: i64| {
+            c.offset = Some(Ticks::from_millis(ms));
+            c
+        };
+        let ms = Ticks::from_millis;
+        // A dissolve of 1 s, but placed with a 300 ms overlap: the overlap
+        // wins and the transition plays over it.
+        let clips = vec![photo(4), placed(with_dissolve(photo(4), 1000), -300)];
+        assert_eq!(placements(&clips)[1].start, ms(3_700));
+        assert_eq!(effective_overlap(&clips, 1), ms(300));
+        let at = frame_at(&clips, ms(3_850)).unwrap();
+        assert_eq!(at.outgoing.map(|o| o.0), Some(0));
+        assert!((at.progress - 0.5).abs() < 1e-3);
+        // Touching: no blend, the transition plays in from black.
+        let clips = vec![photo(4), placed(with_dissolve(photo(4), 1000), 0)];
+        assert_eq!(placements(&clips)[1].start, ms(4_000));
+        assert_eq!(entry_overlap(&clips, 1), Ticks::SECOND);
+        // Overlaps stay capped at half a clip.
+        let clips = vec![photo(2), placed(photo(4), -5_000)];
+        assert_eq!(placements(&clips)[1].start, Ticks::SECOND);
+        // The first clip may start late (black before it).
+        let clips = vec![placed(photo(2), 500)];
+        assert_eq!(placements(&clips)[0].start, ms(500));
     }
 
     #[test]
