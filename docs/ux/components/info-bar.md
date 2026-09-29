@@ -45,4 +45,4 @@ Gallery rows: "InfoBar: warning with action and close (crash recovery), …"
 
 | Rule | Reference | Ours | Status |
 |---|---|---|---|
-| announced with severity | Fluent sets assistive settings per severity | group labelled by the title, message as description; no live-region announcement (Slint has none) | ➖ |
+| announced when it appears | Fluent sets assistive settings per severity | group labelled by the title, message as description, `accessible-live-region: polite` | ✅ |

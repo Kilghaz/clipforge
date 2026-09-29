@@ -1727,6 +1727,8 @@ export component EditorPage inherits Rectangle {
                         // Rust clears it after a few seconds.
                         Caption {
                             text: EditorState.status-text;
+                            // Announced by screen readers when it changes.
+                            accessible-live-region: polite;
                             horizontal-stretch: 1;
                             horizontal-alignment: center;
                             overflow: elide;

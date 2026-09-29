@@ -286,3 +286,8 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] Soak, app: leave ClipForge playing a long project on loop for hours
       while editing now and then; memory in Activity Monitor / Task Manager
       stays flat, playback stays smooth, quitting is instant.
+- [ ] VoiceOver (macOS, Cmd+F5) / Narrator (Windows, Ctrl+Win+Enter): the
+      toolbar buttons, library cells, timeline clips and inspector controls
+      are read with their names; the crash InfoBar and the export progress
+      are announced when they change.
+- [ ] Tab through the whole window: every stop shows a focus ring.

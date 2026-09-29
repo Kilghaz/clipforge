@@ -79,10 +79,10 @@ export component GalleryWindow inherits Window {
             SearchField { width: 160px; placeholder: "Search"; text: "x"; enabled: false; }
             CheckBox { text: "Unchecked"; }
             CheckBox { text: "Disabled"; enabled: false; }
-            ComboBox { height: Theme.control-height; width: 120px; model: ["Disabled"]; enabled: false; }
-            ComboBox { height: Theme.control-height; width: 160px; model: ["Fit inside (bars)", "Fill frame (crop)"]; }
+            ComboBox { height: Theme.control-height; width: 120px; model: ["Disabled"]; enabled: false; accessible-label: "Disabled picker"; }
+            ComboBox { height: Theme.control-height; width: 160px; model: ["Fit inside (bars)", "Fill frame (crop)"]; accessible-label: "Framing"; }
             CheckBox { text: "Mute"; checked: true; }
-            Slider { width: 160px; value: 40; }
+            Slider { width: 160px; value: 40; accessible-label: "Sample slider"; }
             ProgressIndicator { width: 160px; progress: 0.42; }
             ProgressIndicator { width: 32px; indeterminate: true; }
         }
@@ -99,7 +99,7 @@ export component GalleryWindow inherits Window {
                     ActionButton { text: "Export…"; icon: Icons.share; primary: true; }
                     IconButton { icon: Icons.settings; tooltip: "Settings"; }
                     Caption { text: "12 items"; }
-                    ComboBox { height: Theme.control-height; width: 120px; model: ["Date"]; }
+                    ComboBox { height: Theme.control-height; width: 120px; model: ["Date"]; accessible-label: "Sort by"; }
                 }
                 Rectangle { y: parent.height / 2; height: 1px; width: parent.width; background: Theme.danger; }
             }
@@ -114,7 +114,7 @@ export component GalleryWindow inherits Window {
                     SecondaryText { text: "00:00:07 / 00:00:26"; color: Theme.text; }
                     Rectangle { horizontal-stretch: 1; }
                     Icon { source: Icons.zoom-out; size: Theme.icon-s; color: Theme.text-secondary; }
-                    Slider { width: 100px; value: 40; }
+                    Slider { width: 100px; value: 40; accessible-label: "Zoom"; }
                     Icon { source: Icons.zoom-in; size: Theme.icon-s; color: Theme.text-secondary; }
                 }
                 Rectangle { y: parent.height / 2; height: 1px; width: parent.width; background: Theme.danger; }
@@ -373,7 +373,7 @@ export component GalleryWindow inherits Window {
                     }
                     Section {
                         title: "Motion (M4)";
-                        ComboBox { height: Theme.control-height; model: ["Zoom in"]; current-index: 0; }
+                        ComboBox { height: Theme.control-height; model: ["Zoom in"]; current-index: 0; accessible-label: "Movement"; }
                         Caption { text: "Slow zoom or pan across photos. Applies to photos only."; wrap: word-wrap; overflow: clip; }
                         ActionButton { text: "Shuffle motion"; icon: Icons.arrow-shuffle; }
                     }

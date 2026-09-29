@@ -540,6 +540,7 @@ export component LibraryPage inherits Rectangle {
                 padding-right: Theme.space-s;
                 spacing: Theme.space-s;
                 Caption {
+                    accessible-live-region: polite;
                     text: LibraryState.status-kind == 1 ? @tr("Scanning…")
                         : LibraryState.status-kind == 2 ? @tr("Adding {} of {}…", LibraryState.import-done, LibraryState.import-total)
                         : LibraryState.status-kind == 3 ? @tr("Added {} files, {} were already in the library.", LibraryState.import-added, LibraryState.import-existing)

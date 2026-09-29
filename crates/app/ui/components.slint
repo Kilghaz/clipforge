@@ -1073,6 +1073,8 @@ export component InfoBar inherits Rectangle {
     border-color: root.tone.transparentize(0.6);
     border-radius: Theme.radius-m;
     accessible-role: groupbox;
+    // Appears on its own: announced without interrupting (Fluent InfoBar).
+    accessible-live-region: polite;
     accessible-label: root.title;
     accessible-description: root.message;
     /// Fluent: one line when it fits, otherwise title, message and action

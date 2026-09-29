@@ -261,6 +261,7 @@ export component ExportWindow inherits Window {
                         spacing: Theme.space-s;
                         ProgressIndicator { progress: ExportState.export-progress; }
                         SecondaryText {
+                            accessible-live-region: polite;
                             text: ExportState.export-minutes-left < 0 ? @tr("Exporting… {0}%", round(ExportState.export-progress * 100))
                                 : ExportState.export-minutes-left == 0 ? @tr("Exporting… {0}% · less than a minute left", round(ExportState.export-progress * 100))
                                 : @tr("Exporting… {0}% · about {1} min left", round(ExportState.export-progress * 100), ExportState.export-minutes-left);
