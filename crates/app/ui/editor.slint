@@ -926,7 +926,10 @@ export component TimelineStrip inherits Rectangle {
     // One tick per second; a label every `label-step` seconds so
     // labels never crowd at low zoom.
     property <int> label-step: EditorState.pixels-per-second >= 80 ? 1 : (EditorState.pixels-per-second >= 40 ? 2 : (EditorState.pixels-per-second >= 20 ? 5 : 10));
-    property <int> tick-count: ceil(flick.content-width / (EditorState.pixels-per-second * 1px)) + 1;
+    // Only the ticks in view exist (a one-hour show would otherwise make
+    // 7 200 ruler elements): the first visible second and how many fit.
+    property <int> first-tick: max(0, floor(-flick.content-x / (EditorState.pixels-per-second * 1px)) - 1);
+    property <int> tick-count: ceil(flick.width / (EditorState.pixels-per-second * 1px)) + 3;
     height: self.lane-top + self.lane-height + Theme.space-s;
     background: Theme.surface-window;
     /// Moves keyboard focus into the strip (the editor forwards ↑/↓ here).
@@ -1004,18 +1007,20 @@ export component TimelineStrip inherits Rectangle {
                 height: root.ruler-height;
                 background: Theme.surface-pane;
                 Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: Theme.border; }
-                for i in root.tick-count : Rectangle {
-                    x: i * EditorState.pixels-per-second * 1px;
+                for k in root.tick-count : Rectangle {
+                    property <int> i: root.first-tick + k;
+                    x: self.i * EditorState.pixels-per-second * 1px;
                     y: parent.height - self.height;
                     width: 1px;
-                    height: mod(i, root.label-step) == 0 ? 8px : 4px;
+                    height: mod(self.i, root.label-step) == 0 ? 8px : 4px;
                     background: Theme.text-secondary;
                 }
-                for i in root.tick-count : Text {
-                    visible: mod(i, root.label-step) == 0;
-                    x: i * EditorState.pixels-per-second * 1px + Theme.space-xs;
+                for k in root.tick-count : Text {
+                    property <int> i: root.first-tick + k;
+                    visible: mod(self.i, root.label-step) == 0;
+                    x: self.i * EditorState.pixels-per-second * 1px + Theme.space-xs;
                     y: 2px;
-                    text: floor(i / 60) + ":" + (mod(i, 60) < 10 ? "0" : "") + mod(i, 60);
+                    text: floor(self.i / 60) + ":" + (mod(self.i, 60) < 10 ? "0" : "") + mod(self.i, 60);
                     color: Theme.text-secondary;
                     font-size: Theme.font-caption;
                 }

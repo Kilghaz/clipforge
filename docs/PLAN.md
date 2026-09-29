@@ -543,6 +543,13 @@ Kept short; the ADRs hold the reasoning.
   association (needs macOS open-file events first), bundling ffmpeg on
   macOS. D3D11VA decoding needed no work (default since M3, with software
   fallback).
+- **M8, hardening:** fuzzing uses proptest on stable Rust (runs in CI)
+  instead of cargo-fuzz (needs nightly); the 8 h soak is a harness below the
+  UI (`export/tests/soak.rs`) plus a manual app check; performance budgets
+  are ignored timing tests recorded in `docs/perf.md` rather than CI trends
+  (shared runners make timing unreliable). Known accessibility gaps (no
+  focus trap or focus return in Slint 1.18) are listed in
+  `docs/ux/accessibility.md`.
 - **Post-M4, renderer:** the wgpu compositor landed (ADR-0010, issue #1) and
   replaces the CPU compositor for preview and export; the CPU compositor is
   the fallback without a GPU and the reference in tests. Frames are still
