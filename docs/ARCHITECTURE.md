@@ -199,3 +199,10 @@ GpuCompositor::render_hlg ─► Frame16 ─► Yuv420::from_frame16 (10-bit BT.
   export (`FileSources`) give a video up after three failures in a row: it
   shows black / the placeholder, the status line or the export result
   names it.
+- **Memory ceilings:** preview stills (`ByteLru`, 512 MB), timeline
+  thumbnails (96 MB), GPU still textures (768 MB, since ADR-0010) and GPU
+  video textures (512 MB, `GpuCompositor::set_video_budget`) are
+  least-recently-used caches with byte budgets; the export keeps at most
+  `MAX_READERS` (4) ffmpeg readers open; preview fetchers close after 4 s
+  idle; the library grid only holds images of visible rows; the disk
+  thumbnail cache has its own cap.

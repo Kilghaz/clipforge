@@ -43,6 +43,9 @@ const SLOTS: u64 = 32;
 const SLOT_SIZE: u64 = 256;
 /// Upper bound for cached still textures (bytes, including mip chains).
 const STILL_BUDGET: u64 = 768 * 1024 * 1024;
+/// Default upper bound for cached video textures (one per video; a 4K
+/// export over hundreds of clips would otherwise keep them all).
+const VIDEO_BUDGET: u64 = 512 * 1024 * 1024;
 
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
@@ -84,6 +87,7 @@ struct CachedStill {
 
 struct CachedVideo {
     sampled: Sampled,
+    last_used: u64,
     /// The uploaded frame, to skip re-uploading repeats. Holding the `Arc`
     /// (not just its address) matters: once a frame is freed the allocator
     /// may hand its address to the next one, and a stale picture would stick.
@@ -99,6 +103,8 @@ struct State {
     stills: HashMap<(MediaId, u32, u32), CachedStill>,
     videos: HashMap<MediaId, CachedVideo>,
     still_bytes: u64,
+    video_bytes: u64,
+    video_budget: u64,
     clock: u64,
     /// Frame-sized targets for (width, height, HDR).
     targets: Option<((u32, u32, bool), [Target; 3])>,
@@ -293,6 +299,8 @@ impl GpuCompositor {
                 stills: HashMap::new(),
                 videos: HashMap::new(),
                 still_bytes: 0,
+                video_bytes: 0,
+                video_budget: VIDEO_BUDGET,
                 clock: 0,
                 targets: None,
                 readback: None,
@@ -726,6 +734,8 @@ impl GpuCompositor {
                     let reuse = state.videos.get(&clip.media).is_some_and(|v| {
                         v.sampled.hlg && v.sampled.size == (img.width, img.height)
                     });
+                    state.clock += 1;
+                    let clock = state.clock;
                     if reuse {
                         if let Some(v) = state.videos.get_mut(&clip.media)
                             && !matches!(&v.frame, FrameId::Hlg(f) if Arc::ptr_eq(f, &img.rgba16))
@@ -735,21 +745,27 @@ impl GpuCompositor {
                         }
                     } else {
                         let sampled = self.upload_hlg(&img);
-                        state.videos.insert(
+                        insert_video(
+                            state,
                             clip.media,
                             CachedVideo {
                                 sampled,
+                                last_used: clock,
                                 frame: FrameId::Hlg(Arc::clone(&img.rgba16)),
                             },
                         );
                     }
-                    return state.videos.get(&clip.media).map(|v| &v.sampled);
+                    let v = state.videos.get_mut(&clip.media)?;
+                    v.last_used = clock;
+                    return Some(&v.sampled);
                 }
                 let img = sources.video_frame(clip.media, in_point + local, want_edge)?;
                 let reuse = state
                     .videos
                     .get(&clip.media)
                     .is_some_and(|v| !v.sampled.hlg && v.sampled.size == (img.width, img.height));
+                state.clock += 1;
+                let clock = state.clock;
                 if reuse {
                     if let Some(v) = state.videos.get_mut(&clip.media)
                         && !matches!(&v.frame, FrameId::Sdr(f) if Arc::ptr_eq(f, &img.rgba))
@@ -759,15 +775,19 @@ impl GpuCompositor {
                     }
                 } else {
                     let sampled = self.upload(&img, false);
-                    state.videos.insert(
+                    insert_video(
+                        state,
                         clip.media,
                         CachedVideo {
                             sampled,
+                            last_used: clock,
                             frame: FrameId::Sdr(Arc::clone(&img.rgba)),
                         },
                     );
                 }
-                state.videos.get(&clip.media).map(|v| &v.sampled)
+                let v = state.videos.get_mut(&clip.media)?;
+                v.last_used = clock;
+                Some(&v.sampled)
             }
         }
     }
@@ -916,6 +936,29 @@ impl GpuCompositor {
     }
 }
 
+/// Caches a video texture and drops the least recently used others beyond
+/// the video budget (the new one always stays).
+fn insert_video(state: &mut State, media: MediaId, video: CachedVideo) {
+    state.video_bytes += video.sampled.bytes;
+    if let Some(old) = state.videos.insert(media, video) {
+        state.video_bytes = state.video_bytes.saturating_sub(old.sampled.bytes);
+    }
+    while state.video_bytes > state.video_budget && state.videos.len() > 1 {
+        let Some(oldest) = state
+            .videos
+            .iter()
+            .filter(|(k, _)| **k != media)
+            .min_by_key(|(_, v)| v.last_used)
+            .map(|(k, _)| *k)
+        else {
+            break;
+        };
+        if let Some(e) = state.videos.remove(&oldest) {
+            state.video_bytes = state.video_bytes.saturating_sub(e.sampled.bytes);
+        }
+    }
+}
+
 fn evict_stills(state: &mut State, keep: (MediaId, u32, u32)) {
     while state.still_bytes > STILL_BUDGET && state.stills.len() > 1 {
         let Some(oldest) = state
@@ -1014,6 +1057,19 @@ fn clip_rect(
 }
 
 impl GpuCompositor {
+    /// Changes the memory budget for cached video textures.
+    pub fn set_video_budget(&self, bytes: u64) {
+        if let Ok(mut s) = self.state.lock() {
+            s.video_budget = bytes;
+        }
+    }
+
+    /// Bytes of video textures currently cached.
+    #[must_use]
+    pub fn video_cache_bytes(&self) -> u64 {
+        self.state.lock().map_or(0, |s| s.video_bytes)
+    }
+
     /// Renders the frame at `t` into the output target and reads it back:
     /// 8-bit RGBA, or with `hdr` half-float RGBA (HLG, BT.2020). `None`
     /// means nothing to draw (beyond the end) or a GPU failure.

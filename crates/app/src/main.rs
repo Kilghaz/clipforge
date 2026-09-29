@@ -16,6 +16,7 @@ mod format;
 mod language;
 mod library_ui;
 mod library_view;
+mod lru;
 mod player;
 mod preview_worker;
 mod session;

@@ -608,3 +608,54 @@ fn hdr_output_places_sdr_at_reference_white_and_keeps_hlg_video() {
         "{card:?} vs {want:?}"
     );
 }
+
+/// Frames for any video: a solid colour per media.
+struct AnyVideo;
+
+impl SourceProvider for AnyVideo {
+    fn still(&self, _: MediaId, _: u32) -> Option<SourceImage> {
+        None
+    }
+    fn video_frame(&self, media: MediaId, _: Ticks, _: u32) -> Option<SourceImage> {
+        let tint = (media.to_string().len() % 200) as u8;
+        Some(gradient(320, 180, tint))
+    }
+}
+
+/// Twelve videos, each a separate texture: the cache stays within its
+/// budget (M8 memory ceilings) and the picture is still right.
+#[test]
+fn video_textures_stay_within_their_budget() {
+    let Some(gpu) = gpu() else { return };
+    let ids: Vec<MediaId> = (0..12).map(|_| MediaId::new()).collect();
+    let mut p = Project::new();
+    Command::InsertClips {
+        entries: ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (i, Clip::video(*id, Ticks::SECOND)))
+            .collect(),
+        media: ids.iter().map(|id| media(*id, RefKind::Video)).collect(),
+    }
+    .apply(&mut p)
+    .unwrap();
+    // One 320 × 180 RGBA texture is 230 400 bytes; room for about three.
+    let budget = 700_000;
+    gpu.set_video_budget(budget);
+    for i in 0..12 {
+        let t = Ticks::from_millis(i * 1000 + 500);
+        assert_same(
+            &format!("video {i}"),
+            &p,
+            t,
+            RenderQuality::Preview,
+            &AnyVideo,
+        );
+        assert!(
+            gpu.video_cache_bytes() <= budget,
+            "{} > {budget} after clip {i}",
+            gpu.video_cache_bytes()
+        );
+    }
+    gpu.set_video_budget(512 * 1024 * 1024);
+}

@@ -38,14 +38,21 @@ pub struct FileSources {
     paths: HashMap<MediaId, PathBuf>,
     cache: Mutex<HashMap<MediaId, SourceImage>>,
     infos: Mutex<HashMap<MediaId, Option<MediaInfo>>>,
-    /// One streaming reader per video, reopened when a request goes backwards.
-    readers: Mutex<HashMap<MediaId, VideoReader>>,
+    /// Streaming readers (each an ffmpeg process), at most `MAX_READERS`,
+    /// least recently used closed first; reopened when a request goes
+    /// backwards. The `u64` is the last use.
+    readers: Mutex<HashMap<MediaId, (VideoReader, u64)>>,
+    reader_clock: std::sync::atomic::AtomicU64,
     /// Decoder failures in a row per video.
     failures: Mutex<HashMap<MediaId, u32>>,
     /// Videos given up after `MAX_DECODE_FAILURES`: rendered black, not
     /// reopened for every frame (a hung decoder costs the watchdog limit).
     undecodable: Mutex<std::collections::BTreeSet<MediaId>>,
 }
+
+/// Open video readers at most: a transition needs two, a little slack keeps
+/// alternating clips from reopening.
+pub const MAX_READERS: usize = 4;
 
 /// Decoder failures in a row after which a video is given up.
 pub const MAX_DECODE_FAILURES: u32 = 3;
@@ -74,6 +81,7 @@ impl FileSources {
             cache: Mutex::new(HashMap::new()),
             infos: Mutex::new(HashMap::new()),
             readers: Mutex::new(HashMap::new()),
+            reader_clock: std::sync::atomic::AtomicU64::new(0),
             failures: Mutex::new(HashMap::new()),
             undecodable: Mutex::new(std::collections::BTreeSet::new()),
         }
@@ -154,14 +162,28 @@ impl FileSources {
         let (dw, dh) = info.display_size()?;
         let wanted_edge = max_edge.min(dw.max(dh));
         let mut readers = self.readers.lock().ok()?;
-        let needs_new = readers.get(&media).is_none_or(|r| {
+        let now = self
+            .reader_clock
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let needs_new = readers.get(&media).is_none_or(|(r, _)| {
             let (rw, rh) = r.size();
             !r.can_reach(source_time) || rw.max(rh) < wanted_edge
         });
         if needs_new {
             match VideoReader::open(cli, path, &info, source_time, max_edge) {
                 Ok(reader) => {
-                    readers.insert(media, reader);
+                    readers.insert(media, (reader, now));
+                    while readers.len() > MAX_READERS {
+                        let Some(oldest) = readers
+                            .iter()
+                            .filter(|(k, _)| **k != media)
+                            .min_by_key(|(_, (_, used))| *used)
+                            .map(|(k, _)| *k)
+                        else {
+                            break;
+                        };
+                        readers.remove(&oldest);
+                    }
                 }
                 Err(e) => {
                     drop(readers);
@@ -170,7 +192,8 @@ impl FileSources {
                 }
             }
         }
-        let reader = readers.get_mut(&media)?;
+        let (reader, used) = readers.get_mut(&media)?;
+        *used = now;
         match reader.frame_at(source_time) {
             Ok(frame) => {
                 if let Ok(mut f) = self.failures.lock() {
@@ -284,6 +307,54 @@ mod tests {
         );
     }
 
+    /// Twelve videos in a row never keep more than `MAX_READERS` ffmpeg
+    /// processes open.
+    #[test]
+    #[cfg(unix)]
+    fn open_readers_are_capped() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("ffmpeg");
+        std::fs::write(&script, "#!/bin/sh\nexec cat /dev/zero\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut p = Project::new();
+        let mut ids = Vec::new();
+        for i in 0..12 {
+            let mut v = media_ref(dir.path().join(format!("clip{i}.mov")));
+            v.kind = RefKind::Video;
+            ids.push(v.id);
+            p.media.insert(v.id, v);
+        }
+        let mut s = FileSources::for_project(&p, Backends::new(None));
+        s.ffmpeg = Some(FfmpegCli::new(clipforge_media::FfmpegLocation {
+            ffmpeg: script.clone(),
+            ffprobe: script,
+        }));
+        for id in &ids {
+            s.infos.lock().unwrap().insert(*id, Some(video_info()));
+        }
+        for id in &ids {
+            assert!(s.video_frame(*id, Ticks::ZERO, 64).is_some());
+            assert!(s.readers.lock().unwrap().len() <= MAX_READERS);
+        }
+        assert!(s.undecodable().is_empty());
+    }
+
+    fn video_info() -> MediaInfo {
+        MediaInfo {
+            kind: clipforge_media::MediaKind::Video,
+            width: Some(64),
+            height: Some(36),
+            rotation: clipforge_media::Rotation::None,
+            duration: Some(Ticks::SECOND),
+            frame_rate: Some(FrameRate::FPS_30),
+            has_audio: false,
+            transfer: clipforge_media::ColorTransfer::Sdr,
+            captured_at_ms: None,
+            codec: "h264".into(),
+        }
+    }
+
     /// A video whose decoder always crashes is given up after three tries
     /// and then costs nothing per frame.
     #[test]
@@ -303,21 +374,7 @@ mod tests {
             ffmpeg: script.clone(),
             ffprobe: script,
         }));
-        s.infos.lock().unwrap().insert(
-            v.id,
-            Some(MediaInfo {
-                kind: clipforge_media::MediaKind::Video,
-                width: Some(64),
-                height: Some(36),
-                rotation: clipforge_media::Rotation::None,
-                duration: Some(Ticks::SECOND),
-                frame_rate: Some(FrameRate::FPS_30),
-                has_audio: false,
-                transfer: clipforge_media::ColorTransfer::Sdr,
-                captured_at_ms: None,
-                codec: "h264".into(),
-            }),
-        );
+        s.infos.lock().unwrap().insert(v.id, Some(video_info()));
         for _ in 0..MAX_DECODE_FAILURES {
             assert!(s.video_frame(v.id, Ticks::ZERO, 64).is_none());
         }

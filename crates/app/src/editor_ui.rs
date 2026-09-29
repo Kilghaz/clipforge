@@ -27,6 +27,7 @@ use crate::editor_view::{
 };
 use crate::export_view;
 use crate::format;
+use crate::lru::ByteLru;
 use crate::player::Player;
 use crate::preview_worker::PreviewWorker;
 use crate::session;
@@ -36,6 +37,10 @@ mod music_titles;
 mod texts;
 
 const AUTOSAVE_DELAY: Duration = Duration::from_secs(3);
+/// Memory for decoded preview stills (about 250 photos at 960 px).
+const PREVIEW_IMAGE_BUDGET: u64 = 512 * 1024 * 1024;
+/// Memory for timeline thumbnails (the strip shows a few dozen at once).
+const STRIP_THUMB_BUDGET: u64 = 96 * 1024 * 1024;
 /// How long a status message stays in the transport bar.
 const STATUS_VISIBLE: Duration = Duration::from_secs(5);
 const PREVIEW_MIN_INTERVAL: Duration = Duration::from_millis(33);
@@ -49,7 +54,8 @@ pub(crate) struct EditorController {
 /// frames from the player's background fetchers. Shared with the preview
 /// worker thread, hence the mutexes.
 struct PreviewSources {
-    images: Mutex<HashMap<MediaId, SourceImage>>,
+    /// Decoded preview stills, within `PREVIEW_IMAGE_BUDGET`.
+    images: Mutex<ByteLru<MediaId, SourceImage>>,
     missing: Mutex<HashSet<MediaId>>,
     player: Arc<Player>,
     /// Path and probe info per video, for opening fetchers.
@@ -63,7 +69,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl SourceProvider for PreviewSources {
     fn still(&self, media: MediaId, _max_edge: u32) -> Option<SourceImage> {
-        let hit = lock(&self.images).get(&media).cloned();
+        let hit = lock(&self.images).get(&media);
         if hit.is_none() {
             lock(&self.missing).insert(media);
         }
@@ -150,7 +156,8 @@ struct Inner {
     /// model would rebuild the elements, including the one being dragged.
     text_blocks_model: Rc<VecModel<crate::ui::TextBlockView>>,
     preview_texts_model: Rc<VecModel<crate::ui::PreviewText>>,
-    strip_thumbs: HashMap<MediaId, slint::Image>,
+    /// Timeline thumbnails, within `STRIP_THUMB_BUDGET`.
+    strip_thumbs: ByteLru<MediaId, slint::Image>,
     preview_dirty: bool,
     last_preview: Instant,
     dirty_since: Option<Instant>,
@@ -234,7 +241,7 @@ impl EditorController {
         }
 
         let preview: Arc<PreviewSources> = Arc::new(PreviewSources {
-            images: Mutex::new(HashMap::new()),
+            images: Mutex::new(ByteLru::new(PREVIEW_IMAGE_BUDGET)),
             missing: Mutex::new(HashSet::new()),
             player: Arc::new(Player::new(
                 FfmpegCli::discover(),
@@ -271,7 +278,7 @@ impl EditorController {
             clips_model,
             text_blocks_model,
             preview_texts_model,
-            strip_thumbs: HashMap::new(),
+            strip_thumbs: ByteLru::new(STRIP_THUMB_BUDGET),
             preview_dirty: true,
             last_preview: Instant::now() - PREVIEW_MIN_INTERVAL,
             dirty_since: None,
@@ -1375,6 +1382,7 @@ impl Inner {
         let Ok(img) = image::open(path) else { return };
         let rgba = img.into_rgba8();
         let (w, h) = rgba.dimensions();
+        let bytes = u64::from(w) * u64::from(h) * 4;
         lock(&self.preview.images).insert(
             id,
             SourceImage {
@@ -1382,6 +1390,7 @@ impl Inner {
                 height: h,
                 rgba: Arc::new(rgba.into_raw()),
             },
+            bytes,
         );
         if self.project.clips.iter().any(|c| c.media == id) {
             self.preview_dirty = true;
@@ -1460,13 +1469,15 @@ impl Inner {
 
     fn strip_thumb(&mut self, id: MediaId) -> Option<slint::Image> {
         if let Some(img) = self.strip_thumbs.get(&id) {
-            return Some(img.clone());
+            return Some(img);
         }
         let path = self
             .library
             .request_thumb(id, ThumbLevel::Small, Priority::Soon)?;
         let img = slint::Image::load_from_path(&path).ok()?;
-        self.strip_thumbs.insert(id, img.clone());
+        let size = img.size();
+        let bytes = u64::from(size.width) * u64::from(size.height) * 4;
+        self.strip_thumbs.insert(id, img.clone(), bytes);
         Some(img)
     }
 
