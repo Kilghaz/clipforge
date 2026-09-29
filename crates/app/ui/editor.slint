@@ -982,9 +982,22 @@ export component TimelineStrip inherits Rectangle {
             mouse-drag-pan-enabled: false;
             TouchArea {
                 width: parent.content-width;
-                // A vertical wheel scrolls the timeline sideways.
+                // A vertical wheel scrolls the timeline sideways; with
+                // Alt/Option it zooms around the pointer.
                 scroll-event(e) => {
                     let delta = e.delta-x != 0 ? e.delta-x : e.delta-y;
+                    if e.modifiers.alt {
+                        let old = EditorState.pixels-per-second;
+                        // Trackpads send many small steps: scale with the delta.
+                        let new = clamp(old * pow(1.0025, delta / 1px), 10, 200);
+                        // The second under the pointer stays under the pointer.
+                        let anchor = self.mouse-x / 1px / old;
+                        let view-x = self.mouse-x + flick.content-x;
+                        EditorState.pixels-per-second = new;
+                        EditorState.zoom-changed(new);
+                        flick.content-x = min(0px, view-x - anchor * new * 1px);
+                        return accept;
+                    }
                     flick.content-x = max(flick.width - flick.content-width, min(0px, flick.content-x + delta));
                     return accept;
                 }

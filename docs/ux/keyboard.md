@@ -45,6 +45,7 @@ combinations text fields do not, so typing is never affected.
 | T | Focus the transition picker in the inspector (↑ ↓ to choose, Return to apply) | M4 |
 | Cmd/Ctrl+T | Add a text at the playhead (selected; typing replaces the placeholder) | M5 |
 | Mouse wheel / trackpad over the timeline | Scroll the timeline sideways (dragging never scrolls; it moves, trims or scrubs) | M5 |
+| Alt/Option + mouse wheel / trackpad over the timeline | Zoom the timeline around the pointer | M8+ |
 
 ## Editor: music and texts
 

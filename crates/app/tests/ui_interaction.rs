@@ -188,6 +188,30 @@ fn the_wheel_scrolls_a_long_timeline() {
 }
 
 #[test]
+fn alt_and_the_wheel_zoom_the_timeline() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let zooms = Rc::new(RefCell::new(Vec::new()));
+    let z = zooms.clone();
+    s.on_zoom_changed(move |pps| z.borrow_mut().push(pps));
+    let before = s.get_pixels_per_second();
+    let clip = only(
+        ElementHandle::find_by_accessible_label(&w, "Clip 2, 5.0 s"),
+        "clip",
+    );
+    let alt: SharedString = Key::Alt.into();
+    w.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: alt.clone() });
+    clip.scroll(0.0, 120.0);
+    w.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: alt });
+    let after = s.get_pixels_per_second();
+    assert!(after > before, "zoomed in: {before} → {after}");
+    assert_eq!(zooms.borrow().last().copied(), Some(after));
+}
+
+#[test]
 fn a_corner_handle_resizes_even_while_the_box_changes() {
     let w = window();
     let s = w.global::<EditorState>();
