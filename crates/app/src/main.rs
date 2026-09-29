@@ -151,6 +151,10 @@ fn main() -> Result<()> {
         Library::open_recovering(&dirs, backends.clone(), Arc::clone(&scheduler))
             .context("opening media library")?;
     let library = Arc::new(library);
+    // Watched folders (ADR-0013): catch up with changes made while the
+    // app was closed, then follow them live.
+    library.rescan_watched();
+    library.watch();
     let library_controller = library_ui::LibraryController::new(&window, Arc::clone(&library));
     if let Some(old) = damaged_library {
         let state = window.global::<ui::LibraryState>();

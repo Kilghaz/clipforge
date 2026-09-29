@@ -513,6 +513,7 @@ pub(crate) fn media_ref_for(record: &MediaRecord) -> Option<MediaRef> {
                 clipforge_media::ColorTransfer::Hlg | clipforge_media::ColorTransfer::Pq
             ),
         name: record.file_name(),
+        rotate: Default::default(),
     })
 }
 
@@ -683,6 +684,7 @@ mod tests {
                 codec: "hevc".into(),
             }),
             added_at_ms: 0,
+            organise: Default::default(),
         }
     }
 
@@ -977,6 +979,7 @@ mod tests {
             captured_at_ms: None,
             hdr: false,
             name: "a".into(),
+            rotate: Default::default(),
         };
         p.settings.default_motion = clipforge_core::Motion::ZoomOut;
         let c = clips_for(&p, std::slice::from_ref(&r));
@@ -1015,6 +1018,7 @@ mod tests {
             captured_at_ms: None,
             hdr: false,
             name: "p".into(),
+            rotate: Default::default(),
         };
         let video = MediaRef {
             id: MediaId::new(),
@@ -1183,6 +1187,7 @@ mod tests {
             captured_at_ms: None,
             hdr: false,
             name: name.into(),
+            rotate: Default::default(),
         }
     }
 

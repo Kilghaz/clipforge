@@ -21,12 +21,16 @@ use crate::cache::ThumbCache;
 use crate::catalogue::Catalogue;
 use crate::error::Result as LibResult;
 use crate::import;
-use crate::record::{CloudState, ThumbLevel, ThumbRecord};
+use crate::organise::WatchedRoot;
+use crate::record::{CloudState, FolderId, ThumbLevel, ThumbRecord};
 
 /// Items registered per catalogue transaction during import.
 const IMPORT_BATCH: usize = 200;
 /// Items probed per background job.
 const PROBE_BATCH: usize = 25;
+/// Quiet time after the last file system event before a watched folder is
+/// rescanned (a copy of many files arrives as a burst).
+const WATCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_secs(2);
 /// Thumbnail cache size the app trims to at startup (2 GB).
 pub const DEFAULT_CACHE_CAP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
@@ -66,6 +70,13 @@ pub enum LibraryEvent {
         bytes_done: u64,
         bytes_total: u64,
     },
+    /// A rescan of watched folders found changes: files added, files that
+    /// vanished, files that came back or moved.
+    RescanFinished {
+        added: usize,
+        missing: usize,
+        found: usize,
+    },
     /// Cloud download ended (also when cancelled).
     DownloadFinished {
         downloaded: usize,
@@ -83,6 +94,8 @@ struct Shared {
     /// Thumbnails that failed this session; not retried until the item
     /// changes (relink, re-probe) or the app restarts.
     failed_thumbs: Mutex<HashSet<(MediaId, ThumbLevel)>>,
+    /// The live watcher over the watched roots (`watch`).
+    watcher: Mutex<Option<notify::RecommendedWatcher>>,
 }
 
 /// Owns the catalogue and drives all library work.
@@ -174,6 +187,7 @@ impl Library {
             events,
             thumb_jobs: Mutex::new(HashMap::new()),
             failed_thumbs: Mutex::new(HashSet::new()),
+            watcher: Mutex::new(None),
         });
         Library {
             shared,
@@ -206,11 +220,96 @@ impl Library {
     /// Registers files and folders. Returns immediately; progress arrives as
     /// events. New items are probed afterwards in background jobs.
     pub fn import(&self, roots: Vec<PathBuf>) -> JobHandle {
+        self.import_into(roots, None)
+    }
+
+    /// Like [`Library::import`], putting new items into the virtual
+    /// `folder`. Imported folders are remembered and watched (ADR-0013).
+    pub fn import_into(&self, roots: Vec<PathBuf>, folder: Option<FolderId>) -> JobHandle {
+        {
+            let mut cat = lock(&self.shared.catalogue);
+            for root in roots.iter().filter(|r| r.is_dir()) {
+                let _ = cat.add_watched_root(root, folder, now_ms());
+            }
+        }
+        if lock(&self.shared.watcher).is_some() {
+            self.watch();
+        }
         let shared = Arc::clone(&self.shared);
         let scheduler = Arc::clone(&self.scheduler);
         self.scheduler.submit(Priority::Soon, "import", move |ctx| {
-            run_import(&shared, &scheduler, ctx, &roots)
+            run_import(&shared, &scheduler, ctx, &roots, folder)
         })
+    }
+
+    /// Rescans every watched folder in the background (at startup): new
+    /// files are added, vanished ones marked missing, moved ones relinked.
+    pub fn rescan_watched(&self) -> Option<JobHandle> {
+        let roots = lock(&self.shared.catalogue).watched_roots().ok()?;
+        (!roots.is_empty()).then(|| submit_rescan(&self.shared, &self.scheduler, roots))
+    }
+
+    /// Watches the watched folders for changes while the app runs; changes
+    /// trigger a rescan of their folder after a short quiet time. Calling
+    /// it again picks up added or removed folders.
+    pub fn watch(&self) {
+        use notify::Watcher as _;
+        let roots = lock(&self.shared.catalogue)
+            .watched_roots()
+            .unwrap_or_default();
+        let (tx, rx) = unbounded::<PathBuf>();
+        let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            if let Ok(event) = res {
+                for path in event.paths {
+                    let _ = tx.send(path);
+                }
+            }
+        });
+        let mut watcher = match watcher {
+            Ok(w) => w,
+            Err(e) => {
+                tracing::warn!(error = %e, "cannot watch library folders");
+                return;
+            }
+        };
+        for root in &roots {
+            if let Err(e) = watcher.watch(&root.path, notify::RecursiveMode::Recursive) {
+                tracing::debug!(path = %root.path.display(), error = %e, "not watched");
+            }
+        }
+        // Replacing the watcher drops the old one, which ends its thread.
+        *lock(&self.shared.watcher) = Some(watcher);
+        let shared = Arc::clone(&self.shared);
+        let scheduler = Arc::clone(&self.scheduler);
+        let spawned = std::thread::Builder::new()
+            .name("library-watch".into())
+            .spawn(move || {
+                while let Ok(first) = rx.recv() {
+                    let mut paths = vec![first];
+                    while let Ok(p) = rx.recv_timeout(WATCH_DEBOUNCE) {
+                        paths.push(p);
+                    }
+                    let Ok(roots) = lock(&shared.catalogue).watched_roots() else {
+                        continue;
+                    };
+                    let touched = roots_for(&roots, &paths);
+                    if !touched.is_empty() {
+                        submit_rescan(&shared, &scheduler, touched);
+                    }
+                }
+            });
+        if let Err(e) = spawned {
+            tracing::warn!(error = %e, "cannot start the library watcher");
+        }
+    }
+
+    /// Stops watching an imported folder; its items stay in the library.
+    pub fn stop_watching(&self, path: &std::path::Path) -> LibResult<()> {
+        lock(&self.shared.catalogue).remove_watched_root(path)?;
+        if lock(&self.shared.watcher).is_some() {
+            self.watch();
+        }
+        Ok(())
     }
 
     /// Downloads cloud placeholders among `ids` (ADR-0007: only as an
@@ -297,6 +396,7 @@ fn run_import(
     scheduler: &Arc<Scheduler>,
     ctx: &JobContext,
     roots: &[PathBuf],
+    folder: Option<FolderId>,
 ) -> JobOutcome {
     let candidates = import::enumerate(roots);
     let total = candidates.len();
@@ -332,6 +432,11 @@ fn run_import(
             }
         }
         done += chunk.len();
+        if folder.is_some() && !batch_new.is_empty() {
+            lock(&shared.catalogue)
+                .set_folder(&batch_new, folder)
+                .map_err(|e| JobError::Failed(e.to_string()))?;
+        }
         if !batch_new.is_empty() {
             let _ = shared
                 .events
@@ -356,6 +461,143 @@ fn run_import(
         existing,
         failed,
     });
+    Ok(())
+}
+
+/// The watched roots that contain any of `paths`.
+fn roots_for(roots: &[WatchedRoot], paths: &[PathBuf]) -> Vec<WatchedRoot> {
+    roots
+        .iter()
+        .filter(|r| paths.iter().any(|p| p.starts_with(&r.path)))
+        .cloned()
+        .collect()
+}
+
+fn submit_rescan(
+    shared: &Arc<Shared>,
+    scheduler: &Arc<Scheduler>,
+    roots: Vec<WatchedRoot>,
+) -> JobHandle {
+    let shared = Arc::clone(shared);
+    let sched = Arc::clone(scheduler);
+    scheduler.submit(Priority::Background, "rescan", move |ctx| {
+        run_rescan(&shared, &sched, ctx, &roots)
+    })
+}
+
+/// Brings the catalogue in line with the watched folders.
+fn run_rescan(
+    shared: &Arc<Shared>,
+    scheduler: &Arc<Scheduler>,
+    ctx: &JobContext,
+    roots: &[WatchedRoot],
+) -> JobOutcome {
+    let fail = |e: crate::error::LibraryError| JobError::Failed(e.to_string());
+    let (mut added, mut missing, mut found) = (0usize, 0usize, 0usize);
+    let mut to_probe: Vec<MediaId> = Vec::new();
+    for root in roots {
+        ctx.check()?;
+        // An unplugged drive or offline share is not "all files deleted".
+        if !root.path.is_dir() {
+            continue;
+        }
+        let candidates = import::enumerate(std::slice::from_ref(&root.path));
+        let known: HashMap<PathBuf, MediaId> = lock(&shared.catalogue)
+            .items_under(&root.path)
+            .map_err(fail)?
+            .into_iter()
+            .map(|(id, p)| (p, id))
+            .collect();
+        let mut seen: HashSet<MediaId> = HashSet::new();
+        let mut new_ids = Vec::new();
+        let mut updated = Vec::new();
+        for c in &candidates {
+            ctx.check()?;
+            if let Some(&id) = known.get(&c.path) {
+                seen.insert(id);
+                let rec = lock(&shared.catalogue).get(id).map_err(fail)?;
+                if rec.organise.missing {
+                    lock(&shared.catalogue)
+                        .set_missing(&[id], false)
+                        .map_err(fail)?;
+                    found += 1;
+                    updated.push(id);
+                }
+                // Changed content: new fingerprint, read the metadata again.
+                if (rec.fingerprint.size != c.size || rec.mtime_ms != c.mtime_ms)
+                    && let Ok(row) = import::prepare(c)
+                {
+                    let mut cat = lock(&shared.catalogue);
+                    if cat.set_fingerprint(id, row.fingerprint, c.mtime_ms).is_ok() {
+                        let _ = cat.mark_for_probe(id);
+                        to_probe.push(id);
+                    }
+                }
+                continue;
+            }
+            let Ok(row) = import::prepare(c) else {
+                continue;
+            };
+            let outcome = lock(&shared.catalogue).add(&row, now_ms()).map_err(fail)?;
+            match outcome {
+                crate::Added::New(rec) => {
+                    new_ids.push(rec.id);
+                    added += 1;
+                }
+                // Same content known elsewhere: a moved file comes back.
+                crate::Added::Existing(rec) if rec.organise.missing || !rec.path.exists() => {
+                    let mut cat = lock(&shared.catalogue);
+                    cat.relink(rec.id, &c.path, c.mtime_ms).map_err(fail)?;
+                    cat.set_missing(&[rec.id], false).map_err(fail)?;
+                    seen.insert(rec.id);
+                    found += 1;
+                    updated.push(rec.id);
+                }
+                crate::Added::Existing(_) => {}
+            }
+        }
+        if !new_ids.is_empty() {
+            lock(&shared.catalogue)
+                .set_folder(&new_ids, root.folder)
+                .map_err(fail)?;
+            let _ = shared
+                .events
+                .send(LibraryEvent::ItemsAdded(new_ids.clone()));
+            to_probe.extend(new_ids);
+        }
+        let gone: Vec<MediaId> = known
+            .iter()
+            .filter(|(p, id)| !seen.contains(*id) && !p.exists())
+            .map(|(_, id)| *id)
+            .collect();
+        {
+            let mut cat = lock(&shared.catalogue);
+            for id in &gone {
+                if cat.get(*id).is_ok_and(|r| !r.organise.missing) {
+                    cat.set_missing(&[*id], true).map_err(fail)?;
+                    missing += 1;
+                    updated.push(*id);
+                }
+            }
+        }
+        for id in updated {
+            let _ = shared.events.send(LibraryEvent::ItemUpdated(id));
+        }
+    }
+    for ids in to_probe.chunks(PROBE_BATCH) {
+        let ids = ids.to_vec();
+        let shared = Arc::clone(shared);
+        scheduler.submit(Priority::Background, "probe", move |ctx| {
+            run_probe(&shared, ctx, &ids)
+        });
+    }
+    if added + missing + found > 0 {
+        let _ = shared.events.send(LibraryEvent::RescanFinished {
+            added,
+            missing,
+            found,
+        });
+    }
     Ok(())
 }
 
@@ -1005,6 +1247,94 @@ mod tests {
             !drain(&lib)
                 .iter()
                 .any(|e| matches!(e, LibraryEvent::ImportFinished { .. }))
+        );
+    }
+
+    #[test]
+    fn a_rescan_adds_new_files_marks_vanished_ones_and_relinks_moved_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path().join("media");
+        std::fs::create_dir_all(media.join("sub")).unwrap();
+        let photo = fixtures().join("photo_landscape.jpg");
+        let other = fixtures().join("photo_portrait.png");
+        std::fs::copy(&photo, media.join("a.jpg")).unwrap();
+        std::fs::copy(&other, media.join("b.png")).unwrap();
+        let lib = library(dir.path());
+        let folder = lib.catalogue().create_folder(None, "Trip", 1).unwrap();
+        lib.import_into(vec![media.clone()], Some(folder.id));
+        run_all(&lib);
+        assert_eq!(lib.catalogue().watched_roots().unwrap().len(), 1);
+        let all = lib.catalogue().query(&Query::all()).unwrap();
+        assert!(all.iter().all(|r| r.organise.folder == Some(folder.id)));
+        let a = lib
+            .catalogue()
+            .find_by_path(&media.join("a.jpg"))
+            .unwrap()
+            .unwrap()
+            .id;
+        let b = lib
+            .catalogue()
+            .find_by_path(&media.join("b.png"))
+            .unwrap()
+            .unwrap()
+            .id;
+        drain(&lib);
+
+        // a.jpg moves into sub/, b.png is deleted, c.jpg is new (a copy
+        // with other bytes so it is a new fingerprint).
+        std::fs::rename(media.join("a.jpg"), media.join("sub/a.jpg")).unwrap();
+        std::fs::remove_file(media.join("b.png")).unwrap();
+        let mut bytes = std::fs::read(&photo).unwrap();
+        bytes.extend_from_slice(b"different tail");
+        std::fs::write(media.join("c.jpg"), bytes).unwrap();
+
+        lib.rescan_watched();
+        run_all(&lib);
+        let events = drain(&lib);
+        assert!(
+            events.contains(&LibraryEvent::RescanFinished {
+                added: 1,
+                missing: 1,
+                found: 1
+            }),
+            "{events:?}"
+        );
+        let cat = lib.catalogue();
+        let moved = cat.get(a).unwrap();
+        assert_eq!(moved.path, media.join("sub/a.jpg"));
+        assert!(!moved.organise.missing);
+        assert!(cat.get(b).unwrap().organise.missing, "kept, marked missing");
+        let c = cat.find_by_path(&media.join("c.jpg")).unwrap().unwrap();
+        assert_eq!(
+            c.organise.folder,
+            Some(folder.id),
+            "new files go to the root's folder"
+        );
+        drop(cat);
+
+        // b comes back: found again.
+        std::fs::copy(&other, media.join("b.png")).unwrap();
+        lib.rescan_watched();
+        run_all(&lib);
+        assert!(!lib.catalogue().get(b).unwrap().organise.missing);
+    }
+
+    #[test]
+    fn an_unreachable_root_marks_nothing_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path().join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        std::fs::copy(fixtures().join("photo_landscape.jpg"), media.join("a.jpg")).unwrap();
+        let lib = library(dir.path());
+        lib.import(vec![media.clone()]);
+        run_all(&lib);
+        std::fs::remove_dir_all(&media).unwrap();
+        lib.rescan_watched();
+        run_all(&lib);
+        let all = lib.catalogue().query(&Query::all()).unwrap();
+        assert!(
+            !all[0].organise.missing,
+            "an unplugged drive is not a deletion"
         );
     }
 }

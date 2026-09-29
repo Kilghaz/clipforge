@@ -1,6 +1,21 @@
 //! Filtering, searching and sorting the catalogue.
 
+use clipforge_core::MediaId;
 use clipforge_media::MediaKind;
+
+use crate::record::{FolderId, TagId};
+
+/// Which virtual folders a query looks in.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum FolderScope {
+    /// The whole library.
+    #[default]
+    Everywhere,
+    /// Items directly in this folder (`None`: in no folder, the top level).
+    In(Option<FolderId>),
+    /// Items in this folder or any folder inside it (`None`: everywhere).
+    Within(Option<FolderId>),
+}
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Sort {
@@ -26,6 +41,11 @@ pub struct Query {
     pub only_hdr: bool,
     pub only_failed: bool,
     pub only_placeholders: bool,
+    pub folder: FolderScope,
+    /// Items must carry every one of these tags.
+    pub tags_all: Vec<TagId>,
+    /// Items to leave out (e.g. those already used in the open project).
+    pub exclude: Vec<MediaId>,
     pub sort: Sort,
     pub descending: bool,
     pub offset: u64,
@@ -41,6 +61,9 @@ impl Default for Query {
             only_hdr: false,
             only_failed: false,
             only_placeholders: false,
+            folder: FolderScope::Everywhere,
+            tags_all: Vec::new(),
+            exclude: Vec::new(),
             sort: Sort::CapturedAt,
             descending: true,
             offset: 0,

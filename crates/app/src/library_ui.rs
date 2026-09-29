@@ -789,6 +789,14 @@ impl Inner {
                     s.set_import_total(to_i32(total));
                 }
                 LibraryEvent::ItemsAdded(_) => self.dirty = true,
+                LibraryEvent::RescanFinished {
+                    added,
+                    missing,
+                    found,
+                } => {
+                    debug!(added, missing, found, "rescan finished");
+                    self.dirty = true;
+                }
                 LibraryEvent::ImportFinished {
                     added,
                     existing,

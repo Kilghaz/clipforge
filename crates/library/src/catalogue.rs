@@ -39,7 +39,7 @@ impl Added {
 /// funnel access through the owning job.
 #[derive(Debug)]
 pub struct Catalogue {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 impl Catalogue {
@@ -399,7 +399,9 @@ impl Catalogue {
 }
 
 const COLUMNS: &str = "id, path, fp_hash, size, mtime_ms, kind, cloud_state, probe_state, probe_error, width, height, \
-                       rotation, duration, fps_num, fps_den, has_audio, transfer, captured_at_ms, codec, added_at_ms";
+                       rotation, duration, fps_num, fps_den, has_audio, transfer, captured_at_ms, codec, added_at_ms, \
+                       folder_id, captured_override_ms, rotation_override, missing, \
+                       (SELECT group_concat(tag_id) FROM media_tag WHERE media_seq = media.seq)";
 
 fn row_to_record(r: &Row<'_>) -> rusqlite::Result<MediaRecord> {
     let id: String = r.get(0)?;
@@ -447,6 +449,22 @@ fn row_to_record(r: &Row<'_>) -> rusqlite::Result<MediaRecord> {
         probe,
         info,
         added_at_ms: r.get(19)?,
+        organise: crate::record::Organise {
+            folder: r.get::<_, Option<i64>>(20)?.map(crate::record::FolderId),
+            captured_override_ms: r.get(21)?,
+            rotation_override: r.get::<_, Option<i32>>(22)?.map(Rotation::from_degrees),
+            missing: r.get(23)?,
+            tags: {
+                let mut tags: Vec<crate::record::TagId> = r
+                    .get::<_, Option<String>>(24)?
+                    .unwrap_or_default()
+                    .split(',')
+                    .filter_map(|t| t.parse().ok().map(crate::record::TagId))
+                    .collect();
+                tags.sort_unstable();
+                tags
+            },
+        },
     })
 }
 
@@ -492,7 +510,7 @@ fn build_where(q: &Query) -> (String, Vec<rusqlite::types::Value>) {
         binds.push(Value::Integer(to));
         let b = binds.len();
         clauses.push(format!(
-            "COALESCE(captured_at_ms, mtime_ms) BETWEEN ?{a} AND ?{b}"
+            "COALESCE(captured_override_ms, captured_at_ms, mtime_ms) BETWEEN ?{a} AND ?{b}"
         ));
     }
     if q.only_hdr {
@@ -503,6 +521,39 @@ fn build_where(q: &Query) -> (String, Vec<rusqlite::types::Value>) {
     }
     if q.only_placeholders {
         clauses.push("cloud_state = 'placeholder'".into());
+    }
+    match q.folder {
+        crate::query::FolderScope::Everywhere | crate::query::FolderScope::Within(None) => {}
+        crate::query::FolderScope::In(None) => clauses.push("folder_id IS NULL".into()),
+        crate::query::FolderScope::In(Some(f)) => {
+            binds.push(Value::Integer(f.0));
+            clauses.push(format!("folder_id = ?{}", binds.len()));
+        }
+        crate::query::FolderScope::Within(Some(f)) => {
+            binds.push(Value::Integer(f.0));
+            clauses.push(format!(
+                "folder_id IN (WITH RECURSIVE sub(id) AS (SELECT ?{} UNION ALL \
+                 SELECT f.id FROM lib_folder f JOIN sub ON f.parent_id = sub.id) SELECT id FROM sub)",
+                binds.len()
+            ));
+        }
+    }
+    for tag in &q.tags_all {
+        binds.push(Value::Integer(tag.0));
+        clauses.push(format!(
+            "EXISTS (SELECT 1 FROM media_tag mt WHERE mt.media_seq = media.seq AND mt.tag_id = ?{})",
+            binds.len()
+        ));
+    }
+    if !q.exclude.is_empty() {
+        // One JSON array bind: no limit on the number of ids.
+        // Ids are UUIDs (hex and dashes): no escaping needed.
+        let ids: Vec<String> = q.exclude.iter().map(|id| format!("\"{id}\"")).collect();
+        binds.push(Value::Text(format!("[{}]", ids.join(","))));
+        clauses.push(format!(
+            "id NOT IN (SELECT value FROM json_each(?{}))",
+            binds.len()
+        ));
     }
     let where_sql = if clauses.is_empty() {
         String::new()
@@ -515,7 +566,7 @@ fn build_where(q: &Query) -> (String, Vec<rusqlite::types::Value>) {
 fn order_sql(sort: Sort, descending: bool) -> String {
     let dir = if descending { "DESC" } else { "ASC" };
     let primary = match sort {
-        Sort::CapturedAt => "COALESCE(captured_at_ms, mtime_ms)",
+        Sort::CapturedAt => "COALESCE(captured_override_ms, captured_at_ms, mtime_ms)",
         Sort::Name => "file_name COLLATE NOCASE",
         Sort::Kind => "kind",
         Sort::AddedAt => "added_at_ms",
@@ -552,7 +603,7 @@ fn db_to_path(s: String) -> PathBuf {
     PathBuf::from(s)
 }
 
-fn parse_id(s: &str) -> Result<MediaId> {
+pub(crate) fn parse_id(s: &str) -> Result<MediaId> {
     s.parse()
         .map_err(|_| LibraryError::Corrupt(format!("bad media id {s:?}")))
 }

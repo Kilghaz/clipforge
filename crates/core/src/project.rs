@@ -84,6 +84,14 @@ pub struct MediaRef {
     /// Display name (file name at link time).
     #[serde(default)]
     pub name: String,
+    /// Extra rotation the user set in the library (ADR-0013), on top of
+    /// what the file shows; added to every clip's own rotation.
+    #[serde(default, skip_serializing_if = "is_no_turn")]
+    pub rotate: Quarter,
+}
+
+fn is_no_turn(q: &Quarter) -> bool {
+    *q == Quarter::None
 }
 
 /// How a picture is placed into the frame.
@@ -117,6 +125,23 @@ impl Quarter {
             Quarter::Cw180 => Quarter::Cw270,
             Quarter::Cw270 => Quarter::None,
         }
+    }
+
+    /// Both turns together.
+    #[must_use]
+    pub const fn plus(self, other: Quarter) -> Quarter {
+        let mut q = self;
+        let mut n = match other {
+            Quarter::None => 0,
+            Quarter::Cw90 => 1,
+            Quarter::Cw180 => 2,
+            Quarter::Cw270 => 3,
+        };
+        while n > 0 {
+            q = q.next();
+            n -= 1;
+        }
+        q
     }
 
     #[must_use]
@@ -603,6 +628,15 @@ impl Project {
         self.media.get(&id)
     }
 
+    /// The rotation a clip is drawn with: its own plus the library fix of
+    /// its media.
+    #[must_use]
+    pub fn clip_rotation(&self, clip: &Clip) -> Quarter {
+        self.media
+            .get(&clip.media)
+            .map_or(clip.rotate, |m| clip.rotate.plus(m.rotate))
+    }
+
     /// Index of the clip with `id`.
     #[must_use]
     pub fn index_of(&self, id: ClipId) -> Option<usize> {
@@ -779,6 +813,7 @@ mod tests {
                 captured_at_ms: None,
                 hdr: true,
                 name: "v".into(),
+                rotate: Default::default(),
             },
         );
         assert!(!p.has_hdr_sources(), "linked but not placed");

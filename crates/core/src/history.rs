@@ -162,6 +162,7 @@ mod tests {
             captured_at_ms: None,
             hdr: false,
             name: "a".into(),
+            rotate: Default::default(),
         };
         let clips = (0..3)
             .map(|i| (i, Clip::photo(m.id, Ticks::from_seconds(2))))

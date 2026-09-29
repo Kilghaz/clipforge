@@ -1115,6 +1115,8 @@ impl GpuCompositor {
                          idx: usize,
                          encoder: &mut wgpu::CommandEncoder,
                          slot: &mut u64| {
+            // The clip's own rotation plus its media's library fix.
+            let rotate = project.clip_rotation(clip);
             let camera = if clip.is_photo() && clip.motion != Motion::None {
                 let d = clip.duration();
                 #[allow(clippy::cast_precision_loss)]
@@ -1135,7 +1137,7 @@ impl GpuCompositor {
             };
             let view = &targets[idx].view;
             let picture = source.and_then(|(size, bg, sdr)| {
-                clip_rect(size, clip.rotate, w, h, clip.fit, camera).map(|r| (r, bg, sdr))
+                clip_rect(size, rotate, w, h, clip.fit, camera).map(|r| (r, bg, sdr))
             });
             let clear = match clip.source {
                 ClipSource::Title { background, .. } => crate::title_rgb(background),
@@ -1147,7 +1149,7 @@ impl GpuCompositor {
                 paints.push(Paint::Texture {
                     bind_group: bg,
                     dst: *dst,
-                    rotate: clip.rotate,
+                    rotate,
                     alpha: 1.0,
                     scissor: None,
                     sdr: *sdr,

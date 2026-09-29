@@ -239,6 +239,7 @@ mod tests {
                 captured_at_ms: None,
                 hdr: false,
                 name: "v".into(),
+                rotate: Default::default(),
             },
         );
         let mut clip = crate::Clip::video(id, Ticks::SECOND);
@@ -293,6 +294,7 @@ mod tests {
             captured_at_ms: Some(1_700_000_000_000),
             hdr: false,
             name: "a.jpg".into(),
+            rotate: Default::default(),
         };
         let unused = MediaRef {
             id: MediaId::new(),

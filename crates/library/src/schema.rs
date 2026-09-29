@@ -67,6 +67,45 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (media_seq, level)
     ) WITHOUT ROWID;
     ",
+    // v2: organisation (ADR-0013): virtual folders, tags, metadata
+    // overrides, watched import roots, missing files.
+    r"
+    CREATE TABLE lib_folder (
+        id            INTEGER PRIMARY KEY,
+        parent_id     INTEGER REFERENCES lib_folder(id) ON DELETE CASCADE,
+        name          TEXT    NOT NULL,
+        created_at_ms INTEGER NOT NULL
+    );
+    CREATE INDEX lib_folder_parent ON lib_folder(parent_id);
+
+    ALTER TABLE media ADD COLUMN folder_id INTEGER REFERENCES lib_folder(id) ON DELETE SET NULL;
+    ALTER TABLE media ADD COLUMN captured_override_ms INTEGER;
+    ALTER TABLE media ADD COLUMN rotation_override INTEGER;
+    ALTER TABLE media ADD COLUMN missing INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX media_folder ON media(folder_id);
+    DROP INDEX media_sort_time;
+    CREATE INDEX media_sort_time ON media(COALESCE(captured_override_ms, captured_at_ms, mtime_ms));
+
+    CREATE TABLE tag (
+        id            INTEGER PRIMARY KEY,
+        label         TEXT    NOT NULL,
+        color         INTEGER NOT NULL,
+        created_at_ms INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX tag_label ON tag(label COLLATE NOCASE);
+    CREATE TABLE media_tag (
+        media_seq INTEGER NOT NULL REFERENCES media(seq) ON DELETE CASCADE,
+        tag_id    INTEGER NOT NULL REFERENCES tag(id) ON DELETE CASCADE,
+        PRIMARY KEY (media_seq, tag_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX media_tag_tag ON media_tag(tag_id);
+
+    CREATE TABLE watched_root (
+        path        TEXT    PRIMARY KEY,
+        folder_id   INTEGER REFERENCES lib_folder(id) ON DELETE SET NULL,
+        added_at_ms INTEGER NOT NULL
+    );
+    ",
 ];
 
 pub(crate) const CURRENT_VERSION: u32 = MIGRATIONS.len() as u32;

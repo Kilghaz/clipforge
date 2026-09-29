@@ -62,6 +62,7 @@ fn media(id: MediaId, kind: RefKind) -> MediaRef {
         captured_at_ms: None,
         hdr: false,
         name: "m".into(),
+        rotate: Default::default(),
     }
 }
 

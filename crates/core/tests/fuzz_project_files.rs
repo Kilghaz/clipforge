@@ -27,6 +27,7 @@ fn media(kind: RefKind, duration: Option<Ticks>) -> MediaRef {
         captured_at_ms: Some(1_700_000_000_000),
         hdr: false,
         name: "file".into(),
+        rotate: Default::default(),
     }
 }
 

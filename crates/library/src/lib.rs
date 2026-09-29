@@ -13,6 +13,7 @@ pub mod error;
 pub mod fingerprint;
 pub mod import;
 pub mod library;
+pub mod organise;
 pub mod query;
 pub mod record;
 mod schema;
@@ -23,5 +24,9 @@ pub use error::LibraryError;
 pub use fingerprint::Fingerprint;
 pub use import::{Candidate, enumerate};
 pub use library::{Library, LibraryEvent, now_ms};
-pub use query::{Query, Sort};
-pub use record::{CloudState, MediaRecord, NewMedia, ProbeState, ThumbLevel, ThumbRecord};
+pub use organise::WatchedRoot;
+pub use query::{FolderScope, Query, Sort};
+pub use record::{
+    CloudState, Folder, FolderId, MediaRecord, NewMedia, Organise, ProbeState, TAG_COLORS, Tag,
+    TagId, ThumbLevel, ThumbRecord,
+};

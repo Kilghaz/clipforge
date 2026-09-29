@@ -111,10 +111,27 @@ impl Compositor {
         };
         let (cur_idx, cur_local) = at.current;
         let current = &project.clips[cur_idx];
-        let frame = self.render_clip(current, cur_local, w, h, quality, sources);
+        let frame = self.render_clip(
+            current,
+            project.clip_rotation(current),
+            cur_local,
+            w,
+            h,
+            quality,
+            sources,
+        );
         let kind = current.transition_in.kind;
         if let Some((out_idx, out_local)) = at.outgoing {
-            let from = self.render_clip(&project.clips[out_idx], out_local, w, h, quality, sources);
+            let out = &project.clips[out_idx];
+            let from = self.render_clip(
+                out,
+                project.clip_rotation(out),
+                out_local,
+                w,
+                h,
+                quality,
+                sources,
+            );
             return transition::apply(kind, &from, &frame, at.progress, filter);
         }
         // The first clip, and a clip after a gap, plays its transition in
@@ -137,9 +154,12 @@ impl Compositor {
     }
 
     /// Renders a single clip (no transitions) at `local` time within it.
+    /// `rotate`: the clip's rotation with its media's library fix.
+    #[allow(clippy::too_many_arguments)]
     fn render_clip(
         &self,
         clip: &Clip,
+        rotate: Quarter,
         local: Ticks,
         w: u32,
         h: u32,
@@ -150,14 +170,16 @@ impl Compositor {
             ClipSource::Title { background, .. } => {
                 Frame::solid(w, h, crate::title_rgb(background))
             }
-            _ => self.render_picture(clip, local, w, h, quality, sources),
+            _ => self.render_picture(clip, rotate, local, w, h, quality, sources),
         }
     }
 
     /// Renders a photo or video clip's picture.
+    #[allow(clippy::too_many_arguments)]
     fn render_picture(
         &self,
         clip: &Clip,
+        rotate: Quarter,
         local: Ticks,
         w: u32,
         h: u32,
@@ -195,7 +217,7 @@ impl Compositor {
         } else {
             Filter::Sharp
         };
-        let rotated = rotate(&src, clip.rotate);
+        let rotated = rotate_frame(&src, rotate);
         if moving {
             let d = clip.duration();
             #[allow(clippy::cast_precision_loss)]
@@ -219,7 +241,7 @@ impl Compositor {
             src_size: (src.width, src.height),
             frame: (w, h),
             fit: clip.fit,
-            rotate: clip.rotate,
+            rotate,
         };
         if let Some(hit) = self.cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
             return (*hit).clone();
@@ -288,7 +310,7 @@ fn compose(
 }
 
 /// Applies a user rotation on top of the already display-rotated source.
-fn rotate(src: &SourceImage, q: Quarter) -> SourceImage {
+fn rotate_frame(src: &SourceImage, q: Quarter) -> SourceImage {
     if q == Quarter::None {
         return src.clone();
     }
@@ -334,6 +356,7 @@ mod tests {
             captured_at_ms: None,
             hdr: false,
             name: "p".into(),
+            rotate: Default::default(),
         }
     }
 
@@ -679,7 +702,7 @@ mod tests {
             height: 1,
             rgba: Arc::new(vec![1, 1, 1, 255, 2, 2, 2, 255]),
         };
-        let r = rotate(&src, Quarter::Cw90);
+        let r = rotate_frame(&src, Quarter::Cw90);
         assert_eq!((r.width, r.height), (1, 2));
         assert_eq!(&r.rgba[..4], &[1, 1, 1, 255]);
         assert_eq!(&r.rgba[4..], &[2, 2, 2, 255]);

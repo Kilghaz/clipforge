@@ -169,6 +169,7 @@ mod tests {
                 captured_at_ms: None,
                 hdr: false,
                 name: "p".into(),
+                rotate: Default::default(),
             });
             let mut clip = Clip::photo(id, Ticks::from_seconds(*s));
             if dissolve && i > 0 {

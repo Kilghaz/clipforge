@@ -222,6 +222,7 @@ mod tests {
                 captured_at_ms: None,
                 hdr,
                 name: "v".into(),
+                rotate: Default::default(),
             },
         );
         p.clips.push(Clip::video(id, Ticks::from_seconds(seconds)));

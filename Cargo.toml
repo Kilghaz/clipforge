@@ -36,6 +36,8 @@ cargo_metadata = "0.23"
 rusqlite = { version = "0.40", default-features = false, features = ["bundled", "cache"] }
 crossbeam-channel = "0.5"
 walkdir = "2"
+# Watched library folders (ADR-0013): FSEvents / ReadDirectoryChangesW / inotify.
+notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "bmp"] }
 fast_image_resize = { version = "6", features = ["image"] }
 kamadak-exif = "0.6"

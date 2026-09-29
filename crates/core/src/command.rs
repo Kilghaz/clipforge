@@ -158,6 +158,11 @@ pub enum Command {
     SetOffsets {
         entries: Vec<(usize, Option<Ticks>)>,
     },
+    /// Replaces media references with fresher copies of themselves (same
+    /// ids): the library fixed a capture date or a rotation.
+    UpdateMedia {
+        refs: Vec<MediaRef>,
+    },
     /// Replaces clips with edited versions of themselves (same ids): the
     /// result of an in-place trim or move, which changes lengths and gaps
     /// of neighbouring clips together. Rejected if the project would be
@@ -193,6 +198,7 @@ impl Command {
                 .map_or(CommandLabel::Settings, Command::label),
             Command::RestoreClips { .. } => CommandLabel::Fit,
             Command::SetOffsets { .. } | Command::UpdateClips { .. } => CommandLabel::Trim,
+            Command::UpdateMedia { .. } => CommandLabel::Rotate,
         }
     }
 
@@ -510,6 +516,19 @@ impl Command {
                 }
                 Ok(Command::RestoreClips { entries: before })
             }
+            Command::UpdateMedia { refs } => {
+                let mut before = Vec::with_capacity(refs.len());
+                for r in &refs {
+                    let Some(old) = project.media.get(&r.id) else {
+                        return Err(CommandError::UnknownMedia);
+                    };
+                    before.push(old.clone());
+                }
+                for r in refs {
+                    project.media.insert(r.id, r);
+                }
+                Ok(Command::UpdateMedia { refs: before })
+            }
             Command::UpdateClips { entries } => {
                 let len = project.clips.len();
                 let indices: Vec<usize> = entries.iter().map(|(i, _)| *i).collect();
@@ -672,6 +691,37 @@ mod tests {
     }
 
     #[test]
+    fn media_fixes_apply_to_the_project_in_one_step_and_undo() {
+        let mut p = project_with(1);
+        let id = p.clips[0].media;
+        let mut fixed = p.media[&id].clone();
+        fixed.rotate = Quarter::Cw90;
+        fixed.captured_at_ms = Some(5);
+        let inv = Command::UpdateMedia {
+            refs: vec![fixed.clone()],
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert_eq!(p.clip_rotation(&p.clips[0]), Quarter::Cw90);
+        p.clips[0].rotate = Quarter::Cw270;
+        assert_eq!(p.clip_rotation(&p.clips[0]), Quarter::None, "turns add up");
+        inv.apply(&mut p).unwrap();
+        assert_eq!(p.media[&id].rotate, Quarter::None);
+        assert_eq!(p.media[&id].captured_at_ms, None);
+        let stranger = MediaRef {
+            id: MediaId::new(),
+            ..fixed
+        };
+        assert!(
+            Command::UpdateMedia {
+                refs: vec![stranger]
+            }
+            .apply(&mut p)
+            .is_err()
+        );
+    }
+
+    #[test]
     fn a_new_transition_reattaches_touching_clips_and_keeps_gaps() {
         let mut p = project_with(3);
         p.clips[1].offset = Some(Ticks::ZERO);
@@ -744,6 +794,7 @@ mod tests {
             captured_at_ms: None,
             hdr: false,
             name: "p".into(),
+            rotate: Default::default(),
         }
     }
 

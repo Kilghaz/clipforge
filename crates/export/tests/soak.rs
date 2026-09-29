@@ -51,6 +51,7 @@ fn media(name: &str, kind: RefKind, seconds: Option<i64>) -> MediaRef {
         captured_at_ms: None,
         hdr: name.contains("hlg"),
         name: name.into(),
+        rotate: Default::default(),
     }
 }
 

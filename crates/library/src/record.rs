@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use clipforge_core::MediaId;
-use clipforge_media::{MediaInfo, MediaKind};
+use clipforge_media::{MediaInfo, MediaKind, Rotation};
 use serde::{Deserialize, Serialize};
 
 use crate::fingerprint::Fingerprint;
@@ -103,6 +103,49 @@ pub struct NewMedia {
     pub cloud_state: CloudState,
 }
 
+/// A virtual folder in the library (ADR-0013).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FolderId(pub i64);
+
+/// A tag in the library.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TagId(pub i64);
+
+/// Number of tag colours (red, orange, yellow, green, teal, blue, purple,
+/// grey); a tag stores the index.
+pub const TAG_COLORS: u8 = 8;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Folder {
+    pub id: FolderId,
+    /// `None`: at the top level of the library.
+    pub parent: Option<FolderId>,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tag {
+    pub id: TagId,
+    pub label: String,
+    /// Index below [`TAG_COLORS`].
+    pub color: u8,
+}
+
+/// Where an item sits and how the user corrected it. Files are never
+/// changed; these live in the catalogue only.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Organise {
+    pub folder: Option<FolderId>,
+    /// Sorted.
+    pub tags: Vec<TagId>,
+    /// Capture time set by the user (overrides the file's).
+    pub captured_override_ms: Option<i64>,
+    /// Extra rotation on top of what the file shows.
+    pub rotation_override: Option<Rotation>,
+    /// The file was not found by the last rescan.
+    pub missing: bool,
+}
+
 /// A library item.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MediaRecord {
@@ -116,6 +159,7 @@ pub struct MediaRecord {
     /// Present once probing succeeded.
     pub info: Option<MediaInfo>,
     pub added_at_ms: i64,
+    pub organise: Organise,
 }
 
 impl MediaRecord {
@@ -128,13 +172,25 @@ impl MediaRecord {
             .unwrap_or_default()
     }
 
-    /// Best available timestamp: capture time, else file modification time.
+    /// Best available timestamp: the user's fix, else the capture time,
+    /// else the file modification time.
     #[must_use]
     pub fn sort_time_ms(&self) -> i64 {
-        self.info
-            .as_ref()
-            .and_then(|i| i.captured_at_ms)
-            .unwrap_or(self.mtime_ms)
+        self.captured_at_ms().unwrap_or(self.mtime_ms)
+    }
+
+    /// Capture time as the user wants it: the fix, else the file's.
+    #[must_use]
+    pub fn captured_at_ms(&self) -> Option<i64> {
+        self.organise
+            .captured_override_ms
+            .or_else(|| self.info.as_ref().and_then(|i| i.captured_at_ms))
+    }
+
+    /// Extra quarter turns the user added (none by default).
+    #[must_use]
+    pub fn extra_rotation(&self) -> Rotation {
+        self.organise.rotation_override.unwrap_or_default()
     }
 }
 
