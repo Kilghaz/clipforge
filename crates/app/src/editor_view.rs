@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use clipforge_core::music::song_spans;
 use clipforge_core::timeline::{effective_overlap, placements, total_duration};
-use clipforge_core::{Clip, ClipId, MediaRef, Project, RefKind, Ticks};
+use clipforge_core::{Clip, ClipId, Command, MediaRef, Project, RefKind, Ticks};
 use clipforge_library::{MediaRecord, ProbeState};
 use clipforge_media::MediaKind;
 
@@ -50,6 +50,34 @@ pub(crate) fn drop_index(boxes: &[ClipBox], x: f32) -> usize {
         .iter()
         .position(|b| x < b.x + b.width / 2.0)
         .unwrap_or(boxes.len())
+}
+
+/// Where a clip drag reorders: once the pointer passes the middle of a
+/// clip outside the dragged clips' span, `Some(insert index)`; until then
+/// `None` (the clips move in place).
+#[must_use]
+pub(crate) fn reorder_target(boxes: &[ClipBox], moving: &[usize], x: f32) -> Option<usize> {
+    let (first, last) = (moving.iter().min()?, moving.iter().max()?);
+    let to = drop_index(boxes, x);
+    (to < *first || to > last + 1).then_some(to)
+}
+
+/// The reorder as one undo step; the moved clips attach to their new
+/// neighbours (their transitions decide the overlap, like new clips).
+#[must_use]
+pub(crate) fn reorder_command(len: usize, moving: &[usize], to: usize) -> Option<Command> {
+    let Some(Command::Reorder { order }) = Command::move_clips(len, moving, to) else {
+        return None;
+    };
+    let entries = order
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| moving.contains(o))
+        .map(|(i, _)| (i, None))
+        .collect();
+    Some(Command::Batch {
+        commands: vec![Command::Reorder { order }, Command::SetOffsets { entries }],
+    })
 }
 
 /// Index of the clip under pixel `x`, if any.
@@ -1297,5 +1325,61 @@ mod tests {
             let rgb = [0, 2, 4].map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap());
             assert_eq!(rgb, clipforge_render::title_rgb(*bg), "{token}");
         }
+    }
+
+    #[test]
+    fn dragging_past_the_middle_of_another_clip_reorders() {
+        let c = cut_photos(&[2, 2, 2, 2]); // boxes 80 px wide at 40 px/s
+        let b = layout(&c, 40.0);
+        assert_eq!(
+            reorder_target(&b, &[1], 110.0),
+            None,
+            "inside its own space"
+        );
+        assert_eq!(
+            reorder_target(&b, &[1], 190.0),
+            None,
+            "not past the middle yet"
+        );
+        assert_eq!(reorder_target(&b, &[1], 210.0), Some(3));
+        assert_eq!(reorder_target(&b, &[1], 10.0), Some(0));
+        assert_eq!(
+            reorder_target(&b, &[1, 2], 230.0),
+            None,
+            "within the dragged span"
+        );
+        assert_eq!(reorder_target(&b, &[], 10.0), None);
+    }
+
+    #[test]
+    fn a_reorder_is_one_step_and_attaches_the_moved_clips() {
+        let mut p = Project::new();
+        let m = MediaRef {
+            id: MediaId::new(),
+            kind: RefKind::Photo,
+            path: "/p.jpg".into(),
+            fingerprint_hash: 1,
+            size: 1,
+            pixel_size: Some((10, 10)),
+            duration: None,
+            captured_at_ms: None,
+            hdr: false,
+            name: "p".into(),
+            rotate: Default::default(),
+        };
+        p.media.insert(m.id, m.clone());
+        for s in [1, 2, 3] {
+            p.clips.push(Clip::photo(m.id, Ticks::from_seconds(s)));
+        }
+        p.clips[0].offset = Some(Ticks::SECOND);
+        let ids: Vec<ClipId> = p.clips.iter().map(|c| c.id).collect();
+        let cmd = reorder_command(3, &[0], 3).unwrap();
+        let inv = cmd.apply(&mut p).unwrap();
+        assert_eq!(p.clips[2].id, ids[0], "moved to the end");
+        assert_eq!(p.clips[2].offset, None, "attached to its new neighbour");
+        inv.apply(&mut p).unwrap();
+        assert_eq!(p.clips[0].id, ids[0]);
+        assert_eq!(p.clips[0].offset, Some(Ticks::SECOND));
+        assert!(reorder_command(3, &[1], 1).is_none());
     }
 }

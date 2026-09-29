@@ -316,8 +316,9 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] Zoomed far out, clips are drawn at their true length (no minimum
       width); trimming a tiny clip never moves later clips.
 - [ ] Drag a clip: it moves in place; with several selected, all move
-      together; it stops at a neighbour. Alt/Option-drag shows the insert
-      marker and reorders. Esc during any drag puts everything back.
+      together; it stops at a neighbour. Keep dragging past the middle of
+      the neighbour: the insert marker appears and dropping reorders.
+      Esc during any drag puts everything back.
 - [ ] Drag a crossfade's end line: the previous clip gets longer or
       shorter, the crossfade follows, nothing else moves. After a gap the
       line changes only the fade from black.

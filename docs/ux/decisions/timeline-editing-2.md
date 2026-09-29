@@ -69,9 +69,14 @@ Premiere / Final Cut conventions for gaps, ripple and trim handles.
   the fade time (up to half the clip). Live, one undo step, Esc cancels.
 - Dragging a clip moves it in place; dragging one of several selected
   clips moves all of them together. The drag stops at a neighbour (half
-  overlap) or the start of the show instead of pushing. Alt/Option-drag
-  reorders at the insert marker (the old behaviour; later clips shift
-  because the order changes).
+  overlap) or the start of the show instead of pushing.
+- Reordering (user feedback: "impossible to move past other items"): once
+  the pointer passes the middle of a clip outside the dragged ones, the
+  clips stop moving in place and the insert marker shows where they will
+  go; dropping reorders there (one undo step). The moved clips attach to
+  their new neighbours (overlap = their transition); the hole they leave
+  closes up and later clips shift, as a reorder must. Alt/Option-drag
+  reorders from the start.
 - "Remove gaps" attaches the clips between the first and last selected
   one again (overlap = transition); later clips move up (one undo step).
 - The inspector keeps its bulk behaviour: a new photo duration or

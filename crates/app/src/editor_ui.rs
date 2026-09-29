@@ -1468,81 +1468,85 @@ impl Inner {
         (shown != self.project.clips).then_some(shown)
     }
 
-    fn clip_dragged(&mut self, x: f32, reorder: bool) {
+    /// Insert index while a drag reorders: past the middle of another
+    /// clip, or anywhere with Alt/Option. `None`: it moves in place.
+    fn reorder_to(&self, pressed: usize, x: f32, alt: bool) -> Option<usize> {
+        let boxes = layout(&self.project.clips, self.pps);
+        if alt {
+            return Some(editor_view::drop_index(&boxes, x));
+        }
+        editor_view::reorder_target(&boxes, &self.dragged_indices(pressed), x)
+    }
+
+    fn clip_dragged(&mut self, x: f32, alt: bool) {
         let Some((pressed, _)) = self.drag else {
             return;
         };
         if self.drag_from.is_none() {
             self.drag_from = Some(x);
         }
-        // A plain drag moves in place (never pushing other clips); with
-        // Alt/Option it reorders at the insert marker.
-        self.shifted = if reorder {
+        // In place (never pushing other clips) until the pointer passes the
+        // middle of another clip; then the insert marker shows the reorder.
+        let to = self.reorder_to(pressed, x, alt);
+        self.shifted = if to.is_some() {
             None
         } else {
             self.shift_for(pressed, x)
         };
-        if !reorder {
-            if let Some(w) = self.state() {
-                w.global::<EditorState>().set_drop_marker(-1);
-            }
-            self.sync_timeline();
-            return;
-        }
         let boxes = layout(&self.project.clips, self.pps);
-        let to = editor_view::drop_index(&boxes, x);
-        let marker_x = if to < boxes.len() {
-            boxes[to].x
-        } else {
-            editor_view::strip_width(&boxes)
-        };
         if let Some(w) = self.state() {
             let s = w.global::<EditorState>();
-            s.set_drop_marker(i32::try_from(to).unwrap_or(-1));
-            s.set_drop_marker_x(marker_x);
+            match to {
+                Some(to) => {
+                    let marker_x = if to < boxes.len() {
+                        boxes[to].x
+                    } else {
+                        editor_view::strip_width(&boxes)
+                    };
+                    s.set_drop_marker(i32::try_from(to).unwrap_or(-1));
+                    s.set_drop_marker_x(marker_x);
+                }
+                None => s.set_drop_marker(-1),
+            }
         }
+        self.sync_timeline();
     }
 
-    fn clip_released(&mut self, x: f32, reorder: bool) {
+    fn clip_released(&mut self, x: f32, alt: bool) {
         let Some((pressed_index, was_selected)) = self.drag.take() else {
             return;
         };
-        if self.shifted.take().is_some() && !reorder {
-            let shown = self.shift_for(pressed_index, x);
-            self.drag_from = None;
-            if let Some(w) = self.state() {
-                w.global::<EditorState>().set_drop_marker(-1);
-            }
-            match shown {
-                Some(shown) => self.apply_edited(shown),
-                None => self.sync_timeline(),
-            }
-            return;
-        }
-        let dragged = self.drag_from.take().is_some();
-        let had_marker = self
-            .state()
-            .is_some_and(|w| w.global::<EditorState>().get_drop_marker() >= 0);
+        self.shifted = None;
+        let dragged = self.drag_from.is_some();
         if let Some(w) = self.state() {
             w.global::<EditorState>().set_drop_marker(-1);
         }
-        if !had_marker {
-            // A plain click on an already selected clip (no drag) makes it the only selection.
-            if was_selected && !dragged {
+        if !dragged {
+            // A plain click on an already selected clip makes it the only selection.
+            if was_selected {
                 self.selection
                     .click(&self.project.clips, pressed_index, false, false);
                 self.sync_timeline();
             }
             return;
         }
-        let boxes = layout(&self.project.clips, self.pps);
-        let to = editor_view::drop_index(&boxes, x);
-        let moving = self.dragged_indices(pressed_index);
-        if let Some(cmd) = Command::move_clips(self.project.clips.len(), &moving, to) {
-            self.apply(cmd);
-            self.preview_dirty = true;
-        } else {
-            self.sync_timeline();
+        if let Some(to) = self.reorder_to(pressed_index, x, alt) {
+            self.drag_from = None;
+            let moving = self.dragged_indices(pressed_index);
+            match editor_view::reorder_command(self.project.clips.len(), &moving, to) {
+                Some(cmd) => {
+                    self.apply(cmd);
+                    self.preview_dirty = true;
+                }
+                None => self.sync_timeline(),
+            }
+            return;
+        }
+        let shown = self.shift_for(pressed_index, x);
+        self.drag_from = None;
+        match shown {
+            Some(shown) => self.apply_edited(shown),
+            None => self.sync_timeline(),
         }
     }
 
