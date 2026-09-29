@@ -143,6 +143,8 @@ struct ExportRun {
 }
 
 struct Inner {
+    /// Library hook: the media the project uses (badge, "Unused only").
+    used_hook: Option<Rc<dyn Fn(std::collections::HashSet<MediaId>)>>,
     window: slint::Weak<MainWindow>,
     library: Arc<Library>,
     scheduler: Arc<Scheduler>,
@@ -278,6 +280,7 @@ impl EditorController {
                 .set_macos(cfg!(target_os = "macos"));
         }
         let inner = Rc::new(RefCell::new(Inner {
+            used_hook: None,
             window: window.as_weak(),
             library,
             scheduler,
@@ -540,6 +543,20 @@ impl EditorController {
         Rc::new(move |ids, x| inner.borrow_mut().insert_media_at_x(&ids, x))
     }
 
+    /// The library fixed items (capture date, rotation): clips of the open
+    /// project follow, as one undo step.
+    pub(crate) fn media_fixed_handle(&self) -> Rc<dyn Fn(Vec<clipforge_core::MediaRef>)> {
+        let inner = Rc::clone(&self.inner);
+        Rc::new(move |refs| inner.borrow_mut().media_fixed(refs))
+    }
+
+    /// Where to report the media the project uses.
+    pub(crate) fn connect_used(&self, hook: Rc<dyn Fn(std::collections::HashSet<MediaId>)>) {
+        let mut i = self.inner.borrow_mut();
+        i.used_hook = Some(hook);
+        i.report_used();
+    }
+
     pub(crate) fn preview_thumb_handle(&self) -> Rc<dyn Fn(MediaId, PathBuf)> {
         let inner = Rc::clone(&self.inner);
         Rc::new(move |id, path| inner.borrow_mut().load_preview_image(id, &path))
@@ -582,6 +599,42 @@ impl Inner {
         } else {
             self.selection.indices(&self.project.clips)
         }
+    }
+
+    /// Library fixes for media of the open project: refreshed references
+    /// (one undo step) and fresh strip thumbnails.
+    fn media_fixed(&mut self, refs: Vec<clipforge_core::MediaRef>) {
+        let refs: Vec<clipforge_core::MediaRef> = refs
+            .into_iter()
+            .filter_map(|mut r| {
+                let old = self.project.media.get(&r.id)?;
+                // Keep what the project knows best about its own copy.
+                r.path.clone_from(&old.path);
+                (r != *old).then_some(r)
+            })
+            .collect();
+        for r in &refs {
+            self.strip_thumbs.remove(&r.id);
+        }
+        if !refs.is_empty() {
+            self.apply(Command::UpdateMedia { refs });
+            self.preview_dirty = true;
+        }
+    }
+
+    /// Tells the library which media the project uses.
+    fn report_used(&self) {
+        let Some(hook) = self.used_hook.clone() else {
+            return;
+        };
+        let used: std::collections::HashSet<MediaId> = self
+            .project
+            .clips
+            .iter()
+            .map(|c| c.media)
+            .chain(self.project.music.songs.iter().map(|s| s.media))
+            .collect();
+        hook(used);
     }
 
     fn add_media(&mut self, ids: &[MediaId]) {
@@ -1636,6 +1689,7 @@ impl Inner {
         self.sync_transport();
         self.sync_inspector();
         self.sync_project();
+        self.report_used();
     }
 
     fn sync_timeline(&mut self) {

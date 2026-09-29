@@ -1,7 +1,7 @@
-import { ListView, LineEdit, ComboBox, Button, ScrollView, ProgressIndicator } from "std-widgets.slint";
+import { ListView, LineEdit, ComboBox, Button, ScrollView, ProgressIndicator, CheckBox, DatePickerPopup, TimePickerPopup, Date, Time } from "std-widgets.slint";
 import { Shell } from "shell.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, SearchField, Bar, SectionLabel, Caption, BodyText, Title, Divider, Badge, EmptyState, InfoBar } from "components.slint";
+import { Icon, IconButton, ActionButton, SearchField, Bar, SectionLabel, Caption, BodyText, Title, Divider, Badge, EmptyState, InfoBar, SwatchGroup } from "components.slint";
 
 export struct MediaCell {
     index: int,
@@ -18,10 +18,63 @@ export struct MediaCell {
     selected: bool,
     /// Keyboard focus (drawn only while the grid has keyboard focus).
     focused: bool,
+    /// Used by a clip or song of the open project.
+    used: bool,
+    /// The file was not found by the last rescan.
+    missing: bool,
+    /// Colour indices of the item's tags (Theme.tag-colors), at most three.
+    tag-colors: [int],
+    /// Tag labels for the list view ("Family, Beach").
+    tag-text: string,
+    // List view columns.
+    date: string,
+    length: string,
+    size: string,
+    /// Folder path, shown under the name while searching.
+    place: string,
 }
 
+/// A virtual folder tile (grid) or row (list).
+export struct FolderCell {
+    id: int,
+    name: string,
+    /// Items inside, including subfolders.
+    count: int,
+}
+
+/// A grid row: folder tiles or media cells (never both).
 export struct GridRow {
     cells: [MediaCell],
+    folders: [FolderCell],
+}
+
+/// One breadcrumb segment; id -1 is the library itself.
+export struct Crumb {
+    id: int,
+    name: string,
+}
+
+export struct TagView {
+    id: int,
+    label: string,
+    color: int,
+    count: int,
+    /// Part of the active filter.
+    filtering: bool,
+    /// On the selection: 0 none, 1 some, 2 all.
+    state: int,
+}
+
+export struct TagChip {
+    id: int,
+    label: string,
+    color: int,
+}
+
+/// A "Move to folder" entry; indented by depth.
+export struct FolderChoice {
+    id: int,
+    title: string,
 }
 
 export struct InspectorInfo {
@@ -39,6 +92,12 @@ export struct InspectorInfo {
     status-kind: int,
     error: string,
     hdr: bool,
+    tags: [TagChip],
+    captured-edited: bool,
+    rotation-edited: bool,
+    /// The capture time for the date and time pickers.
+    date: Date,
+    time: Time,
 }
 
 /// All library screen state, owned and driven by Rust.
@@ -60,6 +119,9 @@ export global LibraryState {
     in-out property <int> import-total;
     in-out property <int> import-added;
     in-out property <int> import-existing;
+    // Watched folders changed (status 7).
+    in-out property <int> rescan-added;
+    in-out property <int> rescan-missing;
     in-out property <InspectorInfo> inspector;
     in-out property <image> inspector-image;
     in-out property <bool> inspector-has-image;
@@ -78,6 +140,51 @@ export global LibraryState {
     in-out property <int> selected-count;
     /// Current width of the grid area; Rust polls it to lay out columns.
     in-out property <length> grid-width;
+
+    // Organisation (docs/ux/decisions/library-organise.md).
+    in-out property <bool> list-mode;
+    in-out property <[Crumb]> crumbs: [{ id: -1, name: "" }];
+    /// Any search or filter is active: results from subfolders, no tiles.
+    in-out property <bool> searching;
+    in-out property <[TagView]> tags;
+    in-out property <int> tag-filter-count;
+    in-out property <bool> unused-only;
+    in-out property <[FolderChoice]> folder-choices;
+    /// Folder whose name is being edited (-1: none).
+    in-out property <int> renaming-folder: -1;
+    /// Folder tile, row or breadcrumb under a library drag (-2: none;
+    /// -1: the top level via the first breadcrumb).
+    in-out property <int> drop-folder: -2;
+    /// Which optional list columns fit.
+    in-out property <bool> col-date: true;
+    in-out property <bool> col-kind: true;
+    in-out property <bool> col-length: true;
+    in-out property <bool> col-tags: true;
+    in-out property <bool> col-size: true;
+    /// A tag created in the flyout goes onto the selection.
+    in-out property <bool> tag-assign-mode;
+    callback open-folder(int);
+    callback new-folder();
+    callback rename-folder(int, string);
+    callback delete-folder(int);
+    callback move-selection-to(int);
+    callback toggle-tag-filter(int);
+    callback clear-tag-filter();
+    callback create-tag(string, int);
+    callback update-tag(int, string, int);
+    callback delete-tag(int);
+    callback toggle-tag-on-selection(int);
+    callback unused-toggled(bool);
+    callback list-mode-toggled(bool);
+    /// List header click: SortChoice index.
+    callback header-sort(int);
+    /// Right-click on an item: it joins the selection first.
+    callback cell-context(int);
+    /// Rotate the selection a quarter turn: 1 right, -1 left, 0 reset.
+    callback rotate-selection(int);
+    /// Capture time for the selection (UTC, like the file's).
+    callback set-captured(int, int, int, int, int);
+    callback reset-captured();
 
     // The catalogue was damaged and moved aside at start.
     in-out property <bool> rebuilt-visible;
@@ -134,9 +241,55 @@ export component KindBadge inherits Badge {
     in property <int> kind;
     in property <bool> cloud;
     in property <bool> failed;
-    icon: root.failed ? Icons.error-circle : (root.cloud ? Icons.cloud : (root.kind == 1 ? Icons.video : Icons.music-note));
-    tint: root.failed ? Theme.danger : (root.cloud ? Theme.text : (root.kind == 1 ? Theme.video : Theme.audio));
-    label: root.failed ? @tr("Could not be read") : (root.cloud ? @tr("Not downloaded") : (root.kind == 1 ? @tr("Video") : @tr("Audio")));
+    in property <bool> missing;
+    icon: root.missing ? Icons.warning : root.failed ? Icons.error-circle : (root.cloud ? Icons.cloud : (root.kind == 1 ? Icons.video : Icons.music-note));
+    tint: root.missing ? Theme.warning : root.failed ? Theme.danger : (root.cloud ? Theme.text : (root.kind == 1 ? Theme.video : Theme.audio));
+    label: root.missing ? @tr("File missing") : root.failed ? @tr("Could not be read") : (root.cloud ? @tr("Not downloaded") : (root.kind == 1 ? @tr("Video") : @tr("Audio")));
+}
+
+/// "In this project" mark on library items.
+component UsedBadge inherits Badge {
+    icon: Icons.checkmark-circle;
+    tint: Theme.accent;
+    label: @tr("In this project");
+}
+
+/// Up to three tag colour dots.
+component TagDots inherits HorizontalLayout {
+    in property <[int]> colors;
+    spacing: 2px;
+    for c in root.colors : Rectangle {
+        width: 8px;
+        height: 8px;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: Theme.badge-backdrop;
+        background: Theme.tag-colors[c];
+    }
+}
+
+/// A tag as a small chip: colour dot and label.
+export component TagChipView inherits Rectangle {
+    in property <TagChip> chip;
+    in property <bool> removable;
+    callback remove();
+    height: 20px;
+    border-radius: self.height / 2;
+    background: Theme.surface-card;
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: root.removable ? 2px : Theme.space-s;
+        spacing: Theme.space-xs;
+        Rectangle { width: 8px; height: 8px; y: 6px; border-radius: self.width / 2; background: Theme.tag-colors[root.chip.color]; }
+        Text { text: root.chip.label; color: Theme.text; font-size: Theme.font-caption; vertical-alignment: center; }
+        if root.removable : TouchArea {
+            width: 16px;
+            clicked => { root.remove(); }
+            accessible-role: button;
+            accessible-label: @tr("Remove tag {}", root.chip.label);
+            Icon { source: Icons.dismiss; size: 12px; color: parent.has-hover ? Theme.text : Theme.text-secondary; }
+        }
+    }
 }
 
 /// Library grid cell: Spectrum "Card" (quiet) with Fluent grid selection.
@@ -152,6 +305,8 @@ export component CellView inherits Rectangle {
     callback released(float, float);
     callback double-clicked();
     callback shown();
+    /// Right click at window coordinates (px).
+    callback context(float, float);
     width: 104px;
     height: 112px;
     border-radius: Theme.radius-m;
@@ -169,7 +324,9 @@ export component CellView inherits Rectangle {
         double-clicked => { root.double-clicked(); }
         pointer-event(e) => {
             // Move events carry no button, so only filter down/up on it.
-            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.context((root.absolute-position.x + self.mouse-x) / 1px, (root.absolute-position.y + self.mouse-y) / 1px);
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                 root.pressed(e.modifiers.shift, e.modifiers.control || e.modifiers.meta);
             } else if e.kind == PointerEventKind.move && self.pressed {
                 root.dragged((root.absolute-position.x + self.mouse-x) / 1px, (root.absolute-position.y + self.mouse-y) / 1px);
@@ -201,12 +358,22 @@ export component CellView inherits Rectangle {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
             }
-            if root.cell.kind != 0 || root.cell.cloud || root.cell.failed : KindBadge {
+            if root.cell.kind != 0 || root.cell.cloud || root.cell.failed || root.cell.missing : KindBadge {
                 kind: root.cell.kind;
                 cloud: root.cell.cloud;
                 failed: root.cell.failed;
+                missing: root.cell.missing;
                 x: parent.width - self.width - Theme.space-xs;
                 y: Theme.space-xs;
+            }
+            if root.cell.used : UsedBadge {
+                x: Theme.space-xs;
+                y: Theme.space-xs;
+            }
+            if root.cell.tag-colors.length > 0 : TagDots {
+                colors: root.cell.tag-colors;
+                x: Theme.space-xs;
+                y: parent.height - 8px - Theme.space-xs;
             }
         }
         Text {
@@ -236,6 +403,304 @@ export component CellView inherits Rectangle {
     }
 }
 
+/// One item in the list view: thumbnail, name and detail columns. Same
+/// interaction as `CellView`.
+export component ListItemView inherits Rectangle {
+    in property <MediaCell> cell;
+    in property <bool> show-focus;
+    callback pressed(bool, bool);
+    callback dragged(float, float);
+    callback released(float, float);
+    callback double-clicked();
+    callback shown();
+    callback context(float, float);
+    height: 52px;
+    border-radius: Theme.radius-m;
+    background: root.cell.selected ? Theme.selection-tint : (touch.has-hover ? Theme.hover-tint : transparent);
+    border-width: root.cell.selected ? 2px : 0px;
+    border-color: Theme.selection;
+    accessible-role: list-item;
+    accessible-label: root.cell.title;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.cell.selected;
+    init => { root.shown(); }
+    touch := TouchArea {
+        double-clicked => { root.double-clicked(); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.context((root.absolute-position.x + self.mouse-x) / 1px, (root.absolute-position.y + self.mouse-y) / 1px);
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.pressed(e.modifiers.shift, e.modifiers.control || e.modifiers.meta);
+            } else if e.kind == PointerEventKind.move && self.pressed {
+                root.dragged((root.absolute-position.x + self.mouse-x) / 1px, (root.absolute-position.y + self.mouse-y) / 1px);
+            } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                root.released((root.absolute-position.x + self.mouse-x) / 1px, (root.absolute-position.y + self.mouse-y) / 1px);
+            }
+        }
+    }
+    HorizontalLayout {
+        padding: 2px;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-s;
+        Rectangle {
+            width: 48px;
+            border-radius: Theme.radius-s;
+            clip: true;
+            background: Theme.surface-card;
+            if root.cell.has-image : Image { source: root.cell.image; image-fit: contain; width: parent.width; height: parent.height; }
+            if !root.cell.has-image : Icon {
+                source: root.cell.kind == 2 ? Icons.music-note : (root.cell.kind == 1 ? Icons.video : Icons.image);
+                size: Theme.icon-m;
+                color: root.cell.pending ? Theme.text-disabled : Theme.text-secondary;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 80px;
+            alignment: center;
+            HorizontalLayout {
+                spacing: Theme.space-xs;
+                if root.cell.used : Icon { source: Icons.checkmark-circle; size: 14px; color: Theme.accent; y: (parent.height - self.height) / 2; }
+                if root.cell.missing || root.cell.failed || root.cell.cloud : Icon {
+                    source: root.cell.missing ? Icons.warning : root.cell.failed ? Icons.error-circle : Icons.cloud;
+                    size: 14px;
+                    color: root.cell.missing ? Theme.warning : root.cell.failed ? Theme.danger : Theme.text-secondary;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text { text: root.cell.title; color: Theme.text; font-size: Theme.font-caption; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+            }
+            if LibraryState.searching && root.cell.place != "" : Caption { text: root.cell.place; overflow: elide; }
+        }
+        if LibraryState.col-date : Caption { text: root.cell.date; width: 96px; vertical-alignment: center; overflow: elide; }
+        if LibraryState.col-kind : Caption {
+            text: root.cell.kind == 0 ? @tr("Photo") : root.cell.kind == 1 ? @tr("Video") : root.cell.kind == 2 ? @tr("Audio") : @tr("Unknown");
+            width: 56px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if LibraryState.col-length : Caption { text: root.cell.length; width: 48px; vertical-alignment: center; horizontal-alignment: right; }
+        if LibraryState.col-tags : HorizontalLayout {
+            width: 88px;
+            spacing: Theme.space-xs;
+            TagDots { colors: root.cell.tag-colors; y: (parent.height - 8px) / 2; }
+            Caption { text: root.cell.tag-text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        }
+        if LibraryState.col-size : Caption { text: root.cell.size; width: 64px; vertical-alignment: center; horizontal-alignment: right; }
+    }
+    if root.show-focus : Rectangle {
+        border-radius: Theme.radius-m;
+        border-width: 2px;
+        border-color: Theme.focus-ring;
+    }
+}
+
+/// A virtual folder as a grid tile or a list row. Click focuses it,
+/// double-click / Enter opens, F2 renames, Delete removes it (contents move
+/// up). Library items dragged over it highlight it as a drop target.
+export component FolderView inherits Rectangle {
+    in property <FolderCell> folder;
+    in property <bool> list;
+    callback context(float, float);
+    property <bool> renaming: LibraryState.renaming-folder == root.folder.id;
+    property <bool> drop-over: Shell.drag-active
+        && Shell.drag-x >= root.absolute-position.x && Shell.drag-x <= root.absolute-position.x + root.width
+        && Shell.drag-y >= root.absolute-position.y && Shell.drag-y <= root.absolute-position.y + root.height;
+    changed drop-over => {
+        if self.drop-over { LibraryState.drop-folder = root.folder.id; }
+        else if LibraryState.drop-folder == root.folder.id { LibraryState.drop-folder = -2; }
+    }
+    min-width: root.list ? 0px : 104px;
+    max-width: root.list ? 100000px : 104px;
+    horizontal-stretch: root.list ? 1 : 0;
+    height: root.list ? 52px : 112px;
+    border-radius: Theme.radius-m;
+    background: root.drop-over ? Theme.drop-target : (focus.has-focus ? Theme.selection-tint : (touch.has-hover ? Theme.hover-tint : transparent));
+    border-width: root.drop-over || focus.has-focus ? 2px : 0px;
+    border-color: root.drop-over ? Theme.accent : Theme.selection;
+    accessible-role: list-item;
+    accessible-label: @tr("Folder {}", root.folder.name);
+    accessible-action-default => { LibraryState.open-folder(root.folder.id); }
+    touch := TouchArea {
+        double-clicked => { LibraryState.open-folder(root.folder.id); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                focus.focus();
+                if e.button == PointerEventButton.right {
+                    root.context((root.absolute-position.x + self.mouse-x) / 1px, (root.absolute-position.y + self.mouse-y) / 1px);
+                }
+            }
+        }
+    }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return { LibraryState.open-folder(root.folder.id); return accept; }
+            if event.text == Key.F2 { LibraryState.renaming-folder = root.folder.id; return accept; }
+            if event.text == Key.Delete || event.text == Key.Backspace { LibraryState.delete-folder(root.folder.id); return accept; }
+            return reject;
+        }
+    }
+    if !root.list : VerticalLayout {
+        padding: Theme.space-xs;
+        spacing: Theme.space-xs;
+        Rectangle {
+            height: 78px;
+            border-radius: Theme.radius-s;
+            background: Theme.surface-card;
+            Icon { source: Icons.folder; size: 40px; color: Theme.text-secondary; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+        }
+        if !root.renaming : Text { text: root.folder.name; color: Theme.text; font-size: Theme.font-caption; overflow: elide; horizontal-alignment: center; }
+        if root.renaming : name-edit := LineEdit {
+            text: root.folder.name;
+            font-size: Theme.font-caption;
+            init => { self.focus(); self.select-all(); }
+            accepted(t) => { LibraryState.rename-folder(root.folder.id, t); }
+            key-pressed(event) => {
+                if event.text == Key.Escape { LibraryState.renaming-folder = -1; return accept; }
+                return reject;
+            }
+        }
+        Text { text: root.folder.count == 1 ? @tr("1 item") : @tr("{} items", root.folder.count); color: Theme.text-secondary; font-size: Theme.font-caption; overflow: elide; horizontal-alignment: center; }
+    }
+    if root.list : HorizontalLayout {
+        padding: 2px;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-s;
+        Rectangle {
+            width: 48px;
+            border-radius: Theme.radius-s;
+            background: Theme.surface-card;
+            Icon { source: Icons.folder; size: Theme.icon-m; color: Theme.text-secondary; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+        }
+        if !root.renaming : Text { text: root.folder.name; color: Theme.text; font-size: Theme.font-caption; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        if root.renaming : LineEdit {
+            text: root.folder.name;
+            horizontal-stretch: 1;
+            init => { self.focus(); self.select-all(); }
+            accepted(t) => { LibraryState.rename-folder(root.folder.id, t); }
+            key-pressed(event) => {
+                if event.text == Key.Escape { LibraryState.renaming-folder = -1; return accept; }
+                return reject;
+            }
+        }
+        Caption { text: root.folder.count == 1 ? @tr("1 item") : @tr("{} items", root.folder.count); vertical-alignment: center; }
+    }
+}
+
+/// Breadcrumb bar (Fluent "BreadcrumbBar"): the path to the open folder;
+/// each segment opens it and takes library items dropped on it.
+component CrumbBar inherits HorizontalLayout {
+    spacing: Theme.space-xs;
+    alignment: start;
+    for crumb[i] in LibraryState.crumbs : HorizontalLayout {
+        spacing: Theme.space-xs;
+        if i > 0 : Icon { source: Icons.chevron-right; size: 12px; color: Theme.text-secondary; y: (parent.height - self.height) / 2; }
+        seg := Rectangle {
+            property <bool> last: i == LibraryState.crumbs.length - 1;
+            property <bool> drop-over: Shell.drag-active && !self.last
+                && Shell.drag-x >= self.absolute-position.x && Shell.drag-x <= self.absolute-position.x + self.width
+                && Shell.drag-y >= self.absolute-position.y && Shell.drag-y <= self.absolute-position.y + self.height;
+            changed drop-over => {
+                if self.drop-over { LibraryState.drop-folder = crumb.id; }
+                else if LibraryState.drop-folder == crumb.id { LibraryState.drop-folder = -2; }
+            }
+            border-radius: Theme.radius-s;
+            background: self.drop-over ? Theme.drop-target : (seg-touch.has-hover && !self.last ? Theme.hover-tint : transparent);
+            border-width: self.drop-over ? 2px : 0px;
+            border-color: Theme.accent;
+            accessible-role: button;
+            accessible-label: crumb.id == -1 ? @tr("Library") : crumb.name;
+            HorizontalLayout {
+                padding-left: Theme.space-xs;
+                padding-right: Theme.space-xs;
+                Text {
+                    text: crumb.id == -1 ? @tr("Library") : crumb.name;
+                    color: seg.last ? Theme.text : Theme.text-secondary;
+                    font-weight: seg.last ? Theme.weight-semibold : 400;
+                    font-size: Theme.font-caption;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            seg-touch := TouchArea {
+                enabled: !seg.last;
+                clicked => { LibraryState.open-folder(crumb.id); }
+            }
+        }
+    }
+}
+
+/// Tags flyout: filter by tags, add, rename, recolour and delete them.
+component TagPanel inherits VerticalLayout {
+    in-out property <int> editing: -1;
+    in-out property <string> draft;
+    in-out property <int> draft-color: 5;
+    padding: Theme.space-m;
+    spacing: Theme.space-s;
+    width: 260px;
+    SectionLabel { text: @tr("Tags"); }
+    if LibraryState.tags.length == 0 : Caption { text: @tr("No tags yet. Name one below."); wrap: word-wrap; }
+    for t in LibraryState.tags : HorizontalLayout {
+        spacing: Theme.space-s;
+        height: 28px;
+        CheckBox {
+            checked: t.filtering;
+            text: "";
+            toggled => { LibraryState.toggle-tag-filter(t.id); }
+            accessible-label: @tr("Show only items tagged {}", t.label);
+        }
+        Rectangle { width: 10px; height: 10px; y: (parent.height - 10px) / 2; border-radius: self.width / 2; background: Theme.tag-colors[t.color]; }
+        Text { text: t.label; color: Theme.text; font-size: Theme.font-caption; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        Caption { text: t.count; vertical-alignment: center; }
+        IconButton {
+            width: 24px; height: 24px; y: 2px;
+            icon: Icons.edit;
+            quiet: true;
+            tooltip: @tr("Rename or recolour");
+            clicked => { root.editing = t.id; root.draft = t.label; root.draft-color = t.color; }
+        }
+        IconButton {
+            width: 24px; height: 24px; y: 2px;
+            icon: Icons.delete;
+            quiet: true;
+            tooltip: @tr("Delete tag (items keep everything else)");
+            clicked => { LibraryState.delete-tag(t.id); if root.editing == t.id { root.editing = -1; root.draft = ""; } }
+        }
+    }
+    Divider { }
+    Caption { text: root.editing >= 0 ? @tr("Edit tag") : (LibraryState.tag-assign-mode ? @tr("New tag for the selected items") : @tr("New tag")); }
+    name := LineEdit {
+        placeholder-text: @tr("Tag name");
+        text <=> root.draft;
+        accepted => { save.clicked(); }
+    }
+    SwatchGroup {
+        compact: true;
+        label: @tr("Tag colour");
+        colors: Theme.tag-colors;
+        names: [@tr("Red"), @tr("Orange"), @tr("Yellow"), @tr("Green"), @tr("Teal"), @tr("Blue"), @tr("Purple"), @tr("Grey")];
+        selected-index <=> root.draft-color;
+    }
+    HorizontalLayout {
+        spacing: Theme.space-s;
+        alignment: end;
+        if root.editing >= 0 : ActionButton { text: @tr("Cancel"); clicked => { root.editing = -1; root.draft = ""; } }
+        save := ActionButton {
+            text: root.editing >= 0 ? @tr("Save") : @tr("Add tag");
+            primary: true;
+            enabled: root.draft != "";
+            clicked => {
+                if root.draft == "" { return; }
+                if root.editing >= 0 { LibraryState.update-tag(root.editing, root.draft, root.draft-color); }
+                else { LibraryState.create-tag(root.draft, root.draft-color); }
+                root.editing = -1;
+                root.draft = "";
+            }
+        }
+    }
+}
+
 component InfoRow inherits HorizontalLayout {
     in property <string> label;
     in property <string> value;
@@ -245,11 +710,42 @@ component InfoRow inherits HorizontalLayout {
     Text { text: root.value; color: Theme.text; font-size: Theme.font-caption; overflow: elide; horizontal-stretch: 1; }
 }
 
+/// A list column title; clicking sorts by it (sort = SortChoice index,
+/// -1 for columns that do not sort).
+component ColumnHeader inherits Rectangle {
+    in property <string> title;
+    in property <int> sort: -1;
+    property <bool> active: root.sort >= 0 && LibraryState.sort-index == root.sort;
+    accessible-role: button;
+    accessible-label: root.title;
+    HorizontalLayout {
+        spacing: 2px;
+        alignment: start;
+        Text {
+            text: root.title;
+            color: root.active ? Theme.text : Theme.text-secondary;
+            font-size: Theme.font-caption;
+            font-weight: root.active ? Theme.weight-semibold : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.active : Icon { source: LibraryState.descending ? Icons.chevron-down : Icons.chevron-up; size: 12px; color: Theme.text; y: (parent.height - self.height) / 2; }
+    }
+    TouchArea {
+        enabled: root.sort >= 0;
+        clicked => { LibraryState.header-sort(root.sort); }
+    }
+}
+
 export component LibraryPage inherits Rectangle {
     property <[GridRow]> rows: LibraryState.rows;
     property <int> total-count: LibraryState.total-count;
     property <InspectorInfo> inspector: LibraryState.inspector;
     property <bool> details-open: false;
+    /// Grid rows 120 px, list rows 56 px (mirrored in library_view.rs).
+    property <length> row-h: LibraryState.list-mode ? 56px : 120px;
+    /// The date picked in the inspector, waiting for the time.
+    property <Date> picked-date;
     /// Empty state only when nothing is running; while scanning the status
     /// bar carries the progress (NN/G: never show "empty" during loading).
     property <bool> idle: LibraryState.status-kind == 0 || LibraryState.status-kind >= 3;
@@ -259,15 +755,15 @@ export component LibraryPage inherits Rectangle {
 
     function grid-nav(nav: int, mods: KeyboardModifiers) {
         LibraryState.focus-visible = true;
-        LibraryState.grid-navigate(nav, mods.shift ? 1 : ((mods.control || mods.meta) ? 2 : 0), floor(lv.visible-height / 120px));
+        LibraryState.grid-navigate(nav, mods.shift ? 1 : ((mods.control || mods.meta) ? 2 : 0), floor(lv.visible-height / root.row-h));
     }
     /// Scrolls the grid so row `row` is fully visible.
     function ensure-row-visible(row: int) {
         if row < 0 { return; }
-        if row * 120px < -lv.content-y {
-            lv.content-y = -row * 120px;
-        } else if (row + 1) * 120px > -lv.content-y + lv.visible-height {
-            lv.content-y = -((row + 1) * 120px - lv.visible-height);
+        if row * root.row-h < -lv.content-y {
+            lv.content-y = -row * root.row-h;
+        } else if (row + 1) * root.row-h > -lv.content-y + lv.visible-height {
+            lv.content-y = -((row + 1) * root.row-h - lv.visible-height);
         }
     }
     property <int> focus-token: LibraryState.focus-token;
@@ -289,8 +785,20 @@ export component LibraryPage inherits Rectangle {
                 Title { text: @tr("Library"); }
                 Caption { text: root.total-count == 1 ? @tr("1 item") : @tr("{} items", root.total-count); }
                 Rectangle { horizontal-stretch: 1; }
-                IconButton { icon: Icons.document-add; tooltip: @tr("Add files…"); clicked => { LibraryState.add-files(); } }
-                IconButton { icon: Icons.folder-add; tooltip: @tr("Add folder…"); clicked => { LibraryState.add-folder(); } }
+                IconButton { icon: Icons.document-add; tooltip: @tr("Import files…"); clicked => { LibraryState.add-files(); } }
+                IconButton { icon: Icons.folder-open; tooltip: @tr("Import folder…"); clicked => { LibraryState.add-folder(); } }
+        }
+        // Where we are: the virtual folder path, and a new folder here.
+        Bar {
+            bar-height: Theme.control-height;
+            side-padding: Theme.space-l;
+                CrumbBar { horizontal-stretch: 1; }
+                IconButton {
+                    icon: Icons.folder-add;
+                    quiet: true;
+                    tooltip: @tr("New folder");
+                    clicked => { LibraryState.new-folder(); }
+                }
         }
         // The catalogue file was damaged and started fresh (M8).
         if LibraryState.rebuilt-visible : VerticalLayout {
@@ -318,6 +826,24 @@ export component LibraryPage inherits Rectangle {
                     text <=> LibraryState.search-text;
                     edited(t) => { LibraryState.search-changed(t); }
                 }
+                tags-button := IconButton {
+                    icon: Icons.tag;
+                    checkable: true;
+                    checked: LibraryState.tag-filter-count > 0;
+                    tooltip: @tr("Tags: filter and edit");
+                    clicked => {
+                        self.checked = LibraryState.tag-filter-count > 0;
+                        LibraryState.tag-assign-mode = false;
+                        tags-popup.show();
+                    }
+                }
+                IconButton {
+                    icon: Icons.checkmark-circle;
+                    checkable: true;
+                    checked <=> LibraryState.unused-only;
+                    tooltip: LibraryState.unused-only ? @tr("Showing only items not in this project. Click to show all") : @tr("Show only items not in this project");
+                    clicked => { LibraryState.unused-toggled(self.checked); }
+                }
         }
         Bar {
             bar-height: Theme.bar-height + Theme.space-s;
@@ -336,7 +862,7 @@ export component LibraryPage inherits Rectangle {
                     horizontal-stretch: 1;
                     min-width: 96px;
                     height: Theme.control-height;
-                    model: [@tr("Date"), @tr("Name"), @tr("Type"), @tr("Added")];
+                    model: [@tr("Date"), @tr("Name"), @tr("Type"), @tr("Added"), @tr("Length"), @tr("Size")];
                     current-index <=> LibraryState.sort-index;
                     selected => { LibraryState.sort-changed(self.current-index); }
                     accessible-label: @tr("Sort by");
@@ -344,11 +870,56 @@ export component LibraryPage inherits Rectangle {
                 }
                 IconButton {
                     icon: LibraryState.descending ? Icons.arrow-sort-down : Icons.arrow-sort-up;
-                    tooltip: LibraryState.descending ? @tr("Newest first. Click for oldest first") : @tr("Oldest first. Click for newest first");
+                    tooltip: LibraryState.descending ? @tr("Descending. Click for ascending") : @tr("Ascending. Click for descending");
                     clicked => { LibraryState.direction-toggled(); }
                 }
+                IconButton {
+                    icon: LibraryState.list-mode ? Icons.grid : Icons.list;
+                    tooltip: LibraryState.list-mode ? @tr("Show as grid") : @tr("Show as list");
+                    clicked => { LibraryState.list-mode-toggled(!LibraryState.list-mode); }
+                }
+        }
+        // Active tag filter as removable chips.
+        if LibraryState.tag-filter-count > 0 : HorizontalLayout {
+            padding-left: Theme.space-l;
+            padding-right: Theme.space-l;
+            padding-bottom: Theme.space-s;
+            spacing: Theme.space-xs;
+            alignment: start;
+            for t in LibraryState.tags : TagChipView {
+                visible: t.filtering;
+                width: t.filtering ? self.preferred-width : 0;
+                chip: { id: t.id, label: t.label, color: t.color };
+                removable: true;
+                remove => { LibraryState.toggle-tag-filter(t.id); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            TouchArea {
+                width: clear-text.preferred-width;
+                clicked => { LibraryState.clear-tag-filter(); }
+                accessible-role: button;
+                accessible-label: @tr("Clear tags");
+                clear-text := Text { text: @tr("Clear tags"); color: Theme.accent; font-size: Theme.font-caption; vertical-alignment: center; }
+            }
         }
         Divider { }
+        // List column headers: click to sort, again to reverse.
+        if LibraryState.list-mode : Rectangle {
+            height: 24px;
+            background: Theme.surface-pane;
+            HorizontalLayout {
+                padding-left: Theme.space-m + 2px;
+                padding-right: Theme.space-m + Theme.space-s;
+                spacing: Theme.space-s;
+                Rectangle { width: 48px; }
+                ColumnHeader { title: @tr("Name"); sort: 1; horizontal-stretch: 1; min-width: 80px; }
+                if LibraryState.col-date : ColumnHeader { title: @tr("Date"); sort: 0; width: 96px; }
+                if LibraryState.col-kind : ColumnHeader { title: @tr("Type"); sort: 2; width: 56px; }
+                if LibraryState.col-length : ColumnHeader { title: @tr("Length"); sort: 4; width: 48px; }
+                if LibraryState.col-tags : ColumnHeader { title: @tr("Tags"); sort: -1; width: 88px; }
+                if LibraryState.col-size : ColumnHeader { title: @tr("Size"); sort: 5; width: 64px; }
+            }
+        }
         // Grid
         grid := Rectangle {
             vertical-stretch: 1;
@@ -371,6 +942,11 @@ export component LibraryPage inherits Rectangle {
             key-pressed(event) => {
                 if event.text == Key.LeftArrow { root.grid-nav(0, event.modifiers); return accept; }
                 if event.text == Key.RightArrow { root.grid-nav(1, event.modifiers); return accept; }
+                // Backspace / Alt+Up: up one folder (file browser convention).
+                if (event.text == Key.Backspace || (event.modifiers.alt && event.text == Key.UpArrow)) && LibraryState.crumbs.length > 1 {
+                    LibraryState.open-folder(LibraryState.crumbs[LibraryState.crumbs.length - 2].id);
+                    return accept;
+                }
                 if event.text == Key.UpArrow { root.grid-nav(2, event.modifiers); return accept; }
                 if event.text == Key.DownArrow { root.grid-nav(3, event.modifiers); return accept; }
                 if event.text == Key.Home { root.grid-nav(4, event.modifiers); return accept; }
@@ -383,22 +959,61 @@ export component LibraryPage inherits Rectangle {
             }
             lv := ListView {
                 for row[r] in root.rows : Rectangle {
-                    height: 120px;
+                    height: root.row-h;
                     // Empty space in a row starts a marquee selection.
                     TouchArea {
                         pointer-event(e) => {
-                            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                                space-menu.show({ x: (self.absolute-position.x + self.mouse-x) - root.absolute-position.x, y: (self.absolute-position.y + self.mouse-y) - root.absolute-position.y });
+                            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                                 LibraryState.focus-visible = false;
                                 grid-focus.focus();
-                                LibraryState.marquee-start(self.mouse-x / 1px, r * 120 + self.mouse-y / 1px, e.modifiers.shift || e.modifiers.control || e.modifiers.meta);
+                                LibraryState.marquee-start(self.mouse-x / 1px, (r * root.row-h + self.mouse-y) / 1px, e.modifiers.shift || e.modifiers.control || e.modifiers.meta);
                             } else if e.kind == PointerEventKind.move && self.pressed {
-                                LibraryState.marquee-move(self.mouse-x / 1px, r * 120 + self.mouse-y / 1px);
+                                LibraryState.marquee-move(self.mouse-x / 1px, (r * root.row-h + self.mouse-y) / 1px);
                             } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
                                 LibraryState.marquee-end();
                             }
                         }
                     }
-                    HorizontalLayout {
+                    if row.folders.length > 0 : HorizontalLayout {
+                        padding-left: Theme.space-m;
+                        padding-right: Theme.space-m;
+                        padding-top: LibraryState.list-mode ? 2px : Theme.space-xs;
+                        spacing: Theme.space-s;
+                        alignment: LibraryState.list-mode ? stretch : start;
+                        for f in row.folders : FolderView {
+                            folder: f;
+                            list: LibraryState.list-mode;
+                            context(x, y) => {
+                                root.menu-folder = f.id;
+                                folder-menu.show({ x: x * 1px - root.absolute-position.x, y: y * 1px - root.absolute-position.y });
+                            }
+                        }
+                    }
+                    if LibraryState.list-mode && row.folders.length == 0 : HorizontalLayout {
+                        padding-left: Theme.space-m;
+                        padding-right: Theme.space-m;
+                        padding-top: 2px;
+                        for cell in row.cells : ListItemView {
+                            cell: cell;
+                            show-focus: cell.focused && grid-focus.has-focus && LibraryState.focus-visible;
+                            pressed(shift, toggle) => {
+                                LibraryState.focus-visible = false;
+                                grid-focus.focus();
+                                LibraryState.cell-pressed(cell.index, shift, toggle);
+                            }
+                            dragged(x, y) => { LibraryState.cell-drag-moved(cell.index, x, y); }
+                            released(x, y) => { LibraryState.cell-released(cell.index, x, y); }
+                            double-clicked => { LibraryState.cell-double-clicked(cell.index); }
+                            shown => { LibraryState.cell-shown(cell.index); }
+                            context(x, y) => {
+                                LibraryState.cell-context(cell.index);
+                                cell-menu.show({ x: x * 1px - root.absolute-position.x, y: y * 1px - root.absolute-position.y });
+                            }
+                        }
+                    }
+                    if !LibraryState.list-mode && row.folders.length == 0 : HorizontalLayout {
                         padding-left: Theme.space-m;
                         padding-right: Theme.space-m;
                         padding-top: Theme.space-xs;
@@ -416,6 +1031,10 @@ export component LibraryPage inherits Rectangle {
                             released(x, y) => { LibraryState.cell-released(cell.index, x, y); }
                             double-clicked => { LibraryState.cell-double-clicked(cell.index); }
                             shown => { LibraryState.cell-shown(cell.index); }
+                            context(x, y) => {
+                                LibraryState.cell-context(cell.index);
+                                cell-menu.show({ x: x * 1px - root.absolute-position.x, y: y * 1px - root.absolute-position.y });
+                            }
                         }
                     }
                 }
@@ -434,23 +1053,30 @@ export component LibraryPage inherits Rectangle {
                 icon: Icons.image-multiple;
                 title: @tr("Your library is empty");
                 description: @tr("Add the photos, videos and music for your slideshow. You can also drop files or folders anywhere in this window. Files stay where they are; nothing is copied.");
-                action-text: @tr("Add folder…");
-                secondary-text: @tr("Add files…");
+                action-text: @tr("Import folder…");
+                secondary-text: @tr("Import files…");
                 action => { LibraryState.add-folder(); }
                 secondary => { LibraryState.add-files(); }
             }
-            if root.rows.length == 0 && root.total-count > 0 : EmptyState {
+            if root.rows.length == 0 && root.total-count > 0 && !LibraryState.searching : EmptyState {
+                icon: Icons.folder;
+                title: @tr("This folder is empty");
+                description: @tr("Drag items onto the folder, or right-click items and choose \"Move to folder\".");
+                action-text: LibraryState.crumbs.length > 1 ? @tr("Back to {}", LibraryState.crumbs[LibraryState.crumbs.length - 2].id == -1 ? @tr("Library") : LibraryState.crumbs[LibraryState.crumbs.length - 2].name) : "";
+                action => { LibraryState.open-folder(LibraryState.crumbs[LibraryState.crumbs.length - 2].id); }
+            }
+            if root.rows.length == 0 && root.total-count > 0 && LibraryState.searching : EmptyState {
                 icon: Icons.search;
-                title: LibraryState.search-text == ""
-                    ? (LibraryState.filter-index == 1 ? @tr("No photos in your library") : LibraryState.filter-index == 2 ? @tr("No videos in your library") : @tr("No audio in your library"))
-                    : @tr("Nothing matches your search");
-                description: LibraryState.search-text == "" ? @tr("Set the type filter to \"All\" to see everything.") : @tr("Try another word, or clear the search and filter.");
-                action-text: @tr("Clear search and filter");
+                title: @tr("Nothing matches");
+                description: @tr("Try another word, or clear the search and filters.");
+                action-text: @tr("Clear search and filters");
                 action => {
                     LibraryState.search-text = "";
                     LibraryState.search-changed("");
                     LibraryState.filter-index = 0;
                     LibraryState.filter-changed(0);
+                    LibraryState.clear-tag-filter();
+                    if LibraryState.unused-only { LibraryState.unused-only = false; LibraryState.unused-toggled(false); }
                 }
             }
         }
@@ -492,7 +1118,7 @@ export component LibraryPage inherits Rectangle {
         }
         // Details (collapsible inspector for the selected item).
         if root.details-open && root.inspector.visible : Rectangle {
-            height: 200px;
+            height: 244px;
             background: Theme.surface-window;
             HorizontalLayout {
                 padding: Theme.space-l;
@@ -516,8 +1142,51 @@ export component LibraryPage inherits Rectangle {
                     InfoRow { label: @tr("Type"); value: root.inspector.kind == 0 ? @tr("Photo") : root.inspector.kind == 1 ? @tr("Video") : root.inspector.kind == 2 ? @tr("Audio") : @tr("Unknown"); }
                     InfoRow { label: @tr("Dimensions"); value: root.inspector.dimensions; }
                     InfoRow { label: @tr("Duration"); value: root.inspector.duration; }
-                    InfoRow { label: @tr("Captured"); value: root.inspector.captured; }
+                    HorizontalLayout {
+                        spacing: Theme.space-s;
+                        Caption { text: @tr("Captured"); width: 80px; vertical-alignment: center; }
+                        Text {
+                            text: root.inspector.captured + (root.inspector.captured-edited ? " " + @tr("(edited)") : "");
+                            color: Theme.text;
+                            font-size: Theme.font-caption;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        IconButton {
+                            width: 24px; height: 24px;
+                            icon: Icons.edit;
+                            quiet: true;
+                            tooltip: @tr("Change the capture date");
+                            clicked => { date-popup.show(); }
+                        }
+                        if root.inspector.captured-edited : IconButton {
+                            width: 24px; height: 24px;
+                            icon: Icons.arrow-undo;
+                            quiet: true;
+                            tooltip: @tr("Use the date from the file");
+                            clicked => { LibraryState.reset-captured(); }
+                        }
+                    }
                     InfoRow { label: @tr("File size"); value: root.inspector.size; }
+                    HorizontalLayout {
+                        spacing: Theme.space-s;
+                        Caption { text: @tr("Rotation"); width: 80px; vertical-alignment: center; }
+                        IconButton { width: 24px; height: 24px; icon: Icons.arrow-rotate-counterclockwise; quiet: true; tooltip: @tr("Rotate left"); clicked => { LibraryState.rotate-selection(-1); } }
+                        IconButton { width: 24px; height: 24px; icon: Icons.arrow-rotate-clockwise; quiet: true; tooltip: @tr("Rotate right"); clicked => { LibraryState.rotate-selection(1); } }
+                        if root.inspector.rotation-edited : IconButton { width: 24px; height: 24px; icon: Icons.arrow-undo; quiet: true; tooltip: @tr("Undo the rotation"); clicked => { LibraryState.rotate-selection(0); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    if root.inspector.tags.length > 0 : HorizontalLayout {
+                        spacing: Theme.space-xs;
+                        Caption { text: @tr("Tags"); width: 80px + Theme.space-s - Theme.space-xs; vertical-alignment: center; }
+                        for t in root.inspector.tags : TagChipView {
+                            chip: t;
+                            removable: true;
+                            remove => { LibraryState.toggle-tag-on-selection(t.id); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
                     InfoRow { label: @tr("Status"); value: root.inspector.status-kind == 0 ? @tr("Reading metadata…") : root.inspector.status-kind == 1 ? @tr("Ready") : root.inspector.status-kind == 3 ? @tr("Not downloaded") : @tr("Error: {}", root.inspector.error); }
                     Rectangle { vertical-stretch: 1; }
                     HorizontalLayout {
@@ -547,6 +1216,7 @@ export component LibraryPage inherits Rectangle {
                         : LibraryState.status-kind == 4 ? @tr("Downloading {0} of {1} · {2} of {3}…", min(LibraryState.download-files-done + 1, LibraryState.download-files-total), LibraryState.download-files-total, LibraryState.download-bytes-done, LibraryState.download-bytes-total)
                         : LibraryState.status-kind == 5 ? (LibraryState.download-failed == 0 ? @tr("Downloaded {0} files.", LibraryState.download-files-done) : @tr("Downloaded {0} files; {1} could not be downloaded.", LibraryState.download-files-done, LibraryState.download-failed))
                         : LibraryState.status-kind == 6 ? @tr("Download cancelled.")
+                        : LibraryState.status-kind == 7 ? @tr("Library updated: {0} new, {1} missing.", LibraryState.rescan-added, LibraryState.rescan-missing)
                         : (LibraryState.selected-count > 0 ? (LibraryState.selected-count == 1 ? @tr("1 selected") : @tr("{} selected", LibraryState.selected-count)) : "");
                     horizontal-stretch: 1;
                 }
@@ -573,6 +1243,100 @@ export component LibraryPage inherits Rectangle {
         }
     }
 
+    }
+
+    property <int> menu-folder: -1;
+    // Context menus, opened by the items (they see the right click first).
+    // Zero-sized so they never take clicks themselves.
+    cell-menu := ContextMenuArea {
+        x: 0; y: 0; width: 0; height: 0;
+        Menu {
+            MenuItem {
+                title: LibraryState.selected-count > 1 ? @tr("Add {} to timeline", LibraryState.selected-count) : @tr("Add to timeline");
+                activated => { LibraryState.add-selected-to-timeline(); }
+            }
+            MenuSeparator { }
+            Menu {
+                title: @tr("Tags");
+                for t in LibraryState.tags : MenuItem {
+                    title: t.label;
+                    checkable: true;
+                    checked: t.state == 2;
+                    activated => { LibraryState.toggle-tag-on-selection(t.id); }
+                }
+                if LibraryState.tags.length > 0 : MenuSeparator { }
+                MenuItem {
+                    title: @tr("New tag…");
+                    activated => { LibraryState.tag-assign-mode = true; tags-popup.show(); }
+                }
+            }
+            Menu {
+                title: @tr("Move to folder");
+                MenuItem { title: @tr("Library (top level)"); activated => { LibraryState.move-selection-to(-1); } }
+                if LibraryState.folder-choices.length > 0 : MenuSeparator { }
+                for f in LibraryState.folder-choices : MenuItem {
+                    title: f.title;
+                    activated => { LibraryState.move-selection-to(f.id); }
+                }
+            }
+            MenuItem { title: @tr("Rotate left"); activated => { LibraryState.rotate-selection(-1); } }
+            MenuItem { title: @tr("Rotate right"); activated => { LibraryState.rotate-selection(1); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Show in folder"); activated => { LibraryState.reveal-selected(); } }
+            MenuItem { title: @tr("Remove from library"); activated => { LibraryState.remove-selected(); } }
+        }
+    }
+    folder-menu := ContextMenuArea {
+        x: 0; y: 0; width: 0; height: 0;
+        Menu {
+            MenuItem { title: @tr("Open"); activated => { LibraryState.open-folder(root.menu-folder); } }
+            MenuItem { title: @tr("Rename"); activated => { LibraryState.renaming-folder = root.menu-folder; } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Delete folder"); activated => { LibraryState.delete-folder(root.menu-folder); } }
+        }
+    }
+    space-menu := ContextMenuArea {
+        x: 0; y: 0; width: 0; height: 0;
+        Menu {
+            MenuItem { title: @tr("New folder"); activated => { LibraryState.new-folder(); } }
+            MenuItem { title: @tr("Select all"); activated => { LibraryState.select-all(); } }
+        }
+    }
+    tags-popup := PopupWindow {
+        x: tags-button.absolute-position.x - root.absolute-position.x + tags-button.width - 260px;
+        y: tags-button.absolute-position.y - root.absolute-position.y + tags-button.height + Theme.space-xs;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.surface-pane;
+            border-radius: Theme.radius-m;
+            border-width: 1px;
+            border-color: Theme.border;
+            TagPanel { }
+        }
+    }
+    date-popup := DatePickerPopup {
+        x: (root.width - self.width) / 2;
+        y: max(0px, root.height - self.height - Theme.space-xl);
+        title: @tr("Capture date");
+        date: root.inspector.date;
+        canceled => { self.close(); }
+        accepted(d) => {
+            self.close();
+            root.picked-date = d;
+            time-popup.show();
+        }
+    }
+    time-popup := TimePickerPopup {
+        x: (root.width - self.width) / 2;
+        y: max(0px, root.height - self.height - Theme.space-xl);
+        title: @tr("Capture time");
+        time: root.inspector.time;
+        use-24-hour-format: true;
+        canceled => { self.close(); }
+        accepted(t) => {
+            self.close();
+            LibraryState.set-captured(root.picked-date.year, root.picked-date.month, root.picked-date.day, t.hour, t.minute);
+        }
     }
 
     // Active drop zone (NN/G drag and drop: signal the zone while hovering).

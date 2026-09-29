@@ -505,7 +505,8 @@ pub(crate) fn media_ref_for(record: &MediaRecord) -> Option<MediaRef> {
         } else {
             info.duration
         },
-        captured_at_ms: info.captured_at_ms,
+        // The user's fixes in the library win over the file (ADR-0013).
+        captured_at_ms: record.captured_at_ms(),
         // HLG / PQ video. Gain-map photos show as SDR for now.
         hdr: kind == RefKind::Video
             && matches!(
@@ -513,7 +514,12 @@ pub(crate) fn media_ref_for(record: &MediaRecord) -> Option<MediaRef> {
                 clipforge_media::ColorTransfer::Hlg | clipforge_media::ColorTransfer::Pq
             ),
         name: record.file_name(),
-        rotate: Default::default(),
+        rotate: match record.extra_rotation() {
+            clipforge_media::Rotation::None => clipforge_core::project::Quarter::None,
+            clipforge_media::Rotation::Cw90 => clipforge_core::project::Quarter::Cw90,
+            clipforge_media::Rotation::Cw180 => clipforge_core::project::Quarter::Cw180,
+            clipforge_media::Rotation::Cw270 => clipforge_core::project::Quarter::Cw270,
+        },
     })
 }
 

@@ -25,6 +25,7 @@ mod text_view;
 mod window_chrome;
 
 use anyhow::{Context, Result};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use clipforge_jobs::Scheduler;
@@ -155,6 +156,46 @@ fn main() -> Result<()> {
     // app was closed, then follow them live.
     library.rescan_watched();
     library.watch();
+    // Settings > Watched folders: the list is read each time it opens.
+    {
+        let refresh: Rc<dyn Fn()> = {
+            let weak = settings_window.as_weak();
+            let library = Arc::clone(&library);
+            Rc::new(move || {
+                if let Some(w) = weak.upgrade() {
+                    let paths: Vec<slint::SharedString> = library
+                        .catalogue()
+                        .watched_roots()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|r| r.path.display().to_string().into())
+                        .collect();
+                    w.set_watched_folders(ModelRc::new(VecModel::from(paths)));
+                }
+            })
+        };
+        let lib = Arc::clone(&library);
+        let again = Rc::clone(&refresh);
+        settings_window.on_stop_watching(move |index| {
+            let roots = lib.catalogue().watched_roots().unwrap_or_default();
+            if let Some(root) = usize::try_from(index).ok().and_then(|i| roots.get(i))
+                && let Err(e) = lib.stop_watching(&root.path)
+            {
+                warn!(error = %e, "cannot stop watching");
+            }
+            again();
+        });
+        let weak = settings_window.as_weak();
+        window.global::<ui::Shell>().on_open_settings(move || {
+            refresh();
+            if let Some(w) = weak.upgrade() {
+                if let Err(e) = w.show() {
+                    warn!(error = %e, "cannot show the settings window");
+                }
+                window_chrome::dark_title_bar(w.window());
+            }
+        });
+    }
     let library_controller = library_ui::LibraryController::new(&window, Arc::clone(&library));
     if let Some(old) = damaged_library {
         let state = window.global::<ui::LibraryState>();
@@ -180,6 +221,8 @@ fn main() -> Result<()> {
         editor_controller.drop_hover_handle(),
         editor_controller.drop_insert_handle(),
     );
+    library_controller.connect_media_fixed(editor_controller.media_fixed_handle());
+    editor_controller.connect_used(library_controller.used_handle());
     // `clipforge <project>`: Windows "Open with", shortcuts, the command line.
     if let Some(project) = std::env::args_os()
         .nth(1)

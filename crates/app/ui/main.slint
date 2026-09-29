@@ -14,6 +14,8 @@ export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineC
 export global Strings {
     out property <string> system-language: @tr("System language");
     out property <string> untitled-project: @tr("Untitled slideshow");
+    /// Name of a new virtual folder in the library.
+    out property <string> new-folder: @tr("New folder");
     in-out property <int> count;
     out property <string> added-clips: @tr("Added {} items to the timeline", self.count);
     out property <string> skipped-items: @tr("{} items skipped (not read yet or unreadable)", self.count);

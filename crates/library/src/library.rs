@@ -303,6 +303,34 @@ impl Library {
         }
     }
 
+    /// Turns items a quarter turn per step (`turns` negative: to the left;
+    /// 0 resets) on top of what their files show. Their display
+    /// thumbnails are made again.
+    pub fn rotate(&self, ids: &[MediaId], turns: i32) -> LibResult<()> {
+        use clipforge_media::Rotation;
+        let mut cat = lock(&self.shared.catalogue);
+        for id in ids {
+            let Ok(rec) = cat.get(*id) else { continue };
+            let now = if turns == 0 {
+                Rotation::None
+            } else {
+                let steps = match rec.extra_rotation() {
+                    Rotation::None => 0,
+                    Rotation::Cw90 => 1,
+                    Rotation::Cw180 => 2,
+                    Rotation::Cw270 => 3,
+                };
+                Rotation::from_degrees((steps + turns).rem_euclid(4) * 90)
+            };
+            cat.set_rotation_override(&[*id], Some(now))?;
+            for level in [ThumbLevel::Small, ThumbLevel::Medium] {
+                let _ = std::fs::remove_file(self.shared.cache.path_for(rec.fingerprint, level));
+                lock(&self.shared.failed_thumbs).remove(&(*id, level));
+            }
+        }
+        Ok(())
+    }
+
     /// Stops watching an imported folder; its items stay in the library.
     pub fn stop_watching(&self, path: &std::path::Path) -> LibResult<()> {
         lock(&self.shared.catalogue).remove_watched_root(path)?;
@@ -767,6 +795,13 @@ fn make_thumb(
         Err(e) => return fail(e.to_string()),
     };
     ctx.check()?;
+    // Display thumbnails show the user's rotation fix; the preview level
+    // feeds the compositor, which adds the fix itself (ADR-0013).
+    let image = if level == ThumbLevel::Preview {
+        image
+    } else {
+        image.rotated(record.extra_rotation())
+    };
     let path = match shared.cache.write(record.fingerprint, level, &image) {
         Ok(p) => p,
         Err(e) => return fail(e.to_string()),

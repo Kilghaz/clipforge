@@ -73,6 +73,10 @@ combinations text fields do not, so typing is never affected.
 | Cmd/Ctrl+A | Select all items (library focused) | M2 |
 | Esc | Clear the selection; cancel a drag | M3 |
 | Esc (search field) | Clear the search | M1 |
+| Enter / double-click on a folder | Open the folder | M8+ |
+| Backspace, Alt + ↑ (items focused) | Up one folder | M8+ |
+| F2 (folder focused) | Rename the folder (Enter keeps, Esc cancels) | M8+ |
+| Delete (folder focused) | Delete the folder; its items move up a level | M8+ |
 
 ## Controls
 

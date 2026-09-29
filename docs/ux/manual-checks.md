@@ -326,3 +326,32 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] Clip and music volume sliders stop at 100 %; old projects louder
       than 100 % open at 100 %.
 - [ ] Alt/Option + wheel over the timeline zooms around the pointer.
+
+## Library organisation (2026-09-29)
+
+- [ ] New folder (breadcrumb bar button or right-click on empty space):
+      a "New folder" tile appears with its name selected; type, Enter.
+      Double-click opens it; the breadcrumb shows the path; clicking
+      "Library" goes back; Backspace goes up one level.
+- [ ] Drag items onto a folder tile or a breadcrumb segment: the target
+      highlights; on release the items move there. Right-click > Move to
+      folder does the same. Delete folder: its items move up, nothing is
+      lost. Imports made inside a folder land in it.
+- [ ] Tags button: create "Family" (red); right-click items > Tags >
+      Family ticks them; dots show on the cells; tick Family in the flyout:
+      only tagged items show (also from subfolders), a chip shows the
+      filter; × on the chip clears it.
+- [ ] Items on the timeline show the check badge; "Unused only" hides them
+      and they come back when removed from the timeline.
+- [ ] List view: rows with thumbnails and columns; clicking "Date" /
+      "Name" / "Size" headers sorts, again reverses; narrowing the panel
+      drops columns from the right.
+- [ ] Inspector: edit the capture date (date, then time); the value shows
+      "(edited)", sorting follows, "Use the date from the file" restores.
+      Rotate right turns the thumbnail and the clip in the timeline and the
+      export; undo in the editor restores the clip.
+- [ ] Watched folders: add a photo to an imported folder while the app
+      runs: it appears within a few seconds; delete one: it shows "File
+      missing"; put it back: the badge goes. Settings lists the folders;
+      "Stop watching" keeps the items. Unplug a drive with an imported
+      folder and restart: nothing is marked missing.

@@ -171,7 +171,10 @@ All live in `crates/app/ui/components.slint` unless noted; tokens in
 | `Badge` | Spectrum "Badge" | Icon or short-text status over thumbnails/clips, tinted by semantic colour, always with a tooltip naming its meaning. |
 | `EmptyState` | Primer "Empty states", Spectrum "Illustrated message" | Icon, title, description, primary + secondary action. |
 | `DialogFrame`, `DialogButtons` | Fluent "Dialog", Apple HIG "Alerts" | Scrim, Escape to dismiss, platform button order via `Shell.macos`; the button row is part of the frame and stays fixed while taller content scrolls. |
-| Library grid cell (`library.slint`) | Spectrum "Card" (quiet) + Fluent "GridView" selection | Thumbnail, type badge, hover tint, accent selection ring, drag source. Geometry mirrored in `library_view.rs`. |
+| Library grid cell (`library.slint`) | Spectrum "Card" (quiet) + Fluent "GridView" selection | Thumbnail, type / status badge, "in this project" badge, tag dots, hover tint, accent selection ring, drag source. Geometry mirrored in `library_view.rs`. |
+| `ListItemView`, `ColumnHeader` | Fluent list view (details), Spectrum "Table" | Library list rows: 48 px thumbnail, name, sortable columns that drop on narrow panels. |
+| `FolderView`, `CrumbBar` | Fluent "GridView" items, "BreadcrumbBar" | Virtual folder tile / row with inline rename and drop highlight; path bar whose segments open and accept drops. |
+| `TagChipView`, `TagDots`, `TagPanel` | Spectrum "Tag" | Coloured tag chips (removable), dots on cells, and the tags flyout (filter, new, edit, delete). |
 | Timeline clip (`editor.slint`) | Spectrum "Card" + custom | Type colour stripe, thumbnail, solid label footer, transition overlay with a high-contrast end edge, mute / motion badge at the left after the overlay, trim handles shown on hover. |
 | Timeline ruler (`editor.slint`) | Premiere / Spectrum "Slider" ticks | One tick per second, labels thinned by zoom level, playhead with grab head. |
 | `ValueSlider` (`editor.slint`) | Spectrum "Slider" | Slider with live value read-out and accessible label. |

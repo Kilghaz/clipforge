@@ -51,6 +51,40 @@ impl DecodedImage {
         Ok(out)
     }
 
+    /// The image turned clockwise by `rotation` (a user's fix on top of
+    /// the file's own orientation).
+    #[must_use]
+    pub fn rotated(self, rotation: crate::info::Rotation) -> DecodedImage {
+        use crate::info::Rotation;
+        let (w, h) = (self.width as usize, self.height as usize);
+        if rotation == Rotation::None || w == 0 || h == 0 {
+            return self;
+        }
+        let (nw, nh) = match rotation {
+            Rotation::Cw180 => (w, h),
+            _ => (h, w),
+        };
+        let mut out = vec![0u8; self.rgba.len()];
+        for y in 0..h {
+            for x in 0..w {
+                let (nx, ny) = match rotation {
+                    Rotation::Cw90 => (h - 1 - y, x),
+                    Rotation::Cw180 => (w - 1 - x, h - 1 - y),
+                    _ => (y, w - 1 - x),
+                };
+                let src = (y * w + x) * 4;
+                let dst = (ny * nw + nx) * 4;
+                out[dst..dst + 4].copy_from_slice(&self.rgba[src..src + 4]);
+            }
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        DecodedImage {
+            width: nw as u32,
+            height: nh as u32,
+            rgba: out,
+        }
+    }
+
     /// Average colour, handy for placeholders while a thumbnail loads.
     #[must_use]
     pub fn average_rgb(&self) -> [u8; 3] {
@@ -115,5 +149,24 @@ mod tests {
         assert_eq!(&jpeg[..2], &[0xFF, 0xD8]);
         let back = image::load_from_memory(&jpeg).unwrap();
         assert_eq!((back.width(), back.height()), (2, 1));
+    }
+
+    #[test]
+    fn rotating_turns_pixels_clockwise() {
+        use crate::info::Rotation;
+        // 2 × 1: red, green.
+        let img = DecodedImage {
+            width: 2,
+            height: 1,
+            rgba: vec![255, 0, 0, 255, 0, 255, 0, 255],
+        };
+        let cw = img.clone().rotated(Rotation::Cw90);
+        assert_eq!((cw.width, cw.height), (1, 2));
+        assert_eq!(&cw.rgba[..4], &[255, 0, 0, 255], "red on top");
+        let ccw = img.clone().rotated(Rotation::Cw270);
+        assert_eq!(&ccw.rgba[..4], &[0, 255, 0, 255], "green on top");
+        let half = img.clone().rotated(Rotation::Cw180);
+        assert_eq!(&half.rgba[..4], &[0, 255, 0, 255]);
+        assert_eq!(img.clone().rotated(Rotation::None), img);
     }
 }

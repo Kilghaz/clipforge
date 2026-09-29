@@ -1,13 +1,17 @@
 import { ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BodyText, Caption, Section } from "components.slint";
+import { BodyText, Caption, Section, IconButton } from "components.slint";
+import { Icons } from "theme.slint";
 
 /// Settings content; the window around it lives in settings_window.slint.
 export component SettingsPage inherits VerticalLayout {
     in-out property <int> language-index;
     in property <[string]> language-options;
     in property <string> app-version;
+    /// Imported folders the library follows (ADR-0013).
+    in property <[string]> watched-folders;
     callback language-selected(int);
+    callback stop-watching(int);
 
     alignment: start;
     spacing: Theme.space-xl;
@@ -30,6 +34,25 @@ export component SettingsPage inherits VerticalLayout {
                 }
             }
             Caption { text: @tr("Changes apply immediately."); }
+        }
+    }
+
+    Section {
+        title: @tr("Watched folders");
+        VerticalLayout {
+            spacing: Theme.space-s;
+            Caption { text: @tr("Imported folders are watched: new photos and videos appear in the library by themselves, deleted ones are marked as missing."); wrap: word-wrap; }
+            if root.watched-folders.length == 0 : Caption { text: @tr("No watched folders yet. Import a folder to watch it."); }
+            for path[i] in root.watched-folders : HorizontalLayout {
+                spacing: Theme.space-s;
+                BodyText { text: path; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                IconButton {
+                    icon: Icons.dismiss;
+                    quiet: true;
+                    tooltip: @tr("Stop watching (the items stay in the library)");
+                    clicked => { root.stop-watching(i); }
+                }
+            }
         }
     }
 

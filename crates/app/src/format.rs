@@ -50,6 +50,37 @@ pub(crate) fn date_time_utc(unix_ms: i64) -> String {
     )
 }
 
+/// `2024-05-01` in UTC.
+#[must_use]
+pub(crate) fn date_utc(unix_ms: i64) -> String {
+    let (y, m, d, _, _) = civil_utc(unix_ms);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// Year, month, day, hour, minute of a UTC time.
+#[must_use]
+pub(crate) fn civil_utc(unix_ms: i64) -> (i64, u32, u32, u32, u32) {
+    let secs = unix_ms.div_euclid(1000);
+    let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
+    let rem = secs.rem_euclid(86_400);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    (y, m, d, (rem / 3600) as u32, ((rem / 60) % 60) as u32)
+}
+
+/// Unix milliseconds of a UTC date and time (inverse of [`civil_utc`]).
+#[must_use]
+pub(crate) fn unix_ms_utc(y: i64, m: u32, d: u32, hour: u32, minute: u32) -> i64 {
+    // Howard Hinnant's days_from_civil.
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let m = i64::from(m);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    (days * 86_400 + i64::from(hour) * 3600 + i64::from(minute) * 60) * 1000
+}
+
 /// Howard Hinnant's civil_from_days.
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
@@ -101,5 +132,15 @@ mod tests {
         assert_eq!(date_time_utc(1_709_209_815_500), "2024-02-29 12:30");
         assert_eq!(date_time_utc(-1_000), "1969-12-31 23:59");
         assert_eq!(dimensions(4032, 3024), "4032 × 3024");
+    }
+
+    #[test]
+    fn civil_dates_round_trip() {
+        for ms in [0i64, 1_714_557_600_000, 951_782_400_000, -86_400_000] {
+            let (y, m, d, h, min) = civil_utc(ms);
+            assert_eq!(unix_ms_utc(y, m, d, h, min), ms - ms.rem_euclid(60_000));
+        }
+        assert_eq!(unix_ms_utc(2024, 5, 1, 10, 0), 1_714_557_600_000);
+        assert_eq!(date_utc(1_714_557_600_000), "2024-05-01");
     }
 }

@@ -650,3 +650,48 @@ fn a_clip_drag_reorders_only_with_alt() {
         .dispatch_event(WindowEvent::KeyReleased { text: alt });
     assert_eq!(*flags.borrow(), [false, true]);
 }
+
+#[test]
+fn a_folder_opens_on_double_click_and_items_ask_for_their_menu() {
+    let w = window();
+    let l = w.global::<ui::LibraryState>();
+    let cells = vec![ui::MediaCell {
+        index: 0,
+        id: "m".into(),
+        title: "IMG_0001.jpg".into(),
+        ..Default::default()
+    }];
+    let rows = vec![
+        ui::GridRow {
+            cells: ModelRc::default(),
+            folders: ModelRc::new(VecModel::from(vec![ui::FolderCell {
+                id: 7,
+                name: "Italy".into(),
+                count: 3,
+            }])),
+        },
+        ui::GridRow {
+            cells: ModelRc::new(VecModel::from(cells)),
+            folders: ModelRc::default(),
+        },
+    ];
+    l.set_rows(ModelRc::new(VecModel::from(rows)));
+    l.set_total_count(1);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let e = Rc::clone(&events);
+    l.on_open_folder(move |id| e.borrow_mut().push(format!("open {id}")));
+    let e = Rc::clone(&events);
+    l.on_cell_context(move |i| e.borrow_mut().push(format!("menu {i}")));
+    let folder = only(
+        ElementHandle::find_by_accessible_label(&w, "Folder Italy"),
+        "folder",
+    );
+    // The default action (Enter, screen readers) opens it like a double-click.
+    folder.invoke_accessible_default_action();
+    let item = only(
+        ElementHandle::find_by_accessible_label(&w, "IMG_0001.jpg"),
+        "item",
+    );
+    right_click(&w, centre(&item));
+    assert_eq!(*events.borrow(), ["open 7", "menu 0"]);
+}

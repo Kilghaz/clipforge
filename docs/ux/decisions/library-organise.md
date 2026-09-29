@@ -34,8 +34,9 @@ submenus), Spectrum "Table", "Tag", "Action bar", NN/G "Filters vs facets",
 - Moving items: drag them onto a folder tile / row or a breadcrumb segment,
   or context menu "Move to folder ▸" (all folders, indented, plus
   "Library"). Imports land in the folder that is open.
-- Search and filters look in the open folder and its subfolders; list view
-  shows the folder column so found items can be placed.
+- Any search or filter (text, type, tags, "Unused only") lists matching
+  items from the open folder and all its subfolders, without folder tiles;
+  the list view shows each item's folder under its name.
 - The import buttons are renamed "Import files…" / "Import folder…" so they
   are not mistaken for virtual folders.
 - A tree sidebar was rejected: the panel is 280–600 px wide and a sidebar
@@ -65,7 +66,7 @@ submenus), Spectrum "Table", "Tag", "Action bar", NN/G "Filters vs facets",
 
 ## List view
 
-- A grid / list toggle in the filter bar (remembered in settings).
+- A grid / list toggle in the filter bar (per session for now).
 - Rows 56 px with a 48 px thumbnail; columns Name, Date, Type, Length,
   Size, Tags, In project; the folder shows under the name while searching.
   Narrow panels drop columns from the right (Size first). Clicking a column
@@ -75,10 +76,11 @@ submenus), Spectrum "Table", "Tag", "Action bar", NN/G "Filters vs facets",
 
 ## Metadata fixes
 
-- Inspector: the capture date has an edit button: date picker and time
-  field (std-widgets `DatePickerPopup` / `TimePickerPopup`). An edited
-  value shows "(edited)" and "Use file date". With several items selected,
-  "Set date…" sets them all.
+- Inspector (one item): the capture date has an edit button: date picker,
+  then time picker (std-widgets `DatePickerPopup` / `TimePickerPopup`),
+  UTC like the file's value. An edited value shows "(edited)" and "Use the
+  date from the file". Setting one date for several items is left for a
+  follow-up ("shift dates" for a wrong camera clock fits better).
 - Rotation: "Rotate left" / "Rotate right" in the inspector and the context
   menu (whole selection); thumbnails update; "Reset rotation" when edited.
 - Clips of the open project that use the item follow the fix (one undo

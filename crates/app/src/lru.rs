@@ -65,7 +65,6 @@ impl<K: Eq + Hash + Copy, V: Clone> ByteLru<K, V> {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn remove(&mut self, key: &K) {
         if let Some((_, b, _)) = self.entries.remove(key) {
             self.bytes -= b;

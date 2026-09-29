@@ -11,7 +11,9 @@ export component SettingsWindow inherits Window {
     in-out property <int> language-index;
     in property <[string]> language-options;
     in property <string> app-version;
+    in property <[string]> watched-folders;
     callback language-selected(int);
+    callback stop-watching(int);
     callback close-window();
     title: @tr("Settings");
     icon: @image-url("../../../assets/icons/256x256.png");
@@ -37,6 +39,8 @@ export component SettingsWindow inherits Window {
                 language-options: root.language-options;
                 app-version: root.app-version;
                 language-selected(i) => { root.language-selected(i); }
+                watched-folders: root.watched-folders;
+                stop-watching(i) => { root.stop-watching(i); }
             }
             DialogButtons {
                 macos: Shell.macos;

@@ -984,3 +984,174 @@ msgstr "In die Spur darunter"
 
 msgid "Remove gaps"
 msgstr "Lücken entfernen"
+
+msgid "File missing"
+msgstr "Datei fehlt"
+
+msgid "In this project"
+msgstr "In diesem Projekt"
+
+msgid "Remove tag {}"
+msgstr "Schlagwort {} entfernen"
+
+msgid "Folder {}"
+msgstr "Ordner {}"
+
+msgid "Tags"
+msgstr "Schlagwörter"
+
+msgid "No tags yet. Name one below."
+msgstr "Noch keine Schlagwörter. Unten eines benennen."
+
+msgid "Show only items tagged {}"
+msgstr "Nur Elemente mit {} zeigen"
+
+msgid "Rename or recolour"
+msgstr "Umbenennen oder Farbe ändern"
+
+msgid "Delete tag (items keep everything else)"
+msgstr "Schlagwort löschen (sonst bleibt alles erhalten)"
+
+msgid "Edit tag"
+msgstr "Schlagwort bearbeiten"
+
+msgid "New tag for the selected items"
+msgstr "Neues Schlagwort für die Auswahl"
+
+msgid "New tag"
+msgstr "Neues Schlagwort"
+
+msgid "Tag name"
+msgstr "Name des Schlagworts"
+
+msgid "Tag colour"
+msgstr "Farbe des Schlagworts"
+
+msgid "Teal"
+msgstr "Türkis"
+
+msgid "Purple"
+msgstr "Lila"
+
+msgid "Grey"
+msgstr "Grau"
+
+msgid "Save"
+msgstr "Speichern"
+
+msgid "Add tag"
+msgstr "Hinzufügen"
+
+msgid "Import files…"
+msgstr "Dateien importieren…"
+
+msgid "Import folder…"
+msgstr "Ordner importieren…"
+
+msgid "New folder"
+msgstr "Neuer Ordner"
+
+msgid "Tags: filter and edit"
+msgstr "Schlagwörter: filtern und bearbeiten"
+
+msgid "Showing only items not in this project. Click to show all"
+msgstr "Nur Elemente, die nicht im Projekt sind. Klicken, um alle zu zeigen"
+
+msgid "Show only items not in this project"
+msgstr "Nur Elemente zeigen, die nicht im Projekt sind"
+
+msgid "Size"
+msgstr "Größe"
+
+msgid "Descending. Click for ascending"
+msgstr "Absteigend. Klicken für aufsteigend"
+
+msgid "Ascending. Click for descending"
+msgstr "Aufsteigend. Klicken für absteigend"
+
+msgid "Show as grid"
+msgstr "Als Raster zeigen"
+
+msgid "Show as list"
+msgstr "Als Liste zeigen"
+
+msgid "Clear tags"
+msgstr "Schlagwörter zurücksetzen"
+
+msgid "This folder is empty"
+msgstr "Dieser Ordner ist leer"
+
+msgid "Drag items onto the folder, or right-click items and choose \"Move to folder\"."
+msgstr "Elemente auf den Ordner ziehen oder per Rechtsklick „In Ordner verschieben“ wählen."
+
+msgid "Back to {}"
+msgstr "Zurück zu {}"
+
+msgid "Nothing matches"
+msgstr "Keine Treffer"
+
+msgid "Try another word, or clear the search and filters."
+msgstr "Anderes Wort versuchen oder Suche und Filter zurücksetzen."
+
+msgid "Clear search and filters"
+msgstr "Suche und Filter zurücksetzen"
+
+msgid "(edited)"
+msgstr "(geändert)"
+
+msgid "Change the capture date"
+msgstr "Aufnahmedatum ändern"
+
+msgid "Use the date from the file"
+msgstr "Datum aus der Datei verwenden"
+
+msgid "Rotation"
+msgstr "Drehung"
+
+msgid "Rotate left"
+msgstr "Nach links drehen"
+
+msgid "Rotate right"
+msgstr "Nach rechts drehen"
+
+msgid "Undo the rotation"
+msgstr "Drehung zurücknehmen"
+
+msgid "Library updated: {0} new, {1} missing."
+msgstr "Mediathek aktualisiert: {0} neu, {1} fehlen."
+
+msgid "New tag…"
+msgstr "Neues Schlagwort…"
+
+msgid "Move to folder"
+msgstr "In Ordner verschieben"
+
+msgid "Library (top level)"
+msgstr "Mediathek (oberste Ebene)"
+
+msgid "Open"
+msgstr "Öffnen"
+
+msgid "Rename"
+msgstr "Umbenennen"
+
+msgid "Delete folder"
+msgstr "Ordner löschen"
+
+msgid "Capture date"
+msgstr "Aufnahmedatum"
+
+msgid "Capture time"
+msgstr "Aufnahmezeit"
+
+msgid "Watched folders"
+msgstr "Überwachte Ordner"
+
+msgid "Imported folders are watched: new photos and videos appear in the library by themselves, deleted ones are marked as missing."
+msgstr "Importierte Ordner werden überwacht: Neue Fotos und Videos erscheinen von selbst in der Mediathek, gelöschte werden als fehlend markiert."
+
+msgid "No watched folders yet. Import a folder to watch it."
+msgstr "Noch keine überwachten Ordner. Importieren Sie einen Ordner, um ihn zu überwachen."
+
+msgid "Stop watching (the items stay in the library)"
+msgstr "Nicht mehr überwachen (die Elemente bleiben in der Mediathek)"

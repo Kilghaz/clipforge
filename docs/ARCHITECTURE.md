@@ -103,6 +103,20 @@ Rules: overlaps are capped at half of either neighbour (the inspector says
 neighbouring clips the same kind; export re-renders every frame of moving
 photos and of the opening, and reuses the frame of still photos.
 
+## Library organisation (ADR-0013)
+
+The catalogue holds virtual folders (`lib_folder`, one folder per item),
+tags (`tag` / `media_tag`), the user's fixes (`captured_override_ms`,
+`rotation_override`) and the imported folders (`watched_root`). Nothing is
+written to the files. `Library::import_into` puts new items into a folder
+and remembers the folder on disk; `rescan_watched` (startup) and `watch`
+(`notify`, debounced) add new files, mark vanished ones `missing` and
+relink moved ones by fingerprint. Fixes reach projects through `MediaRef`
+(`captured_at_ms`, `rotate`) via `Command::UpdateMedia`; the compositor
+draws `Project::clip_rotation` (clip + media fix). The library panel shows
+one folder at a time (`library_view::crumbs`, `FolderScope::In`); any
+search or filter lists the folder's whole subtree (`FolderScope::Within`).
+
 ## Data at rest
 
 - Settings: `<config>/settings.json` (atomic write).

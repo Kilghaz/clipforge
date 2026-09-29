@@ -4,7 +4,7 @@
 //! the library; results arrive as events that a timer drains.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -12,7 +12,10 @@ use std::time::{Duration, Instant};
 
 use clipforge_core::MediaId;
 use clipforge_jobs::Priority;
-use clipforge_library::{Library, LibraryEvent, MediaRecord, ProbeState, ThumbLevel};
+use clipforge_library::{
+    Folder, FolderId, FolderScope, Library, LibraryEvent, MediaRecord, ProbeState, Query, Tag,
+    TagId, ThumbLevel,
+};
 use clipforge_media::MediaKind;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use tracing::{debug, warn};
@@ -22,7 +25,10 @@ use crate::library_view::{
     self, GridNav, GridSelection, KeyMode, ThumbWindow, ViewState, columns_for_width, grid_nav,
     row_count, row_of,
 };
-use crate::ui::{GridRow, InspectorInfo, LibraryState, MainWindow, MediaCell, Shell};
+use crate::ui::{
+    Crumb, FolderCell, FolderChoice, GridRow, InspectorInfo, LibraryState, MainWindow, MediaCell,
+    Shell, TagChip, TagView,
+};
 
 /// How many cells keep a decoded thumbnail in memory.
 const THUMB_WINDOW: usize = 800;
@@ -64,6 +70,16 @@ struct Inner {
     marquee: Option<Marquee>,
     /// The running cloud download, for Cancel.
     download: Option<clipforge_jobs::CancellationToken>,
+    /// Items the open project uses (badge, "Unused only").
+    used: HashSet<MediaId>,
+    folders: Vec<Folder>,
+    tags: Vec<(Tag, u64)>,
+    /// Leading rows of the grid that hold folder tiles.
+    folder_rows: usize,
+    list_mode: bool,
+    width: f32,
+    /// Editor hook: the library fixed these items (date, rotation).
+    media_fixed: Option<Rc<dyn Fn(Vec<clipforge_core::MediaRef>)>>,
 }
 
 /// Rubber-band selection in progress.
@@ -112,6 +128,13 @@ impl LibraryController {
             drop_insert: None,
             press: None,
             marquee: None,
+            used: HashSet::new(),
+            folders: Vec::new(),
+            tags: Vec::new(),
+            folder_rows: 0,
+            list_mode: false,
+            width: 0.0,
+            media_fixed: None,
         }));
         let state = window.global::<LibraryState>();
         state.set_rows(ModelRc::from(rows));
@@ -196,6 +219,74 @@ impl LibraryController {
                 hook(i.ids.clone());
             }
         });
+        on!(on_open_folder, |i, id| i.open_folder(id));
+        on!(on_new_folder, |i| i.new_folder());
+        on!(on_rename_folder, |i, id, name| i.rename_folder(id, &name));
+        on!(on_delete_folder, |i, id| i.delete_folder(id));
+        on!(on_move_selection_to, |i, id| i.move_selection_to(id));
+        on!(on_toggle_tag_filter, |i, id| {
+            let tag = TagId(i64::from(id));
+            if let Some(pos) = i.view.tags.iter().position(|t| *t == tag) {
+                i.view.tags.remove(pos);
+            } else {
+                i.view.tags.push(tag);
+            }
+            i.refresh();
+        });
+        on!(on_clear_tag_filter, |i| {
+            i.view.tags.clear();
+            i.refresh();
+        });
+        on!(on_create_tag, |i, label, color| i.create_tag(&label, color));
+        on!(on_update_tag, |i, id, label, color| {
+            let color = u8::try_from(color).unwrap_or(0);
+            let _ = i
+                .library
+                .catalogue()
+                .update_tag(TagId(i64::from(id)), &label, color);
+            i.refresh();
+        });
+        on!(on_delete_tag, |i, id| {
+            let tag = TagId(i64::from(id));
+            let _ = i.library.catalogue().delete_tag(tag);
+            i.view.tags.retain(|t| *t != tag);
+            i.refresh();
+        });
+        on!(on_toggle_tag_on_selection, |i, id| i
+            .toggle_tag_on_selection(TagId(i64::from(id))));
+        on!(on_unused_toggled, |i, on| {
+            i.view.unused_only = on;
+            i.refresh();
+        });
+        on!(on_list_mode_toggled, |i, on| i.set_list_mode(on));
+        on!(on_header_sort, |i, idx| {
+            let (sort, desc) = library_view::header_sort(
+                i.view.sort,
+                i.view.descending,
+                library_view::SortChoice::from_index(idx),
+            );
+            i.view.sort = sort;
+            i.view.descending = desc;
+            i.sync_toolbar();
+            i.refresh();
+        });
+        on!(on_cell_context, |i, idx| {
+            if let Ok(idx) = usize::try_from(idx) {
+                i.cell_context(idx);
+            }
+        });
+        on!(on_rotate_selection, |i, turns| i.rotate_selection(turns));
+        on!(on_set_captured, |i, y, m, d, h, min| {
+            let ms = format::unix_ms_utc(
+                i64::from(y),
+                u32::try_from(m).unwrap_or(1),
+                u32::try_from(d).unwrap_or(1),
+                u32::try_from(h).unwrap_or(0),
+                u32::try_from(min).unwrap_or(0),
+            );
+            i.set_captured(Some(ms));
+        });
+        on!(on_reset_captured, |i| i.set_captured(None));
         on!(on_cell_double_clicked, |i, idx| {
             if let (Ok(idx), Some(hook)) = (usize::try_from(idx), i.add_to_timeline.clone())
                 && let Some(id) = i.ids.get(idx)
@@ -248,6 +339,23 @@ impl LibraryController {
         i.drop_insert = Some(drop_insert);
     }
 
+    /// The library tells the editor about fixed items (capture date,
+    /// rotation) so clips of the open project follow.
+    pub(crate) fn connect_media_fixed(&self, hook: Rc<dyn Fn(Vec<clipforge_core::MediaRef>)>) {
+        self.inner.borrow_mut().media_fixed = Some(hook);
+    }
+
+    /// The editor reports which items the open project uses.
+    pub(crate) fn used_handle(&self) -> Rc<dyn Fn(HashSet<MediaId>)> {
+        let inner = Rc::clone(&self.inner);
+        Rc::new(move |used| {
+            // Called from inside editor updates; never re-enter a borrow.
+            if let Ok(mut i) = inner.try_borrow_mut() {
+                i.set_used(used);
+            }
+        })
+    }
+
     /// A cloneable closure that starts an import; for event hooks that
     /// outlive borrows of the controller.
     pub(crate) fn import_handle(&self) -> Rc<dyn Fn(Vec<PathBuf>)> {
@@ -269,6 +377,7 @@ impl Inner {
         if let Some(w) = self.state() {
             let s = w.global::<LibraryState>();
             s.set_descending(self.view.descending);
+            s.set_sort_index(self.view.sort.index());
         }
     }
 
@@ -284,10 +393,54 @@ impl Inner {
     }
 
     fn set_width(&mut self, width: f32) {
-        let columns = columns_for_width(width);
+        if (width - self.width).abs() > 0.5 {
+            self.width = width;
+            let c = library_view::list_columns(width);
+            if let Some(w) = self.state() {
+                let s = w.global::<LibraryState>();
+                s.set_col_date(c.date);
+                s.set_col_kind(c.kind);
+                s.set_col_length(c.length);
+                s.set_col_tags(c.tags);
+                s.set_col_size(c.size);
+            }
+        }
+        let columns = if self.list_mode {
+            1
+        } else {
+            columns_for_width(width)
+        };
         if columns != self.columns {
             self.columns = columns;
             self.rebuild_rows();
+        }
+    }
+
+    fn set_list_mode(&mut self, on: bool) {
+        self.list_mode = on;
+        if let Some(w) = self.state() {
+            w.global::<LibraryState>().set_list_mode(on);
+        }
+        self.columns = 0;
+        self.set_width(self.width);
+    }
+
+    /// Items of the open project changed.
+    fn set_used(&mut self, used: HashSet<MediaId>) {
+        if used == self.used {
+            return;
+        }
+        let changed: Vec<MediaId> = used.symmetric_difference(&self.used).copied().collect();
+        self.used = used;
+        if self.view.unused_only {
+            self.dirty = true;
+            return;
+        }
+        for id in changed {
+            if let Some(&index) = self.index_of.get(&id) {
+                let on = self.used.contains(&id);
+                self.update_cell(index, |c| c.used = on);
+            }
         }
     }
 
@@ -295,7 +448,7 @@ impl Inner {
     fn refresh(&mut self) {
         self.dirty = false;
         self.last_refresh = Instant::now();
-        let query = self.view.query();
+        let query = self.view.query(&self.used);
         let ids = match self.library.catalogue().query_ids(&query) {
             Ok(ids) => ids,
             Err(e) => {
@@ -306,22 +459,128 @@ impl Inner {
         self.index_of = ids.iter().enumerate().map(|(i, id)| (*id, i)).collect();
         self.ids = ids;
         let total = self.library.catalogue().len().unwrap_or(0);
+        {
+            let cat = self.library.catalogue();
+            self.folders = cat.folders().unwrap_or_default();
+            self.tags = cat.tags().unwrap_or_default();
+        }
+        // The open folder may have been deleted.
+        if let Some(f) = self.view.folder
+            && !self.folders.iter().any(|x| x.id == f)
+        {
+            self.view.folder = None;
+        }
         if let Some(w) = self.state() {
             w.global::<LibraryState>()
                 .set_total_count(i32::try_from(total).unwrap_or(i32::MAX));
         }
+        self.sync_organise();
         self.selection.retain_existing(&self.ids);
         self.rebuild_rows();
         self.sync_selection_count();
         self.refresh_inspector();
     }
 
+    /// Breadcrumb, folder choices, tags and filter state for the UI.
+    fn sync_organise(&self) {
+        let Some(w) = self.state() else { return };
+        let s = w.global::<LibraryState>();
+        let crumbs: Vec<Crumb> = library_view::crumbs(&self.folders, self.view.folder)
+            .into_iter()
+            .map(|(id, name)| Crumb {
+                id: id.map_or(-1, folder_int),
+                name: name.into(),
+            })
+            .collect();
+        s.set_crumbs(ModelRc::new(VecModel::from(crumbs)));
+        let choices: Vec<FolderChoice> = library_view::folder_tree(&self.folders)
+            .into_iter()
+            .map(|(id, depth, name)| FolderChoice {
+                id: folder_int(id),
+                title: format!("{}{name}", "    ".repeat(depth)).into(),
+            })
+            .collect();
+        s.set_folder_choices(ModelRc::new(VecModel::from(choices)));
+        s.set_searching(self.view.searching());
+        s.set_tag_filter_count(to_i32(self.view.tags.len()));
+        s.set_unused_only(self.view.unused_only);
+        self.sync_tags();
+    }
+
+    /// Tags with their filter and selection state.
+    fn sync_tags(&self) {
+        let Some(w) = self.state() else { return };
+        let records: Vec<MediaRecord> = {
+            let cat = self.library.catalogue();
+            self.selection
+                .ids
+                .iter()
+                .filter_map(|id| cat.get(*id).ok())
+                .collect()
+        };
+        let lists: Vec<&[TagId]> = records.iter().map(|r| r.organise.tags.as_slice()).collect();
+        let views: Vec<TagView> = self
+            .tags
+            .iter()
+            .map(|(t, n)| TagView {
+                id: tag_int(t.id),
+                label: t.label.clone().into(),
+                color: i32::from(t.color),
+                count: i32::try_from(*n).unwrap_or(i32::MAX),
+                filtering: self.view.tags.contains(&t.id),
+                state: if lists.is_empty() {
+                    0
+                } else {
+                    i32::from(library_view::tag_state(&lists, t.id))
+                },
+            })
+            .collect();
+        w.global::<LibraryState>()
+            .set_tags(ModelRc::new(VecModel::from(views)));
+    }
+
+    /// Folder rows for the open folder (none while searching).
+    fn folder_rows_models(&self) -> Vec<GridRow> {
+        if self.view.searching() {
+            return Vec::new();
+        }
+        let children = library_view::child_folders(&self.folders, self.view.folder);
+        let cat = self.library.catalogue();
+        let cells: Vec<FolderCell> = children
+            .iter()
+            .map(|f| {
+                let n = cat
+                    .count(&Query {
+                        folder: FolderScope::Within(Some(f.id)),
+                        ..Query::all()
+                    })
+                    .unwrap_or(0);
+                FolderCell {
+                    id: folder_int(f.id),
+                    name: f.name.clone().into(),
+                    count: i32::try_from(n).unwrap_or(i32::MAX),
+                }
+            })
+            .collect();
+        drop(cat);
+        cells
+            .chunks(self.columns.max(1))
+            .map(|chunk| GridRow {
+                cells: ModelRc::default(),
+                folders: ModelRc::new(VecModel::from(chunk.to_vec())),
+            })
+            .collect()
+    }
+
     /// Creates empty cells; content is filled lazily when a cell is shown.
     fn rebuild_rows(&mut self) {
         self.thumbs.clear();
         let n_rows = row_count(self.ids.len(), self.columns);
+        let folder_rows = self.folder_rows_models();
+        self.folder_rows = folder_rows.len();
         let mut row_models = Vec::with_capacity(n_rows);
-        let mut grid_rows = Vec::with_capacity(n_rows);
+        let mut grid_rows = folder_rows;
+        grid_rows.reserve(n_rows);
         for r in 0..n_rows {
             let start = r * self.columns;
             let end = (start + self.columns).min(self.ids.len());
@@ -344,6 +603,7 @@ impl Inner {
             let model = Rc::new(VecModel::from(cells));
             grid_rows.push(GridRow {
                 cells: ModelRc::from(Rc::clone(&model)),
+                folders: ModelRc::default(),
             });
             row_models.push(model);
         }
@@ -408,8 +668,34 @@ impl Inner {
         };
         let selected = self.selection.ids.contains(&id);
         let focused = self.selection.focus == Some(index);
+        let used = self.used.contains(&id);
+        let tags: Vec<&Tag> = record
+            .organise
+            .tags
+            .iter()
+            .filter_map(|t| self.tags.iter().find(|(x, _)| x.id == *t).map(|(x, _)| x))
+            .collect();
+        let place = if self.view.searching() {
+            library_view::folder_path(&self.folders, record.organise.folder)
+        } else {
+            String::new()
+        };
         self.update_cell(index, |c| {
             fill_cell(c, &record);
+            c.used = used;
+            c.tag_colors = ModelRc::new(VecModel::from(
+                tags.iter()
+                    .take(3)
+                    .map(|t| i32::from(t.color))
+                    .collect::<Vec<_>>(),
+            ));
+            c.tag_text = tags
+                .iter()
+                .map(|t| t.label.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+                .into();
+            c.place = place.into();
             c.selected = selected;
             c.focused = focused;
             if let Some(img) = image {
@@ -458,7 +744,7 @@ impl Inner {
             return;
         };
         let s = w.global::<LibraryState>();
-        s.set_focused_row(to_i32(row_of(f, self.columns)));
+        s.set_focused_row(to_i32(self.folder_rows + row_of(f, self.columns)));
         s.set_focus_token(s.get_focus_token().wrapping_add(1));
     }
 
@@ -639,6 +925,17 @@ impl Inner {
             if let Some(hook) = self.drop_hover.clone() {
                 hook(None);
             }
+            // Dropped on a folder tile or a breadcrumb: move there.
+            let target = self.state().map_or(-2, |w| {
+                let s = w.global::<LibraryState>();
+                let t = s.get_drop_folder();
+                s.set_drop_folder(-2);
+                t
+            });
+            if target >= -1 {
+                self.move_selection_to(target);
+                return;
+            }
             if let (Some(strip_x), Some(insert)) =
                 (self.strip_x_for(x, y), self.drop_insert.clone())
             {
@@ -683,7 +980,20 @@ impl Inner {
             return;
         };
         let (sx, sy) = m.start;
-        let hits = library_view::cells_in_rect(self.ids.len(), self.columns, m.start, (x, y));
+        // Grid coordinates below the folder rows.
+        let row_h = if self.list_mode {
+            library_view::LIST_ROW_HEIGHT
+        } else {
+            library_view::ROW_HEIGHT
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let off = self.folder_rows as f32 * row_h;
+        let (a, b) = ((m.start.0, m.start.1 - off), (x, y - off));
+        let hits = if self.list_mode {
+            library_view::rows_in_band(self.ids.len(), a.1, b.1)
+        } else {
+            library_view::cells_in_rect(self.ids.len(), self.columns, a, b)
+        };
         let before = self.selection.ids.clone();
         self.selection
             .marquee(&self.ids, &hits, &m.base, m.additive);
@@ -752,7 +1062,7 @@ impl Inner {
                 s.set_inspector_has_image(false);
             }
             Some(record) => {
-                s.set_inspector(inspector_info(&record));
+                s.set_inspector(inspector_info(&record, &self.tags));
                 let path = self.library.request_thumb(
                     record.id,
                     ThumbLevel::Medium,
@@ -795,6 +1105,11 @@ impl Inner {
                     found,
                 } => {
                     debug!(added, missing, found, "rescan finished");
+                    if added + missing > 0 {
+                        s.set_status_kind(7);
+                        s.set_rescan_added(to_i32(added));
+                        s.set_rescan_missing(to_i32(missing));
+                    }
                     self.dirty = true;
                 }
                 LibraryEvent::ImportFinished {
@@ -890,12 +1205,181 @@ impl Inner {
         }
     }
 
+    /// Imports land in the open folder.
     fn start_import(&self, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
         }
         debug!(count = paths.len(), "import requested");
-        self.library.import(paths);
+        self.library.import_into(paths, self.view.folder);
+    }
+
+    // ----- folders, tags, fixes --------------------------------------------
+
+    fn open_folder(&mut self, id: i32) {
+        self.view.folder = folder_from_int(id);
+        let before = self.selection.ids.clone();
+        self.selection.clear();
+        self.set_selection_from(&before);
+        self.refresh();
+    }
+
+    fn new_folder(&mut self) {
+        let Some(w) = self.state() else { return };
+        let name = w
+            .global::<crate::ui::Strings>()
+            .get_new_folder()
+            .to_string();
+        let created = self.library.catalogue().create_folder(
+            self.view.folder,
+            &name,
+            clipforge_library::now_ms(),
+        );
+        match created {
+            Ok(f) => {
+                // Folders only show without a search or filter.
+                self.view.search.clear();
+                self.view.filter = library_view::KindFilter::All;
+                self.view.tags.clear();
+                self.view.unused_only = false;
+                let s = w.global::<LibraryState>();
+                s.set_search_text(SharedString::default());
+                s.set_filter_index(0);
+                s.set_renaming_folder(folder_int(f.id));
+                self.refresh();
+            }
+            Err(e) => warn!(error = %e, "cannot create folder"),
+        }
+    }
+
+    fn rename_folder(&mut self, id: i32, name: &str) {
+        if let (Some(f), false) = (folder_from_int(id), name.trim().is_empty()) {
+            let _ = self.library.catalogue().rename_folder(f, name);
+        }
+        if let Some(w) = self.state() {
+            w.global::<LibraryState>().set_renaming_folder(-1);
+        }
+        self.refresh();
+    }
+
+    fn delete_folder(&mut self, id: i32) {
+        if let Some(f) = folder_from_int(id) {
+            let _ = self.library.catalogue().delete_folder(f);
+        }
+        self.refresh();
+    }
+
+    /// Moves the selection into a folder (-1: the top level).
+    fn move_selection_to(&mut self, id: i32) {
+        let ids = self.selection.ordered(&self.ids);
+        if ids.is_empty() {
+            return;
+        }
+        if let Err(e) = self
+            .library
+            .catalogue()
+            .set_folder(&ids, folder_from_int(id))
+        {
+            warn!(error = %e, "cannot move to folder");
+        }
+        self.refresh();
+    }
+
+    fn create_tag(&mut self, label: &str, color: i32) {
+        let label = label.trim();
+        if label.is_empty() {
+            return;
+        }
+        let assign = self
+            .state()
+            .is_some_and(|w| w.global::<LibraryState>().get_tag_assign_mode());
+        let created = self.library.catalogue().create_tag(
+            label,
+            u8::try_from(color).unwrap_or(0),
+            clipforge_library::now_ms(),
+        );
+        match created {
+            Ok(tag) if assign => {
+                let ids = self.selection.ordered(&self.ids);
+                let _ = self.library.catalogue().set_tag(&ids, tag.id, true);
+            }
+            Ok(_) => {}
+            Err(e) => warn!(error = %e, "cannot create tag"),
+        }
+        self.refresh();
+    }
+
+    /// Adds the tag to every selected item, or removes it when all have it.
+    fn toggle_tag_on_selection(&mut self, tag: TagId) {
+        let ids = self.selection.ordered(&self.ids);
+        if ids.is_empty() {
+            return;
+        }
+        let all = {
+            let cat = self.library.catalogue();
+            ids.iter()
+                .all(|id| cat.get(*id).is_ok_and(|r| r.organise.tags.contains(&tag)))
+        };
+        let _ = self.library.catalogue().set_tag(&ids, tag, !all);
+        self.refresh();
+    }
+
+    /// Right-click: the item joins the selection first (alone, unless it
+    /// is already part of it).
+    fn cell_context(&mut self, index: usize) {
+        let Some(id) = self.ids.get(index).copied() else {
+            return;
+        };
+        if !self.selection.ids.contains(&id) {
+            let before = self.selection.ids.clone();
+            self.selection.click(&self.ids, index, false, false);
+            self.set_selection_from(&before);
+        }
+        self.sync_tags();
+    }
+
+    fn rotate_selection(&mut self, turns: i32) {
+        let ids = self.selection.ordered(&self.ids);
+        if ids.is_empty() {
+            return;
+        }
+        if let Err(e) = self.library.rotate(&ids, turns) {
+            warn!(error = %e, "cannot rotate");
+        }
+        for id in &ids {
+            self.images.remove(id);
+        }
+        self.fixed(&ids);
+        self.refresh();
+    }
+
+    fn set_captured(&mut self, ms: Option<i64>) {
+        let ids = self.selection.ordered(&self.ids);
+        if ids.is_empty() {
+            return;
+        }
+        if let Err(e) = self.library.catalogue().set_captured_override(&ids, ms) {
+            warn!(error = %e, "cannot set the capture date");
+        }
+        self.fixed(&ids);
+        self.refresh();
+    }
+
+    /// Tells the editor about items whose date or rotation changed.
+    fn fixed(&self, ids: &[MediaId]) {
+        let Some(hook) = self.media_fixed.clone() else {
+            return;
+        };
+        let refs: Vec<clipforge_core::MediaRef> = {
+            let cat = self.library.catalogue();
+            ids.iter()
+                .filter_map(|id| cat.get(*id).ok())
+                .filter_map(|r| crate::editor_view::media_ref_for(&r))
+                .collect()
+        };
+        if !refs.is_empty() {
+            hook(refs);
+        }
     }
 
     fn add_files(&self) {
@@ -942,6 +1426,19 @@ fn to_i32(n: usize) -> i32 {
     i32::try_from(n).unwrap_or(i32::MAX)
 }
 
+fn folder_int(f: FolderId) -> i32 {
+    i32::try_from(f.0).unwrap_or(-2)
+}
+
+/// `-1` (or anything negative): the top level.
+fn folder_from_int(id: i32) -> Option<FolderId> {
+    (id >= 0).then(|| FolderId(i64::from(id)))
+}
+
+fn tag_int(t: TagId) -> i32 {
+    i32::try_from(t.0).unwrap_or(-1)
+}
+
 fn kind_code(kind: MediaKind) -> i32 {
     match kind {
         MediaKind::Photo => 0,
@@ -957,6 +1454,16 @@ fn fill_cell(c: &mut MediaCell, r: &MediaRecord) {
     c.cloud = r.cloud_state == clipforge_library::CloudState::Placeholder;
     c.failed = matches!(r.probe, ProbeState::Failed(_));
     c.pending = r.probe == ProbeState::Pending && !c.cloud;
+    c.missing = r.organise.missing;
+    c.date = SharedString::from(format::date_utc(r.sort_time_ms()));
+    c.length = SharedString::from(
+        r.info
+            .as_ref()
+            .and_then(|i| i.duration)
+            .map(format::duration)
+            .unwrap_or_default(),
+    );
+    c.size = SharedString::from(format::bytes(r.fingerprint.size));
     c.subtitle = SharedString::from(match &r.info {
         Some(info) => match (info.duration, info.display_size()) {
             (Some(d), _) => format::duration(d),
@@ -967,7 +1474,8 @@ fn fill_cell(c: &mut MediaCell, r: &MediaRecord) {
     });
 }
 
-fn inspector_info(r: &MediaRecord) -> InspectorInfo {
+fn inspector_info(r: &MediaRecord, tags: &[(Tag, u64)]) -> InspectorInfo {
+    let (y, m, d, h, min) = format::civil_utc(r.sort_time_ms());
     let info = r.info.as_ref();
     let status_kind = if r.cloud_state == clipforge_library::CloudState::Placeholder {
         3
@@ -1002,5 +1510,29 @@ fn inspector_info(r: &MediaRecord) -> InspectorInfo {
             _ => String::new(),
         }),
         hdr: info.is_some_and(|i| i.is_hdr()),
+        tags: ModelRc::new(VecModel::from(
+            r.organise
+                .tags
+                .iter()
+                .filter_map(|t| tags.iter().find(|(x, _)| x.id == *t))
+                .map(|(t, _)| TagChip {
+                    id: tag_int(t.id),
+                    label: t.label.clone().into(),
+                    color: i32::from(t.color),
+                })
+                .collect::<Vec<_>>(),
+        )),
+        captured_edited: r.organise.captured_override_ms.is_some(),
+        rotation_edited: r.organise.rotation_override.is_some(),
+        date: crate::ui::Date {
+            year: i32::try_from(y).unwrap_or(2000),
+            month: i32::try_from(m).unwrap_or(1),
+            day: i32::try_from(d).unwrap_or(1),
+        },
+        time: crate::ui::Time {
+            hour: i32::try_from(h).unwrap_or(0),
+            minute: i32::try_from(min).unwrap_or(0),
+            second: 0,
+        },
     }
 }

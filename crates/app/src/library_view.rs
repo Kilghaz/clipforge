@@ -1,9 +1,10 @@
 //! Pure view logic for the library grid: layout maths, query state and the
 //! window of rows whose thumbnails we keep in memory. No Slint here.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
-use clipforge_library::{Query, Sort};
+use clipforge_core::MediaId;
+use clipforge_library::{Folder, FolderId, FolderScope, Query, Sort, TagId};
 use clipforge_media::MediaKind;
 
 /// Width of one grid cell including its gap, in logical pixels. Must match
@@ -17,6 +18,8 @@ pub(crate) const ROW_HEIGHT: f32 = 120.0;
 pub(crate) const CELL_VISIBLE_HEIGHT: f32 = 112.0;
 /// Left padding of the grid, in logical pixels.
 pub(crate) const GRID_PADDING: f32 = 12.0;
+/// Height of a list-view row; must match `library.slint`.
+pub(crate) const LIST_ROW_HEIGHT: f32 = 56.0;
 /// Pointer travel before a press turns into a drag.
 pub(crate) const DRAG_THRESHOLD: f32 = 6.0;
 
@@ -80,15 +83,28 @@ pub(crate) enum SortChoice {
     Name,
     Kind,
     Added,
+    Length,
+    Size,
 }
 
 impl SortChoice {
-    pub(crate) const ALL: [SortChoice; 4] = [
+    pub(crate) const ALL: [SortChoice; 6] = [
         SortChoice::Date,
         SortChoice::Name,
         SortChoice::Kind,
         SortChoice::Added,
+        SortChoice::Length,
+        SortChoice::Size,
     ];
+
+    #[must_use]
+    pub(crate) fn index(self) -> i32 {
+        Self::ALL
+            .iter()
+            .position(|c| *c == self)
+            .and_then(|i| i32::try_from(i).ok())
+            .unwrap_or(0)
+    }
 
     #[must_use]
     pub(crate) fn from_index(i: i32) -> SortChoice {
@@ -104,13 +120,16 @@ impl SortChoice {
             SortChoice::Name => Sort::Name,
             SortChoice::Kind => Sort::Kind,
             SortChoice::Added => Sort::AddedAt,
+            SortChoice::Length => Sort::Duration,
+            SortChoice::Size => Sort::FileSize,
         }
     }
 
-    /// Dates and additions read best newest-first; names A to Z.
+    /// Dates, additions, lengths and sizes read best largest-first; names
+    /// and types A to Z.
     #[must_use]
     pub(crate) fn default_descending(self) -> bool {
-        matches!(self, SortChoice::Date | SortChoice::Added)
+        !matches!(self, SortChoice::Name | SortChoice::Kind)
     }
 }
 
@@ -121,6 +140,12 @@ pub(crate) struct ViewState {
     pub filter: KindFilter,
     pub sort: SortChoice,
     pub descending: bool,
+    /// The open virtual folder (`None`: the top level).
+    pub folder: Option<FolderId>,
+    /// Tag filter: items must carry all of them.
+    pub tags: Vec<TagId>,
+    /// Hide items the open project uses.
+    pub unused_only: bool,
 }
 
 impl Default for ViewState {
@@ -130,19 +155,176 @@ impl Default for ViewState {
             filter: KindFilter::All,
             sort: SortChoice::Date,
             descending: true,
+            folder: None,
+            tags: Vec::new(),
+            unused_only: false,
         }
     }
 }
 
 impl ViewState {
+    /// Any search or filter is active: the view lists matching items from
+    /// the open folder and all folders inside it, without folder tiles.
     #[must_use]
-    pub(crate) fn query(&self) -> Query {
+    pub(crate) fn searching(&self) -> bool {
+        !self.search.trim().is_empty()
+            || self.filter != KindFilter::All
+            || !self.tags.is_empty()
+            || self.unused_only
+    }
+
+    /// The catalogue query; `used` are the items of the open project
+    /// (left out with "Unused only").
+    #[must_use]
+    pub(crate) fn query(&self, used: &HashSet<MediaId>) -> Query {
         let mut q = Query::all()
             .text(self.search.clone())
             .sort(self.sort.sort(), self.descending);
         q.kinds = self.filter.kinds();
+        q.folder = if self.searching() {
+            FolderScope::Within(self.folder)
+        } else {
+            FolderScope::In(self.folder)
+        };
+        q.tags_all.clone_from(&self.tags);
+        if self.unused_only {
+            q.exclude = used.iter().copied().collect();
+            q.exclude.sort();
+        }
         q
     }
+}
+
+/// The breadcrumb from the top level to `current`: `None` is the library
+/// itself. A folder that no longer exists ends the path.
+#[must_use]
+pub(crate) fn crumbs(
+    folders: &[Folder],
+    current: Option<FolderId>,
+) -> Vec<(Option<FolderId>, String)> {
+    let mut path = Vec::new();
+    let mut cur = current;
+    while let Some(id) = cur {
+        let Some(f) = folders.iter().find(|f| f.id == id) else {
+            break;
+        };
+        if path.iter().any(|(p, _)| *p == Some(id)) {
+            break;
+        }
+        path.push((Some(id), f.name.clone()));
+        cur = f.parent;
+    }
+    path.push((None, String::new()));
+    path.reverse();
+    path
+}
+
+/// Folders directly inside `parent`, by name.
+#[must_use]
+pub(crate) fn child_folders(folders: &[Folder], parent: Option<FolderId>) -> Vec<Folder> {
+    let mut out: Vec<Folder> = folders
+        .iter()
+        .filter(|f| f.parent == parent)
+        .cloned()
+        .collect();
+    out.sort_by_key(|f| f.name.to_lowercase());
+    out
+}
+
+/// Every folder in tree order with its depth (for "Move to folder").
+#[must_use]
+pub(crate) fn folder_tree(folders: &[Folder]) -> Vec<(FolderId, usize, String)> {
+    fn walk(
+        folders: &[Folder],
+        parent: Option<FolderId>,
+        depth: usize,
+        out: &mut Vec<(FolderId, usize, String)>,
+    ) {
+        for f in child_folders(folders, parent) {
+            if out.iter().any(|(id, _, _)| *id == f.id) {
+                continue;
+            }
+            out.push((f.id, depth, f.name.clone()));
+            walk(folders, Some(f.id), depth + 1, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(folders, None, 0, &mut out);
+    out
+}
+
+/// "Trips / Italy" for an item's folder (empty at the top level).
+#[must_use]
+pub(crate) fn folder_path(folders: &[Folder], id: Option<FolderId>) -> String {
+    crumbs(folders, id)
+        .into_iter()
+        .skip(1)
+        .map(|(_, n)| n)
+        .collect::<Vec<_>>()
+        .join(" / ")
+}
+
+/// How a tag sits on the selection: 0 none, 1 some, 2 all.
+#[must_use]
+pub(crate) fn tag_state(selected: &[&[TagId]], tag: TagId) -> u8 {
+    let with = selected.iter().filter(|t| t.contains(&tag)).count();
+    match with {
+        0 => 0,
+        n if n == selected.len() => 2,
+        _ => 1,
+    }
+}
+
+/// Which optional list columns fit (Name is always shown).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ListColumns {
+    pub date: bool,
+    pub kind: bool,
+    pub length: bool,
+    pub tags: bool,
+    pub size: bool,
+}
+
+/// Columns drop from the right as the panel narrows (Size first).
+#[must_use]
+pub(crate) fn list_columns(width: f32) -> ListColumns {
+    ListColumns {
+        date: width >= 300.0,
+        kind: width >= 400.0,
+        length: width >= 460.0,
+        tags: width >= 540.0,
+        size: width >= 620.0,
+    }
+}
+
+/// A click on a list column header: that column sorts; clicking the
+/// sorting column again reverses it.
+#[must_use]
+pub(crate) fn header_sort(
+    current: SortChoice,
+    descending: bool,
+    clicked: SortChoice,
+) -> (SortChoice, bool) {
+    if current == clicked {
+        (clicked, !descending)
+    } else {
+        (clicked, clicked.default_descending())
+    }
+}
+
+/// List rows (one item per row) touched by a vertical marquee band.
+#[must_use]
+pub(crate) fn rows_in_band(items: usize, a: f32, b: f32) -> Vec<usize> {
+    let (y0, y1) = (a.min(b).max(0.0), a.max(b));
+    if items == 0 || y1 < 0.0 {
+        return Vec::new();
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let (first, last) = (
+        (y0 / LIST_ROW_HEIGHT).floor() as usize,
+        (y1 / LIST_ROW_HEIGHT).floor() as usize,
+    );
+    (first..=last.min(items - 1)).collect()
 }
 
 /// Cell rectangle in grid coordinates (origin at the top-left of row 0).
@@ -461,7 +643,7 @@ mod tests {
 
     #[test]
     fn view_state_builds_expected_query() {
-        let q = ViewState::default().query();
+        let q = ViewState::default().query(&HashSet::new());
         assert_eq!(q.kinds, None);
         assert_eq!(q.text, None);
         assert_eq!(q.sort, Sort::CapturedAt);
@@ -472,8 +654,9 @@ mod tests {
             filter: KindFilter::from_index(2),
             sort: SortChoice::from_index(1),
             descending: SortChoice::from_index(1).default_descending(),
+            ..ViewState::default()
         }
-        .query();
+        .query(&HashSet::new());
         assert_eq!(q.kinds, Some(vec![MediaKind::Video]));
         assert_eq!(q.text.as_deref(), Some(" beach "));
         assert_eq!(q.sort, Sort::Name);
@@ -715,5 +898,94 @@ mod tests {
         assert_eq!(sel.focus, Some(2));
         sel.retain_existing(&[]);
         assert_eq!(sel.focus, None);
+    }
+
+    fn folder(id: i64, parent: Option<i64>, name: &str) -> Folder {
+        Folder {
+            id: FolderId(id),
+            parent: parent.map(FolderId),
+            name: name.into(),
+        }
+    }
+
+    #[test]
+    fn folders_give_crumbs_children_tree_and_paths() {
+        let fs = vec![
+            folder(1, None, "Trips"),
+            folder(2, Some(1), "Italy"),
+            folder(3, None, "birthdays"),
+            folder(4, Some(1), "Alps"),
+        ];
+        let c = crumbs(&fs, Some(FolderId(2)));
+        assert_eq!(
+            c,
+            vec![
+                (None, String::new()),
+                (Some(FolderId(1)), "Trips".into()),
+                (Some(FolderId(2)), "Italy".into())
+            ]
+        );
+        assert_eq!(crumbs(&fs, Some(FolderId(99))), vec![(None, String::new())]);
+        let top: Vec<String> = child_folders(&fs, None)
+            .into_iter()
+            .map(|f| f.name)
+            .collect();
+        assert_eq!(top, ["birthdays", "Trips"], "by name, ignoring case");
+        let tree: Vec<(i64, usize)> = folder_tree(&fs)
+            .iter()
+            .map(|(id, d, _)| (id.0, *d))
+            .collect();
+        assert_eq!(tree, [(3, 0), (1, 0), (4, 1), (2, 1)]);
+        assert_eq!(folder_path(&fs, Some(FolderId(2))), "Trips / Italy");
+        assert_eq!(folder_path(&fs, None), "");
+    }
+
+    #[test]
+    fn searching_looks_through_subfolders_and_leaves_out_used_items() {
+        let used: HashSet<MediaId> = [MediaId::new()].into_iter().collect();
+        let mut v = ViewState {
+            folder: Some(FolderId(7)),
+            ..ViewState::default()
+        };
+        assert!(!v.searching());
+        assert_eq!(v.query(&used).folder, FolderScope::In(Some(FolderId(7))));
+        assert!(v.query(&used).exclude.is_empty());
+        v.unused_only = true;
+        assert!(v.searching());
+        let q = v.query(&used);
+        assert_eq!(q.folder, FolderScope::Within(Some(FolderId(7))));
+        assert_eq!(q.exclude.len(), 1);
+        v.unused_only = false;
+        v.tags = vec![TagId(3)];
+        assert_eq!(v.query(&used).tags_all, vec![TagId(3)]);
+    }
+
+    #[test]
+    fn tag_states_list_columns_and_header_sorting() {
+        let (a, b) = (TagId(1), TagId(2));
+        let one: &[TagId] = &[a];
+        let both: &[TagId] = &[a, b];
+        assert_eq!(tag_state(&[one, both], a), 2);
+        assert_eq!(tag_state(&[one, both], b), 1);
+        assert_eq!(tag_state(&[one], b), 0);
+        let narrow = list_columns(320.0);
+        assert!(narrow.date && !narrow.kind && !narrow.size);
+        let wide = list_columns(700.0);
+        assert!(wide.kind && wide.length && wide.tags && wide.size);
+        assert_eq!(
+            header_sort(SortChoice::Date, true, SortChoice::Date),
+            (SortChoice::Date, false)
+        );
+        assert_eq!(
+            header_sort(SortChoice::Date, true, SortChoice::Name),
+            (SortChoice::Name, false)
+        );
+        assert_eq!(
+            header_sort(SortChoice::Name, false, SortChoice::Size),
+            (SortChoice::Size, true)
+        );
+        assert_eq!(SortChoice::Size.index(), 5);
+        assert_eq!(rows_in_band(10, 10.0, 130.0), vec![0, 1, 2]);
+        assert_eq!(rows_in_band(2, 0.0, 1000.0), vec![0, 1]);
     }
 }

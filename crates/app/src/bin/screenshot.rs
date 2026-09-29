@@ -46,9 +46,9 @@ use slint::{ComponentHandle, ModelRc, PhysicalSize, VecModel};
 use slint::{Model, Rgb8Pixel};
 
 use ui::{
-    EditorState, ExportState, ExportWindow, GalleryWindow, GridRow, InspectorInfo, LibraryState,
-    MainWindow, MediaCell, PreviewText, Shell, SongBlockView, SongItem, Strings, TextBlockView,
-    TimelineClip,
+    Crumb, EditorState, ExportState, ExportWindow, FolderCell, GalleryWindow, GridRow,
+    InspectorInfo, LibraryState, MainWindow, MediaCell, PreviewText, Shell, SongBlockView,
+    SongItem, Strings, TagChip, TagView, TextBlockView, TimelineClip,
 };
 
 const SCENES: &[&str] = &[
@@ -72,6 +72,8 @@ const SCENES: &[&str] = &[
     "text",
     "text-edit",
     "timeline-gaps",
+    "library-folders",
+    "library-list",
     "gallery",
 ];
 
@@ -137,8 +139,12 @@ fn main() -> Result<()> {
                 "English".into(),
                 "Deutsch".into(),
             ])));
+            settings.set_watched_folders(ModelRc::new(VecModel::from(vec![
+                slint::SharedString::from("/Users/you/Pictures/Italy 2026"),
+                "/Volumes/NAS/Family/Camera Uploads".into(),
+            ])));
             settings.show()?;
-            let (w, h) = (520, 360);
+            let (w, h) = (520, 560);
             window.set_size(PhysicalSize::new(w, h));
             render(&window, w, h, &path)?;
             settings.hide()?;
@@ -293,11 +299,13 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                 pending: index == 11,
                 selected: index == 1 || index == 4,
                 focused: false,
+                ..Default::default()
             });
             index += 1;
         }
         rows.push(GridRow {
             cells: ModelRc::new(VecModel::from(cells)),
+            folders: ModelRc::default(),
         });
     }
     library.set_rows(ModelRc::new(VecModel::from(rows)));
@@ -319,6 +327,7 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
         status_kind: 1,
         error: "".into(),
         hdr: true,
+        ..Default::default()
     });
     library.set_inspector_image(landscape.clone());
     library.set_inspector_has_image(true);
@@ -469,6 +478,126 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             editor.set_export_minutes_left(3);
         }
         // Cloud files selected, a download running (status bar).
+        // Organisation: inside a folder with subfolders, a tag filter, items
+        // in the project and tagged, the inspector with a fixed date.
+        "library-folders" | "library-list" => {
+            let list = scene == "library-list";
+            app.global::<Shell>()
+                .set_library_width(if list { 620.0 } else { 440.0 });
+            library.set_list_mode(list);
+            library.set_crumbs(ModelRc::new(VecModel::from(vec![
+                Crumb {
+                    id: -1,
+                    name: "".into(),
+                },
+                Crumb {
+                    id: 1,
+                    name: "Trips".into(),
+                },
+                Crumb {
+                    id: 2,
+                    name: "Italy 2026".into(),
+                },
+            ])));
+            library.set_tags(ModelRc::new(VecModel::from(vec![
+                TagView {
+                    id: 1,
+                    label: "Beach".into(),
+                    color: 5,
+                    count: 12,
+                    filtering: false,
+                    state: 0,
+                },
+                TagView {
+                    id: 2,
+                    label: "Family".into(),
+                    color: 0,
+                    count: 30,
+                    filtering: !list,
+                    state: 2,
+                },
+            ])));
+            library.set_tag_filter_count(i32::from(!list));
+            library.set_searching(!list);
+            let folders = |n: usize| -> GridRow {
+                GridRow {
+                    cells: ModelRc::default(),
+                    folders: ModelRc::new(VecModel::from(
+                        [("Rome", 48), ("Florence", 31), ("Venice", 1)][..n]
+                            .iter()
+                            .enumerate()
+                            .map(|(i, (name, count))| FolderCell {
+                                id: 10 + i32::try_from(i).unwrap_or(0),
+                                name: (*name).into(),
+                                count: *count,
+                            })
+                            .collect::<Vec<_>>(),
+                    )),
+                }
+            };
+            let old: Vec<GridRow> = library.get_rows().iter().collect();
+            let mut rows = Vec::new();
+            let mut cells: Vec<MediaCell> = old
+                .iter()
+                .flat_map(|r| r.cells.iter().collect::<Vec<_>>())
+                .collect();
+            for (i, c) in cells.iter_mut().enumerate() {
+                c.used = i % 3 == 0;
+                c.date = "2026-07-12".into();
+                c.size = "4.2 MB".into();
+                if c.kind == 1 {
+                    c.length = "0:14".into();
+                }
+                if i % 2 == 0 {
+                    c.tag_colors = ModelRc::new(VecModel::from(vec![0, 5]));
+                    c.tag_text = "Family, Beach".into();
+                }
+                c.missing = i == 8;
+                if !list {
+                    c.place = "Trips / Italy 2026".into();
+                }
+            }
+            if list {
+                for n in 0..3 {
+                    rows.push(GridRow {
+                        cells: ModelRc::default(),
+                        folders: ModelRc::new(VecModel::from(vec![
+                            folders(3).folders.row_data(n).unwrap_or_default(),
+                        ])),
+                    });
+                }
+                for c in cells {
+                    rows.push(GridRow {
+                        cells: ModelRc::new(VecModel::from(vec![c])),
+                        folders: ModelRc::default(),
+                    });
+                }
+            } else {
+                // Searching (tag filter): no folder tiles, three columns.
+                for chunk in cells.chunks(3) {
+                    rows.push(GridRow {
+                        cells: ModelRc::new(VecModel::from(chunk.to_vec())),
+                        folders: ModelRc::default(),
+                    });
+                }
+            }
+            library.set_rows(ModelRc::new(VecModel::from(rows)));
+            let mut insp = library.get_inspector();
+            insp.captured_edited = true;
+            insp.tags = ModelRc::new(VecModel::from(vec![
+                TagChip {
+                    id: 2,
+                    label: "Family".into(),
+                    color: 0,
+                },
+                TagChip {
+                    id: 1,
+                    label: "Beach".into(),
+                    color: 5,
+                },
+            ]));
+            library.set_inspector(insp);
+        }
         "library-download" | "narrow-download" => {
             library.set_selected_cloud_count(2);
             library.set_status_kind(4);

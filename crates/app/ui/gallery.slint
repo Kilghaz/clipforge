@@ -5,7 +5,7 @@
 import { Button, ComboBox, CheckBox, Slider, LineEdit, ProgressIndicator, Palette } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar } from "components.slint";
-import { CellView, KindBadge, MediaCell } from "library.slint";
+import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView } from "library.slint";
 import { ClipView, ValueSlider, TimelineClip, TimelineStrip, EditorState, MusicLane, TextLane, TextOverlay } from "editor.slint";
 
 component Row inherits VerticalLayout {
@@ -171,6 +171,7 @@ export component GalleryWindow inherits Window {
             KindBadge { kind: 2; }
             KindBadge { kind: 0; cloud: true; }
             KindBadge { kind: 0; failed: true; }
+            KindBadge { kind: 0; missing: true; }
             Badge { icon: Icons.speaker-mute; label: "Muted"; }
             Badge { text: "HDR"; label: "High dynamic range"; }
         }
@@ -185,6 +186,28 @@ export component GalleryWindow inherits Window {
             CellView { cell: { index: 6, id: "g", title: "IMG_4024.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, cloud: true }; }
             CellView { show-focus: true; cell: { index: 7, id: "h", title: "IMG_4025.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, selected: true, focused: true }; }
             CellView { show-focus: true; cell: { index: 8, id: "i", title: "IMG_4026.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, focused: true }; }
+        }
+        Row {
+            title: "Library organisation: in this project + tags, missing file; folder tile; tag chips (plain, removable)";
+            CellView { cell: { index: 0, id: "a", title: "IMG_4021.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, used: true, tag-colors: [0, 3, 5] }; }
+            CellView { cell: { index: 1, id: "b", title: "IMG_4022.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, missing: true }; }
+            FolderView { folder: { id: 1, name: "Italy 2026", count: 124 }; }
+            VerticalLayout {
+                spacing: Theme.space-s;
+                alignment: center;
+                TagChipView { chip: { id: 1, label: "Family", color: 0 }; }
+                TagChipView { chip: { id: 2, label: "Beach", color: 5 }; removable: true; }
+            }
+        }
+        Row {
+            title: "Library list rows (560 px): photo in project with tags, selected video, folder row";
+            VerticalLayout {
+                width: 560px;
+                spacing: 4px;
+                ListItemView { cell: { index: 0, id: "a", title: "IMG_4021.jpg", image: root.sample, has-image: true, kind: 0, used: true, tag-colors: [0, 3], tag-text: "Family, Beach", date: "2026-07-12", size: "4.1 MB" }; }
+                ListItemView { cell: { index: 1, id: "b", title: "Clip 5.mov", image: root.sample, has-image: true, kind: 1, selected: true, date: "2026-07-13", length: "0:14", size: "88 MB" }; }
+                FolderView { list: true; folder: { id: 2, name: "Alps", count: 1 }; }
+            }
         }
         Row {
             title: "Timeline clips (100 px): photo, selected photo with dissolve, video, muted video, no thumb; selected + keyboard focus, focus only";

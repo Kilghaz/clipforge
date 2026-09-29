@@ -135,6 +135,7 @@ fn timeline_with_1000_clips_and_library_grid_with_20000_items() {
                     })
                     .collect::<Vec<_>>(),
             )),
+            folders: ModelRc::default(),
         })
         .collect();
     l.set_rows(ModelRc::new(VecModel::from(rows)));

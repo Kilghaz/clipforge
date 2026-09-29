@@ -148,3 +148,13 @@ Status legend: ✅ matches · ❌ gap · ➖ deliberately omitted (reason given)
 ## Resolution 2026-09-25
 
 - Fixed: keyboard access (AUDIT #1): the grid is one tab stop with Fluent extended-selection keys (arrows, Shift, Ctrl/Cmd, Space, Home/End, Page Up/Down, Enter adds to timeline), keyboard-only focus ring outside the selection border, focused row scrolls into view, clicks move the keyboard focus. Cells are `list-item`s with selected state inside a labelled `list`. Gallery rows for selected+focus and focus only. Decision note: `docs/ux/decisions/keyboard-navigation.md`.
+
+## Revision 2026-09-29: organisation
+
+| Element / behaviour | Reference says | Ours | Status | Evidence |
+|---|---|---|---|---|
+| "in this project" badge | Spectrum badge with tooltip | `UsedBadge` (check in a circle, accent) top left | ✅ | gallery "Library organisation…" |
+| missing file | status badge | `KindBadge` warning "File missing" | ✅ | gallery badges row |
+| tag dots | compact tag indicator | up to three dots bottom left | ✅ | gallery |
+| context menu | Fluent: content elements get one | right-click selects the item first; Add to timeline, Tags ▸, Move to folder ▸, Rotate left / right, Show in folder, Remove from library | ✅ | `a_folder_opens_on_double_click_and_items_ask_for_their_menu` |
+| drop onto folders | NN/G drag and drop | dragging items over a folder tile or breadcrumb highlights it; release moves them | ✅ | manual-checks |
