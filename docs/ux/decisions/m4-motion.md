@@ -107,3 +107,7 @@ Open for triage (not changed):
   transition; badge clipped on minimum-width clips with long overlaps.
 - **nice** — "Ken Burns" in the badge tooltip is jargon.
 
+## Revision 2026-09-29
+
+"Shuffle transitions" was removed from the inspector: user feedback says
+people pick transitions deliberately. "Shuffle motion" stays.

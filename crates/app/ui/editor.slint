@@ -227,7 +227,6 @@ export global EditorState {
     callback duration-changed(float);
     callback fit-changed(int);
     callback transition-changed(int, float);
-    callback shuffle-transitions();
     callback motion-changed(int);
     callback shuffle-motion();
     callback rotate-selected();
@@ -1258,12 +1257,6 @@ component Inspector inherits Rectangle {
                     wrap: word-wrap;
                     overflow: clip;
                 }
-                ActionButton {
-                    text: @tr("Shuffle transitions");
-                    icon: Icons.arrow-shuffle;
-                    enabled: EditorState.clip-count > 0;
-                    clicked => { EditorState.shuffle-transitions(); }
-                }
             }
             if EditorState.has-photo-target : Section {
                 title: @tr("Motion");
@@ -1740,8 +1733,9 @@ export component EditorPage inherits Rectangle {
                             min-width: 0;
                             accessible-role: text;
                         }
-                        // Timeline zoom: icons at both ends label the slider.
-                        Icon { source: Icons.zoom-out; size: Theme.icon-s; color: Theme.text-secondary; }
+                        // Timeline zoom: icons at both ends label the slider,
+                        // centred on the bar like the slider.
+                        VerticalLayout { alignment: center; Icon { source: Icons.zoom-out; size: Theme.icon-s; color: Theme.text-secondary; } }
                         // Shrinks before anything else in narrow windows, so the
                         // transport never pushes the inspector out (900 px minimum).
                         Slider {
@@ -1755,7 +1749,7 @@ export component EditorPage inherits Rectangle {
                             accessible-label: @tr("Timeline zoom");
                             Tooltip { text: @markdown("\{@tr("Timeline zoom")}"); }
                         }
-                        Icon { source: Icons.zoom-in; size: Theme.icon-s; color: Theme.text-secondary; }
+                        VerticalLayout { alignment: center; Icon { source: Icons.zoom-in; size: Theme.icon-s; color: Theme.text-secondary; } }
                 }
                 Divider { }
                 // Timeline strip

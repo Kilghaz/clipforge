@@ -396,10 +396,10 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
     // The selected clip (index 1) is a photo with a dissolve and a zoom-in.
     editor.set_transition_index(1);
     editor.set_motion_index(1);
-    // Feedback of the last bulk action, as after "Shuffle transitions".
+    // Feedback of the last bulk action, as after "Shuffle motion".
     let strings = app.global::<Strings>();
     strings.set_count(6);
-    editor.set_status_text(strings.get_shuffled_transitions());
+    editor.set_status_text(strings.get_shuffled_motion());
     editor.set_strip_width(x as f32);
     editor.set_playhead_x(300.0);
     editor.set_time_text("00:00:07".into());

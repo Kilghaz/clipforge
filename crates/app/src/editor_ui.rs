@@ -345,7 +345,6 @@ impl EditorController {
         on!(on_transition_changed, |i, idx, secs| i
             .set_transition(idx, secs));
         on!(on_rotate_selected, |i| i.rotate_selected());
-        on!(on_shuffle_transitions, |i| i.shuffle_transitions());
         on!(on_motion_changed, |i, idx| i.set_motion(idx));
         on!(on_shuffle_motion, |i| i.shuffle_motion());
         on!(on_aspect_changed, |i, idx| i.set_aspect(idx));
@@ -642,7 +641,6 @@ impl Inner {
             let text = match kind {
                 1 => strings.get_added_clips(),
                 2 => strings.get_skipped_items(),
-                3 => strings.get_shuffled_transitions(),
                 4 => strings.get_shuffled_motion(),
                 5 => strings.get_skipped_cloud(),
                 _ => SharedString::default(),
@@ -907,24 +905,6 @@ impl Inner {
             });
         }
         self.apply(Command::Batch { commands });
-        self.preview_dirty = true;
-    }
-
-    /// Varied transitions on the targets, keeping the current duration.
-    /// One undo step; the defaults for new clips are not touched.
-    fn shuffle_transitions(&mut self) {
-        let indices = self.targets();
-        if indices.is_empty() {
-            return;
-        }
-        let secs = self
-            .state()
-            .map_or(1.0, |w| w.global::<EditorState>().get_transition_seconds());
-        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.1)));
-        let entries = clipforge_core::shuffle::transitions(&indices, duration, shuffle_seed());
-        let n = entries.len();
-        self.apply(Command::SetTransitionEach { entries });
-        self.set_status(3, n);
         self.preview_dirty = true;
     }
 

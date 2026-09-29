@@ -133,7 +133,7 @@ Things CI cannot verify. Run before tagging a milestone.
       slides and wipes in all four directions, zoom from the centre.
 - [ ] With nothing selected, choosing a transition or motion changes every
       clip in one undo step and becomes the default for clips added later.
-- [ ] "Shuffle transitions" / "Shuffle motion" give neighbouring clips
+- [ ] "Shuffle motion" gives neighbouring clips
       different kinds, report "Shuffled … on N clips/photos" in the transport
       bar for ~5 s, and undo in one step. Each click gives a new mix.
 - [ ] Motion section appears only when photos are among the targets; with
