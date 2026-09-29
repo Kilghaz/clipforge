@@ -26,7 +26,7 @@ What is checked automatically, what was checked by hand, and the known gaps.
 
 | Gap | Why | Mitigation |
 |---|---|---|
-| Tab can leave the Settings dialog into the page beneath | Slint 1.18 has no focus trap / inert | Esc closes it; it is small and non-destructive; Export is its own window now |
+| (resolved) Tab leaving the Settings dialog | Settings is its own window since 2026-09-29 | — |
 | Focus does not return to the opener after a dialog closes | no API for it | the keyboard focus lands on the editor, where the shortcuts work |
 | No high-contrast theme | dark only by design (ADR-0009) | colours come from the platform palette; contrast checked in the visual pass |
 | Live regions depend on the platform bridge (AccessKit) | Slint's accessibility layer | verified by hand with VoiceOver / Narrator |

@@ -22,7 +22,7 @@ mod ui {
     )]
     slint::include_modules!();
 }
-use ui::{ExportState, ExportWindow, GalleryWindow, MainWindow};
+use ui::{ExportState, ExportWindow, GalleryWindow, MainWindow, SettingsWindow};
 
 const INTERACTIVE: [AccessibleRole; 9] = [
     AccessibleRole::Button,
@@ -157,4 +157,15 @@ fn info_bars_are_live_regions() {
             Some(i_slint_backend_testing::AccessibleLiveness::Polite)
         );
     }
+}
+
+#[test]
+fn every_settings_window_control_has_an_accessible_name() {
+    init();
+    let w = SettingsWindow::new().unwrap();
+    slint::select_bundled_translation("en").unwrap();
+    w.window().set_size(slint::LogicalSize::new(520.0, 400.0));
+    w.show().unwrap();
+    let missing = unnamed(&w);
+    assert!(missing.is_empty(), "controls without a name:\n{}", missing.join("\n"));
 }

@@ -126,6 +126,23 @@ fn main() -> Result<()> {
             window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
             continue;
         }
+        if scene == "settings" {
+            // The settings window on its own, at its natural size.
+            let settings = ui::SettingsWindow::new()?;
+            settings.global::<Shell>().set_macos(false);
+            settings.set_app_version("0.1.0".into());
+            settings.set_language_options(ModelRc::new(VecModel::from(vec![
+                slint::SharedString::from("System language"),
+                "English".into(),
+                "Deutsch".into(),
+            ])));
+            settings.show()?;
+            let (w, h) = (520, 360);
+            window.set_size(PhysicalSize::new(w, h));
+            render(&window, w, h, &path)?;
+            settings.hide()?;
+            continue;
+        }
         if EXPORT_SCENES.contains(&scene.as_str()) {
             // The export window on its own, sized to its content as the
             // app does (320..760 px); `export-small` shows the scrolling.
@@ -225,12 +242,6 @@ fn load(fixtures: &Path, name: &str) -> Result<slint::Image> {
 }
 
 fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
-    app.set_app_version("0.1.0".into());
-    app.set_language_options(ModelRc::new(VecModel::from(vec![
-        slint::SharedString::from("System language"),
-        "English".into(),
-        "Deutsch".into(),
-    ])));
     app.global::<Shell>().set_macos(false);
     let editor = app.global::<EditorState>();
     editor.set_project_title("Summer holiday".into());
@@ -473,7 +484,6 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             editor.set_recovered_work(true);
             editor.set_crash_report_available(true);
         }
-        "settings" => app.global::<Shell>().set_settings_open(true),
         "text" | "text-edit" => {
             editor.set_selected_count(0);
             editor.set_text_selected_count(1);

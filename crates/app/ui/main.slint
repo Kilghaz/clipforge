@@ -1,14 +1,14 @@
 import { Button, Palette } from "std-widgets.slint";
-import { SettingsPage } from "settings.slint";
 import { LibraryPage, LibraryState, MediaCell, GridRow, InspectorInfo } from "library.slint";
 import { EditorPage, EditorState, TimelineClip, StripRect } from "editor.slint";
 import { Shell } from "shell.slint";
 import { GalleryWindow } from "gallery.slint";
 import { ExportWindow, ExportState } from "export_window.slint";
+import { SettingsWindow } from "settings_window.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, DialogFrame, DialogButtons, Title, Caption } from "components.slint";
+import { Icon, Title, Caption } from "components.slint";
 
-export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState }
+export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow }
 
 /// Strings Rust needs in the current UI language.
 export global Strings {
@@ -47,13 +47,7 @@ export component MainWindow inherits Window {
     init => { Palette.color-scheme = ColorScheme.dark; Shell.library-max-width = self.width - 640px; Shell.window-width = self.width; }
     changed width => { Shell.library-max-width = self.width - 640px; Shell.window-width = self.width; }
 
-    // Settings state, owned by Rust.
-    in-out property <int> language-index: 0;
-    in property <[string]> language-options: [];
-    in property <string> app-version: "";
-
     callback quit();
-    callback language-selected(int);
     /// Timeline strip geometry, read by Rust during library drags.
     out property <StripRect> editor-strip-rect: editor.strip-rect;
 
@@ -70,7 +64,7 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Add files to library…"); activated => { LibraryState.add-files(); } }
             MenuItem { title: @tr("Add folder to library…"); activated => { LibraryState.add-folder(); } }
             MenuSeparator {}
-            MenuItem { title: @tr("Settings…"); activated => { Shell.settings-open = true; } }
+            MenuItem { title: @tr("Settings…"); activated => { Shell.open-settings(); } }
             MenuSeparator {}
             MenuItem { title: Shell.macos ? @tr("Quit") : @tr("Exit"); activated => { root.quit(); } }
         }
@@ -111,7 +105,7 @@ export component MainWindow inherits Window {
             if event.text == "o" { EditorState.open-project(); return accept; }
             if event.text == "n" { EditorState.new-project(); return accept; }
             if event.text == "e" && EditorState.clip-count > 0 { EditorState.open-export(); return accept; }
-            if event.text == "," { Shell.settings-open = true; return accept; }
+            if event.text == "," { Shell.open-settings(); return accept; }
             if event.text == "q" { root.quit(); return accept; }
             return reject;
         }
@@ -180,19 +174,4 @@ export component MainWindow inherits Window {
         }
     }
 
-    if Shell.settings-open : DialogFrame {
-        title: @tr("Settings");
-        dialog-width: 520px;
-        macos: Shell.macos;
-        primary-text: @tr("Close");
-        primary => { Shell.settings-open = false; }
-        dismissed => { Shell.settings-open = false; }
-        accepted => { Shell.settings-open = false; }
-        SettingsPage {
-            language-index <=> root.language-index;
-            language-options: root.language-options;
-            app-version: root.app-version;
-            language-selected(i) => { root.language-selected(i); }
-        }
-    }
 }

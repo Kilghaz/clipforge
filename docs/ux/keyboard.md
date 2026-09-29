@@ -85,6 +85,6 @@ combinations text fields do not, so typing is never affected.
 
 | Key | Action | Since |
 |---|---|---|
-| Enter | Settings: close. Export window: Export… (Close right after a finished export) | M3, M6 |
-| Esc | Settings: close | M3 |
+| Enter | Settings window: close. Export window: Export… (Close right after a finished export) | M3, M6 |
+| Esc, Cmd/Ctrl+W (settings window) | Close the settings window (changes already apply) | M3 |
 | Esc, Cmd/Ctrl+W (export window) | Close the export window; a running export keeps going | M6 |

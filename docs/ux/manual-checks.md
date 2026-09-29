@@ -99,7 +99,7 @@ Things CI cannot verify. Run before tagging a milestone.
       glyphs remain anywhere.
 - [ ] Empty library and empty timeline show the empty-state text with a
       working primary action.
-- [ ] Settings dialog and export window: Escape closes them (a running export keeps going);
+- [ ] Settings and export windows: Escape closes them (a running export keeps going);
       button order is `[Primary] [Cancel]` on Windows and reversed on macOS.
 - [ ] Library cells and timeline clips: hover tint, accent selection ring;
       video trim handles brighten on hover.
@@ -291,3 +291,7 @@ Things CI cannot verify. Run before tagging a milestone.
       are read with their names; the crash InfoBar and the export progress
       are announced when they change.
 - [ ] Tab through the whole window: every stop shows a focus ring.
+- [ ] Settings opens as its own window (gear, File > Settings…, Cmd/Ctrl+,)
+      that can be moved; changing the language applies at once; Esc,
+      Cmd/Ctrl+W and the title bar close it; quitting from the main window
+      also closes it.

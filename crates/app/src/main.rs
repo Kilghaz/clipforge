@@ -78,32 +78,54 @@ fn main() -> Result<()> {
     // Must run after the first component exists.
     language::apply(current.language);
 
-    window.set_app_version(env!("CARGO_PKG_VERSION").into());
     window
         .global::<ui::Shell>()
         .set_macos(cfg!(target_os = "macos"));
+
+    // Settings: a separate window, created hidden, shown by the gear, the
+    // menu or Cmd/Ctrl+,.
+    let settings_window = ui::SettingsWindow::new()?;
+    settings_window
+        .global::<ui::Shell>()
+        .set_macos(cfg!(target_os = "macos"));
+    settings_window.set_app_version(env!("CARGO_PKG_VERSION").into());
     let system_label = window.global::<Strings>().get_system_language();
-    window.set_language_options(ModelRc::new(VecModel::from(language::picker_options(
+    settings_window.set_language_options(ModelRc::new(VecModel::from(language::picker_options(
         &system_label,
     ))));
-    window.set_language_index(language::picker_index(current.language));
-
+    settings_window.set_language_index(language::picker_index(current.language));
     {
         let store = store.clone();
-        let weak = window.as_weak();
-        window.on_language_selected(move |index| {
+        let main = window.as_weak();
+        let weak = settings_window.as_weak();
+        settings_window.on_language_selected(move |index| {
             let pref = language::picker_preference(index);
             language::apply(pref);
             current.language = pref;
             if let Err(e) = store.save(&current) {
                 warn!(error = %e, "could not save settings");
             }
-            if let Some(w) = weak.upgrade() {
+            if let (Some(w), Some(m)) = (weak.upgrade(), main.upgrade()) {
                 // Rebuild the picker so the "System language" entry is translated too.
-                let label = w.global::<Strings>().get_system_language();
+                let label = m.global::<Strings>().get_system_language();
                 w.set_language_options(ModelRc::new(VecModel::from(language::picker_options(
                     &label,
                 ))));
+            }
+        });
+        let weak = settings_window.as_weak();
+        settings_window.on_close_window(move || {
+            if let Some(w) = weak.upgrade() {
+                let _ = w.hide();
+            }
+        });
+        let weak = settings_window.as_weak();
+        window.global::<ui::Shell>().on_open_settings(move || {
+            if let Some(w) = weak.upgrade() {
+                if let Err(e) = w.show() {
+                    warn!(error = %e, "cannot show the settings window");
+                }
+                window_chrome::dark_title_bar(w.window());
             }
         });
     }

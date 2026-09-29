@@ -1670,7 +1670,7 @@ export component EditorPage inherits Rectangle {
                         }
                         if !(EditorState.export-status == 1 || EditorState.export-unseen) && root.editor-width >= 520px : ActionButton { text: @tr("Export…"); icon: Icons.share; primary: true; enabled: EditorState.clip-count > 0; clicked => { EditorState.open-export(); } }
                         if !(EditorState.export-status == 1 || EditorState.export-unseen) && root.editor-width < 520px : IconButton { icon: Icons.share; primary: true; tooltip: @tr("Export…"); enabled: EditorState.clip-count > 0; clicked => { EditorState.open-export(); } }
-                        IconButton { icon: Icons.settings; tooltip: @tr("Settings"); clicked => { Shell.settings-open = true; } }
+                        IconButton { icon: Icons.settings; tooltip: @tr("Settings"); clicked => { Shell.open-settings(); } }
                 }
                 Divider { }
                 // After a crash: what happened and that the work is back.

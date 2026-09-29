@@ -1,8 +1,8 @@
-import { VerticalBox, HorizontalBox, ComboBox, GroupBox } from "std-widgets.slint";
+import { ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BodyText, Caption } from "components.slint";
+import { BodyText, Caption, Section } from "components.slint";
 
-/// Settings content; the surrounding dialog frame lives in main.slint.
+/// Settings content; the window around it lives in settings_window.slint.
 export component SettingsPage inherits VerticalLayout {
     in-out property <int> language-index;
     in property <[string]> language-options;
@@ -10,9 +10,10 @@ export component SettingsPage inherits VerticalLayout {
     callback language-selected(int);
 
     alignment: start;
-    spacing: Theme.space-l;
+    spacing: Theme.space-xl;
 
-    GroupBox {
+    // Sections, not std GroupBox: its title clipped the dots of "Über".
+    Section {
         title: @tr("Language");
         VerticalLayout {
             spacing: Theme.space-s;
@@ -32,7 +33,7 @@ export component SettingsPage inherits VerticalLayout {
         }
     }
 
-    GroupBox {
+    Section {
         title: @tr("About");
         VerticalLayout {
             spacing: Theme.space-xs;

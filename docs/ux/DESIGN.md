@@ -104,9 +104,9 @@ not belong in a desktop app.
   progress (determinate when the total is known), longer than 10 s can be
   cancelled and lets the user continue working (CLAUDE.md rule 4).
 - **Dialogs are rare.** Prefer inline editing, inspector panels and toasts.
-  A dialog is used for the settings screen and irreversible confirmations.
-  Export has its own non-modal window (`ui/export_window.slint`) so the
-  editor stays usable while it is open and while an export runs. Button order follows the platform: Windows `[OK] [Cancel]`,
+  A dialog is used for irreversible confirmations. Export and Settings have
+  their own non-modal windows (`ui/export_window.slint`,
+  `ui/settings_window.slint`) so the editor stays usable next to them. Button order follows the platform: Windows `[OK] [Cancel]`,
   macOS `[Cancel] [OK]`; the primary action is named after the verb
   ("Export", not "OK").
 - **Empty states explain and offer the next step**: what this area is, why

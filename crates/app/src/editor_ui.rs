@@ -399,14 +399,15 @@ impl EditorController {
                 slint::CloseRequestResponse::HideWindow
             });
         }
-        // Closing the main window closes the export window too, so the
-        // event loop (which runs until the last window closes) ends.
+        // Closing the main window quits: the export and settings windows
+        // must not keep the app running on their own.
         {
             let closing = Rc::clone(&inner);
             window.window().on_close_requested(move || {
                 if let Ok(mut i) = closing.try_borrow_mut() {
                     i.close_export();
                 }
+                let _ = slint::quit_event_loop();
                 slint::CloseRequestResponse::HideWindow
             });
         }

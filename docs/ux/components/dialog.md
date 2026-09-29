@@ -3,7 +3,8 @@
 Status: audited 2026-09-24
 Implementation: `crates/app/ui/components.slint` → `DialogFrame`, `DialogButtons`
 Usages: Settings (`crates/app/ui/main.slint`, content in `settings.slint`),
-(Export moved to its own window on 2026-09-25, see `export-window.md`; the
+(Export moved to its own window on 2026-09-25 and Settings on 2026-09-29;
+no screen uses `DialogFrame` now, it stays for future confirmations; the
 rows below that mention Export describe its dialog-era behaviour, which the
 window keeps.)
 Gallery rows: "DialogFrame (scaled preview, 480 × 200) with its fixed button row; …"

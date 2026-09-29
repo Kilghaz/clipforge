@@ -10,7 +10,8 @@ export global Shell {
     /// Window width, set from `changed width` like `library-max-width`, so
     /// panes can adapt without a layout binding loop.
     in-out property <length> window-width: 1400px;
-    in-out property <bool> settings-open: false;
+    /// Opens (or brings back) the settings window.
+    callback open-settings();
 
     /// Drag from the library towards the timeline (window coordinates).
     in-out property <bool> drag-active;

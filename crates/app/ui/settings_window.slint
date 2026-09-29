@@ -1,0 +1,48 @@
+// Settings in their own movable window (user request, 2026-09-29), like the
+// export window: the editor stays usable next to it.
+
+import { Palette } from "std-widgets.slint";
+import { Shell } from "shell.slint";
+import { Theme } from "theme.slint";
+import { DialogButtons } from "components.slint";
+import { SettingsPage } from "settings.slint";
+
+export component SettingsWindow inherits Window {
+    in-out property <int> language-index;
+    in property <[string]> language-options;
+    in property <string> app-version;
+    callback language-selected(int);
+    callback close-window();
+    title: @tr("Settings");
+    icon: @image-url("../../../assets/icons/256x256.png");
+    default-font-size: Theme.font-body;
+    background: Theme.surface-pane;
+    preferred-width: 520px;
+    min-width: 440px;
+    init => { Palette.color-scheme = ColorScheme.dark; }
+
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            // Esc, Enter and Cmd/Ctrl+W close; changes already apply.
+            if event.text == Key.Escape || event.text == Key.Return { root.close-window(); return accept; }
+            if (event.modifiers.meta || event.modifiers.control) && (event.text == "w" || event.text == "W") { root.close-window(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: Theme.space-xl;
+            spacing: Theme.space-l;
+            SettingsPage {
+                language-index <=> root.language-index;
+                language-options: root.language-options;
+                app-version: root.app-version;
+                language-selected(i) => { root.language-selected(i); }
+            }
+            DialogButtons {
+                macos: Shell.macos;
+                primary-text: @tr("Close");
+                primary => { root.close-window(); }
+            }
+        }
+    }
+}
