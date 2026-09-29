@@ -279,3 +279,10 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] Replace `library.sqlite` in the data folder with garbage and start:
       the app opens, the library panel explains, "Show old file" selects
       the moved file; re-adding a folder works.
+- [ ] Soak, engine: `CLIPFORGE_SOAK_MINUTES=480 cargo nextest run --release
+      -p clipforge-export --test soak --run-ignored all --no-capture`
+      passes; `target/soak.csv` shows memory flat after the first hour and
+      no child processes left over.
+- [ ] Soak, app: leave ClipForge playing a long project on loop for hours
+      while editing now and then; memory in Activity Monitor / Task Manager
+      stays flat, playback stays smooth, quitting is instant.

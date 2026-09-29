@@ -29,6 +29,7 @@ platform, jobs, i18n, core → nothing internal
 |---|---|
 | Everything CI runs | `cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo nextest run --workspace && cargo test --workspace --doc && cargo xtask check-deps && cargo xtask fixtures --verify && cargo xtask fluent-icons --verify && cargo deny check` |
 | Tests only | `cargo nextest run --workspace` (or `cargo test --workspace`) |
+| Soak test (by hand) | `CLIPFORGE_SOAK_MINUTES=480 cargo nextest run --release -p clipforge-export --test soak --run-ignored all --no-capture` → `target/soak.csv` |
 | Fuzz longer | `PROPTEST_CASES=100000 cargo nextest run --release --workspace -E 'test(fuzz) \| binary(fuzz_parsers) \| binary(fuzz_project_files)'` (CI runs the same tests with 256–512 cases) |
 | One crate | `cargo nextest run -p clipforge-core` |
 | Run the app | `cargo run -p clipforge-app` (`RUST_LOG=info` for logs) |
