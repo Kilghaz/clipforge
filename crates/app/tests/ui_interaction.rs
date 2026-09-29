@@ -509,3 +509,121 @@ fn app_wide_shortcuts_work_from_anywhere_and_not_while_typing() {
     press_with(&w, Key::Control, "d");
     assert_eq!(*dups.borrow(), 1);
 }
+
+fn right_click(w: &MainWindow, at: LogicalPosition) {
+    w.window()
+        .dispatch_event(WindowEvent::PointerMoved { position: at });
+    w.window().dispatch_event(WindowEvent::PointerPressed {
+        position: at,
+        button: PointerEventButton::Right,
+    });
+    w.window().dispatch_event(WindowEvent::PointerReleased {
+        position: at,
+        button: PointerEventButton::Right,
+    });
+}
+
+fn drag_along(w: &MainWindow, from: LogicalPosition, dxs: &[f32]) {
+    w.window()
+        .dispatch_event(WindowEvent::PointerMoved { position: from });
+    w.window().dispatch_event(WindowEvent::PointerPressed {
+        position: from,
+        button: PointerEventButton::Left,
+    });
+    for dx in dxs {
+        w.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(from.x + dx, from.y),
+        });
+    }
+    w.window().dispatch_event(WindowEvent::PointerReleased {
+        position: LogicalPosition::new(from.x + dxs.last().copied().unwrap_or(0.0), from.y),
+        button: PointerEventButton::Left,
+    });
+}
+
+#[test]
+fn right_clicks_on_the_strip_ask_for_the_clip_menu() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let a = Rc::clone(&asked);
+    s.on_clip_context(move |i| a.borrow_mut().push(i));
+    let clip = only(
+        ElementHandle::find_by_accessible_label(&w, "Clip 1, 5.0 s"),
+        "clip",
+    );
+    right_click(&w, centre(&clip));
+    assert_eq!(*asked.borrow(), [1], "a right-click on a clip names it");
+}
+
+#[test]
+fn right_clicks_on_the_text_lane_name_the_text_or_the_lane() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    s.set_text_rows(2);
+    s.set_text_blocks(ModelRc::new(VecModel::from(vec![TextBlockView {
+        index: 0,
+        x: 300.0,
+        width: 300.0,
+        row: 1,
+        title: "Summer".into(),
+        selected: false,
+        focused: false,
+    }])));
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let a = Rc::clone(&asked);
+    s.on_text_lane_context(move |i, _, lane| a.borrow_mut().push((i, lane)));
+    let block = only(
+        ElementHandle::find_by_accessible_label(&w, "Summer"),
+        "text block",
+    );
+    let at = centre(&block);
+    right_click(&w, at);
+    // The open menu takes the next click; close it first.
+    press_key(&w, Key::Escape);
+    // Empty space in the lane above the block.
+    right_click(
+        &w,
+        LogicalPosition::new(at.x - 250.0, at.y - block.size().height),
+    );
+    assert_eq!(*asked.borrow(), [(0, 1), (-1, 0)]);
+}
+
+#[test]
+fn photo_edges_trim_and_the_transition_line_drags() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let clips = s.get_clips();
+    let mut c = clips.row_data(1).unwrap();
+    c.transition = 1;
+    c.overlap = 40.0;
+    clips.set_row_data(1, c);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let e = Rc::clone(&events);
+    s.on_trim_dragged(move |i, left, _| e.borrow_mut().push(format!("trim {i} {left}")));
+    let e = Rc::clone(&events);
+    s.on_transition_dragged(move |i, _| e.borrow_mut().push(format!("line {i}")));
+    let e = Rc::clone(&events);
+    s.on_transition_released(move |i, _| e.borrow_mut().push(format!("line up {i}")));
+    let clip = only(
+        ElementHandle::find_by_accessible_label(&w, "Clip 1, 5.0 s"),
+        "clip",
+    );
+    let p = clip.absolute_position();
+    let mid_y = p.y + 20.0;
+    // Right edge of a photo (not a video) trims.
+    drag_along(
+        &w,
+        LogicalPosition::new(p.x + clip.size().width - 4.0, mid_y),
+        &[-10.0, -20.0],
+    );
+    // The transition line ends 40 px into the clip.
+    drag_along(&w, LogicalPosition::new(p.x + 38.0, mid_y), &[10.0, 20.0]);
+    let ev = events.borrow();
+    assert!(ev.contains(&"trim 1 false".to_owned()), "{ev:?}");
+    assert!(ev.contains(&"line 1".to_owned()), "{ev:?}");
+    assert!(ev.contains(&"line up 1".to_owned()), "{ev:?}");
+}

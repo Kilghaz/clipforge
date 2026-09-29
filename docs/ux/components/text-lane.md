@@ -36,6 +36,8 @@ Gallery rows: "TextLane (28 px rows): texts, a selected one, overlaps stacked in
 |---|---|---|---|---|
 | click selects, Shift/Ctrl/Cmd-click extends | DESIGN §3 | `text-lane-pressed` → `select_text` | ✅ | manual-checks M5 |
 | drag moves in time, edges trim (≥ 0.2 s), one undo step | NN/G | `lane_drag` + `SetTexts` on release | ✅ | `lane_drag_moves_and_trims_with_a_minimum_length` |
+| texts keep their lane (`TextItem.lane`); a drag stops at neighbours in the lane; dragging up / down changes lane when the selection fits | decision note `timeline-editing-2.md` | `clamp_lane_drag`, `shift_lanes` | ✅ | `text_view` tests, scene `timeline-gaps` |
+| right-click → `lane-menu`: "Add text here" on empty space; "Move to lane above / below" (disabled without room) and "Remove text" on a text (selected first) | Fluent context menus | `text_lane_context`, `text_lane_add_here`, `text_lane_shift` | ✅ | `right_clicks_on_the_text_lane_name_the_text_or_the_lane` |
 | double-click empty space adds a 4 s text there | efficiency | `text-lane-double-clicked` | ✅ | manual-checks M5 |
 | double-click a block edits it in place | | `preview-text-double-clicked` | ✅ | |
 | Delete removes, Escape cancels a drag | Fluent | `delete_selected`, `cancel_text_drag` | ✅ | keyboard.md |

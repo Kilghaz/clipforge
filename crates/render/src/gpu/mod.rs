@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 
 use bytemuck::{Pod, Zeroable};
 use clipforge_core::project::{Clip, ClipSource, Motion, Quarter, TransitionKind};
-use clipforge_core::timeline::opening_overlap;
+use clipforge_core::timeline::entry_overlap;
 use clipforge_core::{Fit, MediaId, Project, Ticks};
 
 use crate::colour;
@@ -1160,11 +1160,8 @@ impl GpuCompositor {
             let (cur_idx, cur_local) = at.current;
             let current = &project.clips[cur_idx];
             let kind = current.transition_in.kind;
-            let opening = if cur_idx == 0 {
-                opening_overlap(&project.clips)
-            } else {
-                Ticks::ZERO
-            };
+            // First clip or after a gap: the transition plays in from black.
+            let opening = entry_overlap(&project.clips, cur_idx);
             // (from, progress, kind to draw); `from` None = the opening colour
             // of the clip's own transition (a fade from a colour is a dissolve).
             let blend: Option<(BlendFrom, f32, TransitionKind)> = if let Some(out) = at.outgoing {

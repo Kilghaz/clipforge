@@ -40,10 +40,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use anyhow::{Context, Result, bail};
-use slint::Rgb8Pixel;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, PlatformError, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, ModelRc, PhysicalSize, VecModel};
+use slint::{Model, Rgb8Pixel};
 
 use ui::{
     EditorState, ExportState, ExportWindow, GalleryWindow, GridRow, InspectorInfo, LibraryState,
@@ -71,6 +71,7 @@ const SCENES: &[&str] = &[
     "title",
     "text",
     "text-edit",
+    "timeline-gaps",
     "gallery",
 ];
 
@@ -507,6 +508,43 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                 editor.set_editing_color(slint::Color::from_rgb_u8(255, 255, 255));
                 editor.set_editing_bold(true);
             }
+        }
+        // A gap before clip 3: it fades in from black; the clips after it
+        // keep their places. Texts in two lanes.
+        "timeline-gaps" => {
+            let model = editor.get_clips();
+            for i in 3..model.row_count() {
+                if let Some(mut c) = model.row_data(i) {
+                    c.x += 100.0;
+                    model.set_row_data(i, c);
+                }
+            }
+            if let Some(mut c) = model.row_data(3) {
+                c.overlap = 30.0;
+                model.set_row_data(3, c);
+            }
+            editor.set_strip_width(x as f32 + 100.0);
+            editor.set_text_rows(2);
+            editor.set_text_blocks(ModelRc::new(VecModel::from(vec![
+                TextBlockView {
+                    index: 0,
+                    x: 8.0,
+                    width: 300.0,
+                    row: 0,
+                    title: "Summer in Italy".into(),
+                    selected: false,
+                    focused: false,
+                },
+                TextBlockView {
+                    index: 1,
+                    x: 200.0,
+                    width: 360.0,
+                    row: 1,
+                    title: "Rome, the Colosseum".into(),
+                    selected: true,
+                    focused: false,
+                },
+            ])));
         }
         "music" => {
             editor.set_music_selected(true);

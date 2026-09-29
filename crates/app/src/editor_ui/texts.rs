@@ -164,6 +164,81 @@ impl Inner {
         true
     }
 
+    // ----- context menu -----------------------------------------------------
+
+    /// Right-click on the text track: remembers where (for "Add text
+    /// here"), selects an unselected text, and tells the menu which lane
+    /// moves have room. `index` is -1 on empty space.
+    pub(super) fn text_lane_context(&mut self, index: i32, x: f32, lane: i32) {
+        self.end_inline_edit();
+        let boxes = layout(&self.project.clips, self.pps);
+        let time = editor_view::time_at_x(&self.project.clips, &boxes, x).max(Ticks::ZERO);
+        let lane = u8::try_from(lane.max(0)).unwrap_or(0);
+        self.text_menu_at = (time, lane);
+        let target = usize::try_from(index)
+            .ok()
+            .filter(|i| *i < self.project.texts.len());
+        if let Some(i) = target {
+            let id = self.project.texts[i].id;
+            if !self.text_selection.contains(&id) {
+                self.select_text(i, false, false);
+            }
+        }
+        let moving: Vec<(usize, TextItem)> = self
+            .selected_text_indices()
+            .into_iter()
+            .map(|i| (i, self.project.texts[i].clone()))
+            .collect();
+        let can = |d| {
+            target.is_some() && text_view::shift_lanes(&self.project.texts, &moving, d).is_some()
+        };
+        if let Some(w) = self.state() {
+            let s = w.global::<EditorState>();
+            s.set_menu_text_index(index);
+            s.set_menu_can_lane_up(can(-1));
+            s.set_menu_can_lane_down(can(1));
+        }
+        self.sync_all();
+    }
+
+    /// Context menu "Add text here": at the right-click time, in the lane
+    /// under the pointer if it has room, else the first free lane.
+    pub(super) fn text_lane_add_here(&mut self) {
+        let (time, lane) = self.text_menu_at;
+        let placeholder = self
+            .state()
+            .map(|w| w.global::<Strings>().get_new_text().to_string())
+            .unwrap_or_default();
+        let mut item = text_view::new_text_at(&placeholder, time, &self.project.texts);
+        if clipforge_core::text::lane_free(&self.project.texts, lane, item.start, item.end(), &[]) {
+            item.lane = lane;
+        }
+        self.insert_text(item, true);
+    }
+
+    /// Context menu "Move to lane above / below" for the selected texts
+    /// (one undo step; nothing happens without room).
+    pub(super) fn text_lane_shift(&mut self, delta: i32) {
+        let moving: Vec<(usize, TextItem)> = self
+            .selected_text_indices()
+            .into_iter()
+            .map(|i| (i, self.project.texts[i].clone()))
+            .collect();
+        let Some(lanes) = text_view::shift_lanes(&self.project.texts, &moving, delta) else {
+            return;
+        };
+        let entries = moving
+            .into_iter()
+            .zip(lanes)
+            .map(|((i, mut t), lane)| {
+                t.lane = lane;
+                (i, t)
+            })
+            .collect();
+        self.apply(Command::SetTexts { entries });
+        self.preview_dirty = true;
+    }
+
     // ----- lane gestures ----------------------------------------------------
 
     pub(super) fn text_lane_pressed(

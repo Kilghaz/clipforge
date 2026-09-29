@@ -6,7 +6,7 @@ Redrawn from the code after each milestone. Last update: Milestone 8 (hardening)
 
 | Crate | Purpose | Key types today |
 |---|---|---|
-| `clipforge-core` | Model, commands, undo, time | `Project`, `Clip` (photo / video / colour card), `TextItem` (text track), `TransitionKind`, `Motion`, `Music` (`Song`, `song_spans`, `MusicEnvelope`), `Command`, `History` (with merge groups), `shuffle`, `timeline::{placements, frame_at, opening_overlap}`, `Ticks`, `FrameRate` |
+| `clipforge-core` | Model, commands, undo, time | `Project`, `Clip` (photo / video / colour card), `TextItem` (text track), `TransitionKind`, `Motion`, `Music` (`Song`, `song_spans`, `MusicEnvelope`), `Command`, `History` (with merge groups), `shuffle`, `timeline::{placements, frame_at, opening_overlap, entry_overlap}`, `Ticks`, `FrameRate` |
 | `clipforge-media` | Probing, stills, streaming decode | `MediaInfo`, `Prober`, `StillDecoder`, `ImageBackend`, `FfmpegCli` (+`frame_at`), `VideoReader`, `AudioReader`, `Backends` |
 | `clipforge-library` | Catalogue, cache, import jobs | `Catalogue`, `Query`, `MediaRecord`, `ThumbCache`, `Library`, `LibraryEvent` |
 | `clipforge-render` | GPU compositor (wgpu) with CPU fallback (ADR-0010), caption text | `FrameRenderer` (`render`, `render_hlg`), `best_renderer`, `GpuCompositor`, `colour` (transfer functions, tone map), `Frame16`, `Compositor`, `text::TextRenderer`, `draw::draw`, `transition::apply`, `Frame`, `SourceProvider`, `layout::place`, `RenderQuality` |
@@ -85,6 +85,14 @@ compositor: frame_at(t) ─► render_clip(current) [+ render_clip(outgoing)]
 bulk: Command::SetTransition / SetMotion (same value), SetTransitionEach /
       SetMotionEach (per clip, from shuffle::{transitions, motions}(seed))
 ```
+
+Gaps: every clip has a `gap` before it (0 = touching). A gap means black
+and no overlap; the clip after it plays its transition in from black
+(`timeline::entry_overlap`, like the first clip). Editor gestures that
+change lengths and positions in place (`editor_view::{trim_in_place,
+shift_in_place, close_gaps}`) apply one `UpdateClips` / `SetGaps` step.
+Texts sit in fixed lanes (`TextItem.lane`, `text::{lane_free,
+paint_order}`); upper lanes are drawn on top.
 
 Rules: overlaps are capped at half of either neighbour (the inspector says
 "Shortened where clips are too short"); a shuffle never gives two

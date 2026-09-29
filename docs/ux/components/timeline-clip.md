@@ -1,7 +1,7 @@
 # Timeline clip and strip (spec card)
 
 Status: audited 2026-09-24, updated 2026-09-25 (M4: motion badge, transition catalogue, badge placement, overlay edge)
-Implementation: `crates/app/ui/editor.slint` → `ClipView` (clip card, transition overlay, mute badge, trim handles) and the `strip` section of `EditorPage` (ruler, playhead, trim marker, drop marker, drop-zone tint, zoom slider in the transport `Bar`, `FocusScope keys`); geometry and selection in `crates/app/src/editor_view.rs` (`layout`, `drop_index`, `time_at_x`, `x_at_time`, `Selection`, `MIN_CLIP_WIDTH`); gestures in `crates/app/src/editor_ui.rs` (`clip_pressed` / `clip_dragged` / `clip_released`, `trim_for` / `trim_dragged` / `trim_released`, `scrub`, `step_frames`, `library_drop_hover`).
+Implementation: `crates/app/ui/editor.slint` → `ClipView` (clip card, transition overlay, mute badge, trim handles) and the `strip` section of `EditorPage` (ruler, playhead, trim marker, drop marker, drop-zone tint, zoom slider in the transport `Bar`, `FocusScope keys`); geometry and selection in `crates/app/src/editor_view.rs` (`layout`, `drop_index`, `time_at_x`, `x_at_time`, `Selection`, `MIN_CLIP_WIDTH`); gestures in `crates/app/src/editor_ui.rs` (`clip_pressed` / `clip_dragged` / `clip_released`, `trim_dragged` / `trim_released` (via `editor_view::trim_in_place`), `transition_dragged` / `transition_released`, `clip_context` / `remove_gaps`, `scrub`, `step_frames`, `library_drop_hover`).
 Gallery rows: "Timeline clips (100 px): photo, selected photo with dissolve, video, muted video, no thumb" and "Timeline clips, M4: moving photo (no transition), moving photo with slide, video with wipe (movement overlay), selected moving photo with zoom" in `crates/app/ui/gallery.slint`. The ruler, playhead and markers have no gallery row; they are visible in `target/screenshots/populated.png`.
 
 ## References (read, not remembered)
@@ -32,17 +32,20 @@ Gallery rows: "Timeline clips (100 px): photo, selected photo with dissolve, vid
 | Motion badge | Spectrum Badge; decision note `docs/ux/decisions/m4-motion.md` | `Badge` `arrow-move` "Moves (Ken Burns)", photos with a motion preset, same slot as the mute badge (the two never coexist) | ✅ | gallery "M4" row |
 | Colour card (M5) | decision note `docs/ux/decisions/m5b-text-track.md` | background colour (`title-bg-*`, same values as the renderer) instead of a thumbnail, `title-clip` stripe, footer "Colour card"; its title text lives on the text track | ✅ | gallery "Timeline clips, M5" |
 | Badge slot | Fluent info badge: inside the parent, top-right | left, after the clip's own overlay: the right end of a clip is covered by the next clip's overlap, which hid top-right badges whenever a transition followed | ➖ deliberate deviation (reason given) | `populated.png` before/after 2026-09-25 |
-| Trim handles | NN/G: affordance visible; Premiere edge handles | 10 px `TouchArea` each edge, 4 px `text` bar at 25 % opacity, 70 % on hover/selected, videos only | ✅ (see metrics for hit width) | manual-checks M3 |
+| Trim handles | NN/G: affordance visible; Premiere edge handles | 10 px `TouchArea` each edge, 4 px `text` bar at 25 % opacity, 70 % on hover/selected; videos, photos and colour cards (round 2) | ✅ (see metrics for hit width) | manual-checks M3 |
 | Ruler | DESIGN §4 "one tick per second, labels thinned by zoom" | 24 px `surface-pane` ruler, 1 px tick per second (8 px at label step, 4 px otherwise), `m:ss` caption at `label-step` 1/2/5/10 s | ✅ | populated.png |
 | Playhead | Apple: scrubber; DESIGN token `playhead` | 2 px `Theme.playhead` line full strip height + 12 × 12 grab head in the ruler | ✅ | populated.png |
 | Drop insertion marker | React Aria: "DropIndicator is rendered between items"; Apple: insertion point only when destination accepts | 3 px `Theme.accent` line at `boxes[to].x`, spanning clip height + 8 px | ✅ (note: manual-checks.md still calls it "orange"; code uses accent) | `library_drop_hover`, `clip_dragged` |
-| Live trim | NN/G direct manipulation: "effects immediately visible"; the edge stays under the pointer | the dragged edge follows the cursor exactly (`editor_view::trim_at_cursor` from a `TrimAnchor` taken at the first move); right edge: later clips shift live; left edge: the right edge stays put and the gap closes on release; clamped at the source length and 0.2 s; below 56 px the minimum width wins. The former trim marker line is gone | ✅ | tests `right_edge_follows_the_cursor_exactly`, `left_edge_follows_the_cursor_and_keeps_the_right_edge` |
+| Live trim (in place) | NN/G direct manipulation: "effects immediately visible"; the edge stays under the pointer | `editor_view::trim_in_place` from the edge x at the first move: the start edge grows the clip's own gap, the end edge the next clip's gap, so neighbours stay put; extending uses up the gap, then ripples; a clip attached by a transition trims as before (ripple). Videos 0.2 s … source, photos ≥ 0.5 s; applied as one `UpdateClips` | ✅ | `trimming_the_end_leaves_a_gap_and_the_next_clip_stays`, `extending_the_end_uses_the_gap_then_ripples`, `trimming_the_start_grows_the_own_gap_and_keeps_the_end`, `a_clip_that_fades_in_from_its_neighbour_trims_as_before`, `photos_do_not_get_shorter_than_half_a_second` |
+| Gaps | decision note `timeline-editing-2.md` | empty strip space before a clip (`Clip.gap`), black in the render; the clip after it shows its fade-in from black as overlay | ✅ | scene `timeline-gaps`; `a_gap_moves_the_box_right_and_maps_to_time` |
+| Transition line drag | NN/G direct manipulation | 10 px `transition-line` TouchArea over the overlay's end line when the overlay is ≥ 20 px; the line follows the pointer, clips reflow on release (`SetTransition` for the clip), 0.1 s … `transition_cap`; Esc cancels | ✅ | `photo_edges_trim_and_the_transition_line_drags`, `transition_cap_depends_on_the_neighbour_or_black` |
+| Move in place | NN/G direct manipulation | one clip dragged within its free space moves in place (`shift_in_place`, `UpdateClips`); further or several clips reorder with the insert marker | ✅ | `a_clip_moves_within_its_gap_only` |
 | Drop-zone tint | Fluent DragOver feedback; Apple highlight only while above | `drop-target` fill + 2 px accent border over the strip while `Shell.drag-over-timeline` | ✅ | manual-checks "Design guide pass" |
 | Drag ghost (clip reorder) | Fluent DragUI content; Apple translucent drag image; React Aria "copy of the dragged element" | none for clip reordering: clips stay in place, only the drop marker moves | ❌ | |
 | Scrolling | NN/G direct manipulation: drags act on what is under the pointer | the strip scrolls with the wheel / trackpad only (a vertical wheel scrolls sideways); drag panning is off so drags always move, trim or scrub | ✅ | `dragging_a_clip_in_a_long_timeline_moves_the_clip_not_the_view`, `the_wheel_scrolls_a_long_timeline` |
 | Zoom control | Fluent Ctrl++/−; Premiere zoom slider | `Slider` 10–200 px/s between zoom-out/zoom-in icons, `Tooltip` "Timeline zoom" | ✅ | populated.png |
 | Empty timeline | Primer empty states | `EmptyState` "Your slideshow is empty" with "Add all from library" | ✅ | `EditorPage` |
-| Context menu | Fluent: content elements get a context menu | none | ❌ | |
+| Context menu | Fluent: content elements get a context menu | right-click (clip or empty strip) → `strip-menu`: Select all, Remove from timeline, Remove gaps (enabled when the selection has gaps between); an unselected clip is selected first | ✅ | `right_clicks_on_the_strip_ask_for_the_clip_menu` |
 | Tooltip on truncated title | Fluent tooltips: show info "not available elsewhere"; long names are elided | none | ❌ | |
 | Snapping guides | Premiere/Final Cut snap to playhead and clip edges (industry convention; not in the fetched pages) | none | ❌ | |
 
@@ -93,7 +96,7 @@ Gallery rows: "Timeline clips (100 px): photo, selected photo with dissolve, vid
 | Delete / Backspace removes selection | DESIGN §3 bulk actions, one undo step | `delete-selected` → `Command::RemoveClips` | ✅ | `keyboard.md` |
 | Drag to reorder | Fluent `CanReorderItems`; Spectrum `onReorder`; NN/G centre rule | `drop_index` centre rule → `Command::move_clips` (no-op returns `None`) | ✅ | `drop_index_and_hit_testing`, `move_clips` |
 | Move happens on release, preview during drag | NN/G: reflow animation ≈ 100 ms before drop | marker only; no live reflow or animation | ➖ marker is the conventional NLE preview; animation see gaps | |
-| Escape cancels a drag or trim | Fluent Esc "cancel transient UI (along with any ongoing actions)" | none; `drag` is only cleared on release | ❌ | |
+| Escape cancels a drag or trim | Fluent Esc "cancel transient UI (along with any ongoing actions)" | `cancel_trim`, `cancel_transition_drag`, `cancel_shift` | ✅ | |
 | Undo after move / trim | NN/G reversible; Apple undo drops | `Reorder` and `SetTrim` are commands with inverses | ✅ | core proptests |
 | Trim by dragging edges | NN/G direct manipulation; inspector caption "Drag the edges of a video clip to trim it." | left/right `TouchArea`, live marker and preview frame, applied on release | ✅ | manual-checks M3 |
 | Trim precision alternative | NN/G: "provide keyboard alternatives for precision tasks" | none (no numeric in/out fields, no nudge keys) | ❌ | |
@@ -111,7 +114,7 @@ Gallery rows: "Timeline clips (100 px): photo, selected photo with dissolve, vid
 | Zoom | Fluent "Semantic zoom Ctrl++ or Ctrl+-" | slider only; no shortcut, no Ctrl+wheel, no zoom-to-fit | ❌ nice | |
 | Zoom keeps the playhead in view | NLE convention | strip relayouts, `Flickable` scroll unchanged | ❌ nice | |
 | Auto-scroll while playing | Apple scrubber follows | `Flickable` is not scrolled to follow the playhead | ❌ should | `tick` |
-| Context menu on right-click | Fluent context menus | none (`left` only) | ❌ | |
+| Context menu on right-click | Fluent context menus | `strip-menu` (round 2) | ✅ | |
 | Tooltip on elided title | Fluent tooltips | none | ❌ | |
 | Feedback ≤ 100 ms | DESIGN §3 | selection and marker are synchronous; preview render throttled to 33 ms | ✅ | `PREVIEW_MIN_INTERVAL` |
 

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use clipforge_core::project::{Clip, ClipSource, Motion, Quarter};
-use clipforge_core::timeline::opening_overlap;
+use clipforge_core::timeline::entry_overlap;
 use clipforge_core::{Fit, MediaId, Project, Ticks};
 
 use crate::draw::{Filter, RectF, draw};
@@ -117,12 +117,9 @@ impl Compositor {
             let from = self.render_clip(&project.clips[out_idx], out_local, w, h, quality, sources);
             return transition::apply(kind, &from, &frame, at.progress, filter);
         }
-        // The first clip plays its transition in from black (white for the white fade).
-        let opening = if cur_idx == 0 {
-            opening_overlap(&project.clips)
-        } else {
-            Ticks::ZERO
-        };
+        // The first clip, and a clip after a gap, plays its transition in
+        // from black (white for the white fade).
+        let opening = entry_overlap(&project.clips, cur_idx);
         if opening > Ticks::ZERO && cur_local < opening {
             #[allow(clippy::cast_precision_loss)]
             let p = cur_local.flicks() as f32 / opening.flicks() as f32;

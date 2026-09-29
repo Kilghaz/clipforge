@@ -236,6 +236,9 @@ export global EditorState {
     /// Trim handle drag: clip index, left edge?, pointer x in strip px.
     callback trim-dragged(int, bool, float);
     callback trim-released(int, bool, float);
+    /// Transition line drag: clip index, pointer x in strip px.
+    callback transition-dragged(int, float);
+    callback transition-released(int, float);
     /// Step the playhead by whole frames (negative = back) or seconds.
     callback step-frames(int);
     callback step-seconds(float);
@@ -263,6 +266,19 @@ export global EditorState {
     // lane under the pointer.
     callback text-lane-pressed(int, bool, bool, int, float, int);
     callback text-lane-dragged(float, int);
+    // Right-click on the text track (text index or -1, x, lane); the menu
+    // then offers the actions below.
+    callback text-lane-context(int, float, int);
+    // Right-click on the clip track (clip index or -1).
+    callback clip-context(int);
+    in-out property <int> menu-clip-index: -1;
+    in-out property <bool> menu-can-remove-gaps;
+    callback remove-gaps();
+    callback text-lane-add-here();
+    callback text-lane-shift(int);
+    in-out property <int> menu-text-index: -1;
+    in-out property <bool> menu-can-lane-up;
+    in-out property <bool> menu-can-lane-down;
     callback text-lane-double-clicked(float);
     /// End of a lane or preview drag.
     callback text-released();
@@ -315,7 +331,9 @@ export component ClipView inherits Rectangle {
     in property <bool> show-focus;
     /// Any press on the clip (body or trim handle), so the strip can take focus.
     callback pressed-any();
-    property <bool> hovered: touch.has-hover || trim-left.has-hover || trim-right.has-hover;
+    /// Right-click on the clip at (x, y) in clip coordinates.
+    callback context-requested(length, length);
+    property <bool> hovered: touch.has-hover || trim-left.has-hover || trim-right.has-hover || transition-line.has-hover;
     border-radius: Theme.radius-m;
     background: root.item.selected ? Theme.selection-tint : (touch.has-hover ? Theme.surface-card.brighter(0.15) : Theme.surface-card);
     border-width: root.item.selected ? 2px : 1px;
@@ -329,7 +347,10 @@ export component ClipView inherits Rectangle {
 
     touch := TouchArea {
         pointer-event(e) => {
-            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.pressed-any();
+                root.context-requested(self.mouse-x, self.mouse-y);
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                 root.pressed-any();
                 EditorState.clip-pressed(root.item.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta);
             } else if e.kind == PointerEventKind.move && self.pressed {
@@ -410,7 +431,7 @@ export component ClipView inherits Rectangle {
         icon: Icons.speaker-mute;
         label: @tr("Muted");
     }
-    // Trim handles (videos only): drag the edges to change in/out points.
+    // Trim handles: drag the edges to trim a video or change a photo's length.
     // Shown on hover so the affordance is discoverable without clutter.
     // Keyboard focus ring, inset: neighbouring clips touch, and the clip
     // clips its children, so an outside ring would be cut off.
@@ -426,8 +447,7 @@ export component ClipView inherits Rectangle {
     trim-left := TouchArea {
         x: 0;
         width: 16px;
-        enabled: root.item.is-video;
-        mouse-cursor: root.item.is-video ? MouseCursor.col-resize : MouseCursor.default;
+        mouse-cursor: MouseCursor.col-resize;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down { root.pressed-any(); }
             if e.kind == PointerEventKind.move && self.pressed {
@@ -436,13 +456,12 @@ export component ClipView inherits Rectangle {
                 EditorState.trim-released(root.item.index, true, root.item.x + self.mouse-x / 1px);
             }
         }
-        if root.item.is-video : Rectangle { width: 4px; height: parent.height; x: 0; background: Theme.text; opacity: root.hovered || root.item.selected ? 0.7 : 0.25; animate opacity { duration: Theme.motion-fast; } }
+        Rectangle { width: 4px; height: parent.height; x: 0; background: Theme.text; opacity: root.hovered || root.item.selected ? 0.7 : 0.25; animate opacity { duration: Theme.motion-fast; } }
     }
     trim-right := TouchArea {
         x: parent.width - 16px;
         width: 16px;
-        enabled: root.item.is-video;
-        mouse-cursor: root.item.is-video ? MouseCursor.col-resize : MouseCursor.default;
+        mouse-cursor: MouseCursor.col-resize;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down { root.pressed-any(); }
             if e.kind == PointerEventKind.move && self.pressed {
@@ -451,7 +470,24 @@ export component ClipView inherits Rectangle {
                 EditorState.trim-released(root.item.index, false, root.item.x + (parent.width - 16px + self.mouse-x) / 1px);
             }
         }
-        if root.item.is-video : Rectangle { width: 4px; height: parent.height; x: 12px; background: Theme.text; opacity: root.hovered || root.item.selected ? 0.7 : 0.25; animate opacity { duration: Theme.motion-fast; } }
+        Rectangle { width: 4px; height: parent.height; x: 12px; background: Theme.text; opacity: root.hovered || root.item.selected ? 0.7 : 0.25; animate opacity { duration: Theme.motion-fast; } }
+    }
+    // The transition line: drag it to change the transition time. Only
+    // when the overlay is wide enough to leave room for the trim handle.
+    transition-line := TouchArea {
+        x: root.item.overlap * 1px - 7px;
+        width: 10px;
+        height: parent.height - Theme.control-height-s;
+        enabled: root.item.transition != 0 && root.item.overlap * 1px >= 20px;
+        mouse-cursor: self.enabled ? MouseCursor.col-resize : MouseCursor.default;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { root.pressed-any(); }
+            if e.kind == PointerEventKind.move && self.pressed {
+                EditorState.transition-dragged(root.item.index, root.item.x + (self.x + self.mouse-x) / 1px);
+            } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                EditorState.transition-released(root.item.index, root.item.x + (self.x + self.mouse-x) / 1px);
+            }
+        }
     }
 }
 
@@ -503,12 +539,41 @@ export component TextLane inherits Rectangle {
     border-color: Theme.border;
     accessible-role: list;
     accessible-label: @tr("Text track");
+    // Opened by the touch areas below (they see the right click first):
+    // Rust learns what is under the pointer, then the menu shows.
+    lane-menu := ContextMenuArea {
+        Menu {
+            if EditorState.menu-text-index < 0 : MenuItem {
+                title: @tr("Add text here");
+                activated => { EditorState.text-lane-add-here(); }
+            }
+            if EditorState.menu-text-index >= 0 : MenuItem {
+                title: @tr("Move to lane above");
+                enabled: EditorState.menu-can-lane-up;
+                activated => { EditorState.text-lane-shift(-1); }
+            }
+            if EditorState.menu-text-index >= 0 : MenuItem {
+                title: @tr("Move to lane below");
+                enabled: EditorState.menu-can-lane-down;
+                activated => { EditorState.text-lane-shift(1); }
+            }
+            if EditorState.menu-text-index >= 0 : MenuSeparator { }
+            if EditorState.menu-text-index >= 0 : MenuItem {
+                title: @tr("Remove text");
+                activated => { EditorState.delete-selected(); }
+            }
+        }
+    }
     // Empty space: a press scrubs (the strip handles it), a double-click adds.
     TouchArea {
         double-clicked => { EditorState.text-lane-double-clicked(self.mouse-x / 1px); }
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                 EditorState.scrub(self.mouse-x / 1px);
+            }
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                EditorState.text-lane-context(-1, self.mouse-x / 1px, floor(self.mouse-y / root.row-height));
+                lane-menu.show({ x: self.mouse-x, y: self.mouse-y });
             }
         }
     }
@@ -554,7 +619,10 @@ export component TextLane inherits Rectangle {
         body := TouchArea {
             double-clicked => { EditorState.preview-text-double-clicked(b.index); }
             pointer-event(e) => {
-                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                    EditorState.text-lane-context(b.index, b.x + self.mouse-x / 1px, b.row);
+                    lane-menu.show({ x: b.x * 1px + self.mouse-x, y: b.row * root.row-height + self.mouse-y });
+                } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                     EditorState.text-lane-pressed(b.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta, 0, b.x + self.mouse-x / 1px, b.row);
                 } else if e.kind == PointerEventKind.move && self.pressed {
                     // The lane under the pointer (rows are row-height tall).
@@ -1005,6 +1073,11 @@ export component TimelineStrip inherits Rectangle {
                     return accept;
                 }
                 pointer-event(e) => {
+                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                        EditorState.clip-context(-1);
+                        strip-menu.show({ x: self.mouse-x, y: self.mouse-y });
+                        return;
+                    }
                     if e.kind == PointerEventKind.down {
                         EditorState.focus-visible = false;
                         strip-focus.focus();
@@ -1073,8 +1146,37 @@ export component TimelineStrip inherits Rectangle {
                     show-focus: text-focus.has-focus && EditorState.focus-visible;
                 }
             }
+            // Clip track menu, opened by the clips and the empty strip.
+            // Zero-sized: a full-size area would take the right clicks of
+            // the text lane under it; `show()` places the menu anyway.
+            strip-menu := ContextMenuArea {
+                x: 0;
+                y: 0;
+                width: 0;
+                height: 0;
+                Menu {
+                    MenuItem {
+                        title: @tr("Select all");
+                        enabled: EditorState.clip-count > 0;
+                        activated => { EditorState.select-all(); }
+                    }
+                    if EditorState.menu-clip-index >= 0 : MenuItem {
+                        title: @tr("Remove from timeline");
+                        activated => { EditorState.delete-selected(); }
+                    }
+                    if EditorState.menu-clip-index >= 0 : MenuItem {
+                        title: @tr("Remove gaps");
+                        enabled: EditorState.menu-can-remove-gaps;
+                        activated => { EditorState.remove-gaps(); }
+                    }
+                }
+            }
             for clip in EditorState.clips : ClipView {
                 item: clip;
+                context-requested(x, y) => {
+                    EditorState.clip-context(clip.index);
+                    strip-menu.show({ x: clip.x * 1px + x, y: root.clip-top + y });
+                }
                 show-focus: clip.focused && strip-focus.has-focus && EditorState.focus-visible;
                 pressed-any => {
                     EditorState.focus-visible = false;

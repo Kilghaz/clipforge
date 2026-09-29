@@ -68,6 +68,8 @@ enum Op {
     EditText(u8, u8, u8),
     RemoveText(u8),
     TitleBackground(u8),
+    Gaps(Vec<u8>, u8),
+    Stretch(u8, u8),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -84,7 +86,7 @@ fn op() -> impl Strategy<Value = Op> {
         (1u8..10).prop_map(Op::Settings),
         (idx.clone(), 0u8..7).prop_map(|(i, m)| Op::Motion(i, m)),
         (idx.clone(), any::<u64>()).prop_map(|(i, s)| Op::ShuffleTransitions(i, s)),
-        (idx, any::<u64>()).prop_map(|(i, s)| Op::ShuffleMotion(i, s)),
+        (idx.clone(), any::<u64>()).prop_map(|(i, s)| Op::ShuffleMotion(i, s)),
         (0u8..4, 0u8..=200, any::<bool>(), any::<bool>())
             .prop_map(|(n, v, l, d)| Op::Music(n, v, l, d)),
         (0u8..8, 0u8..5).prop_map(|(i, b)| Op::InsertTitle(i, b)),
@@ -92,6 +94,8 @@ fn op() -> impl Strategy<Value = Op> {
         (0u8..4, 0u8..100, 0u8..11).prop_map(|(i, x, m)| Op::EditText(i, x, m)),
         (0u8..4).prop_map(Op::RemoveText),
         (0u8..5).prop_map(Op::TitleBackground),
+        (idx, 0u8..5).prop_map(|(i, g)| Op::Gaps(i, g)),
+        (0u8..8, 0u8..5).prop_map(|(i, g)| Op::Stretch(i, g)),
     ]
 }
 
@@ -283,6 +287,31 @@ fn concrete(op: &Op, p: &Project) -> Option<Command> {
             }
             Command::RemoveTexts {
                 indices: vec![usize::from(*i) % p.texts.len()],
+            }
+        }
+        Op::Gaps(indices, secs) => {
+            let idx = pick(indices, len);
+            if idx.is_empty() {
+                return None;
+            }
+            Command::SetGaps {
+                entries: idx
+                    .into_iter()
+                    .map(|i| (i, Ticks::from_seconds(i64::from(*secs))))
+                    .collect(),
+            }
+        }
+        // An in-place edit: a clip with a new gap and, for stills, a new
+        // length (what a trim in the timeline produces).
+        Op::Stretch(i, secs) => {
+            let i = usize::from(*i) % len.max(1);
+            let mut c = p.clips.get(i)?.clone();
+            c.gap = Ticks::from_millis(i64::from(*secs) * 500);
+            if c.is_still() {
+                c.set_still_duration(Ticks::from_seconds(1 + i64::from(*secs)));
+            }
+            Command::UpdateClips {
+                entries: vec![(i, c)],
             }
         }
         Op::TitleBackground(bg) => {

@@ -972,3 +972,15 @@ msgstr "Alte Datei zeigen"
 
 msgid "Duplicate selected clips"
 msgstr "Ausgewählte Clips duplizieren"
+
+msgid "Add text here"
+msgstr "Text hier hinzufügen"
+
+msgid "Move to lane above"
+msgstr "In die Spur darüber"
+
+msgid "Move to lane below"
+msgstr "In die Spur darunter"
+
+msgid "Remove gaps"
+msgstr "Lücken entfernen"

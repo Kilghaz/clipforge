@@ -47,14 +47,28 @@ Premiere / Final Cut conventions for gaps, ripple and trim handles.
   duration (minimum 0.5 s).
 - The transition line (the overlap marker at a clip's start) can be
   dragged: it sets that clip's transition time, 0.1 s to the length the
-  neighbours allow; Esc cancels like trimming.
+  neighbours allow (half of each clip; half of the clip after a gap);
+  Esc cancels like trimming. While dragging, only the line follows the
+  pointer; the clips reflow on release (the overlap end is the previous
+  clip's end, so moving the clips live would pull the line away from the
+  pointer). The line is draggable when the overlay is at least 20 px wide,
+  so the start trim handle stays reachable; zoom in for short ones. After
+  a gap the overlay shows the fade in from black.
 - Gaps: every clip has a gap before it (0 = touching, the default; older
   projects have none). Trimming happens in place: trimming the start of a
   clip grows its gap, trimming the end grows the next clip's gap, so the
   neighbours do not move. Extending an edge first uses up the gap; with no
   gap left it pushes the later clips (ripple), as before.
-- Dragging a clip into a gap places it there (the next clip stays put);
-  dropping it onto another clip reorders as before (insert marker).
+  Exception, to avoid jumps: a clip that transitions in from its
+  neighbour (touching, overlap > 0) is attached. Trimming its start, or
+  the end of the clip before it, ripples as before and keeps the
+  transition. A gap appears only by moving the clip away (it detaches once
+  it has moved past the overlap), or next to cuts and existing gaps.
+- Dragging a single clip within its own free space (between the end of
+  the clip before and the start of the clip after, when that one has a
+  gap) moves it in place; the next clip stays put. Dragging it further, or
+  dragging several clips, reorders as before (insert marker). Esc cancels
+  a drag.
 - "Remove gaps" sets the gaps between the selected clips to 0; later clips
   move up by the same amount (one undo step).
 - Removing a clip closes up the space as before (ripple delete).
@@ -68,8 +82,8 @@ Premiere / Final Cut conventions for gaps, ripple and trim handles.
   Remove (Delete), Add text (Cmd/Ctrl+T); the Menu key opens them where
   Slint supports it.
 - German: "Text hier hinzufügen", "In die Spur darüber", "In die Spur
-  darunter", "Text entfernen", "Alles auswählen", "Aus der Zeitleiste
-  entfernen", "Lücken entfernen".
+  darunter", "Text entfernen", and the existing "Alle auswählen", "Aus Zeitleiste
+  entfernen"; new "Lücken entfernen".
 - Scenes: `timeline-gaps` (a gap, a transition from black, trim handles on
   a photo), `text` (lanes).
 

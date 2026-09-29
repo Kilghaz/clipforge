@@ -153,6 +153,17 @@ pub enum Command {
     RestoreClips {
         entries: Vec<(usize, Clip)>,
     },
+    /// Sets the gap before clips (0 = touching). "Remove gaps".
+    SetGaps {
+        entries: Vec<(usize, Ticks)>,
+    },
+    /// Replaces clips with edited versions of themselves (same ids): the
+    /// result of an in-place trim or move, which changes lengths and gaps
+    /// of neighbouring clips together. Rejected if the project would be
+    /// invalid.
+    UpdateClips {
+        entries: Vec<(usize, Clip)>,
+    },
 }
 
 impl Command {
@@ -180,6 +191,7 @@ impl Command {
                 .first()
                 .map_or(CommandLabel::Settings, Command::label),
             Command::RestoreClips { .. } => CommandLabel::Fit,
+            Command::SetGaps { .. } | Command::UpdateClips { .. } => CommandLabel::Trim,
         }
     }
 
@@ -477,6 +489,42 @@ impl Command {
                 inverses.reverse();
                 Ok(Command::Batch { commands: inverses })
             }
+            Command::SetGaps { entries } => {
+                let len = project.clips.len();
+                let indices: Vec<usize> = entries.iter().map(|(i, _)| *i).collect();
+                let indices = unique_sorted(&indices, len)?;
+                if entries.iter().any(|(_, g)| !g.in_span()) {
+                    return Err(CommandError::NonPositiveDuration);
+                }
+                let before = snapshot(project, &indices);
+                for (i, gap) in entries {
+                    project.clips[i].gap = gap;
+                }
+                Ok(Command::RestoreClips { entries: before })
+            }
+            Command::UpdateClips { entries } => {
+                let len = project.clips.len();
+                let indices: Vec<usize> = entries.iter().map(|(i, _)| *i).collect();
+                let indices = unique_sorted(&indices, len)?;
+                if entries.iter().any(|(i, c)| project.clips[*i].id != c.id) {
+                    return Err(CommandError::NotApplicable {
+                        index: entries[0].0,
+                        reason: "a clip may only be replaced by an edited copy",
+                    });
+                }
+                let before = snapshot(project, &indices);
+                for (i, clip) in entries {
+                    project.clips[i] = clip;
+                }
+                if let Err(reason) = project.validate() {
+                    for (i, clip) in before {
+                        project.clips[i] = clip;
+                    }
+                    let _ = reason;
+                    return Err(CommandError::InvalidTrim);
+                }
+                Ok(Command::RestoreClips { entries: before })
+            }
             Command::RestoreClips { entries } => {
                 let len = project.clips.len();
                 for (i, _) in &entries {
@@ -581,6 +629,69 @@ fn set_field(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gaps_are_set_and_undone_in_one_step() {
+        let mut p = project_with(3); // 1 s, 2 s, 3 s
+        let inv = Command::SetGaps {
+            entries: vec![(1, Ticks::SECOND), (2, Ticks::from_seconds(2))],
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert_eq!(p.clips[1].gap, Ticks::SECOND);
+        assert_eq!(
+            crate::timeline::total_duration(&p.clips),
+            Ticks::from_seconds(9)
+        );
+        inv.apply(&mut p).unwrap();
+        assert!(p.clips.iter().all(|c| c.gap == Ticks::ZERO));
+        assert!(
+            Command::SetGaps {
+                entries: vec![(9, Ticks::SECOND)]
+            }
+            .apply(&mut p)
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn update_clips_replaces_edited_copies_only_and_keeps_the_project_valid() {
+        let mut p = project_with(2); // 1 s, 2 s
+        let mut edited = p.clips[0].clone();
+        edited.gap = Ticks::SECOND;
+        edited.source = ClipSource::Photo {
+            duration: Ticks::from_seconds(5),
+        };
+        let inv = Command::UpdateClips {
+            entries: vec![(0, edited)],
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert_eq!(p.clips[0].duration(), Ticks::from_seconds(5));
+        inv.apply(&mut p).unwrap();
+        assert_eq!(p.clips[0].duration(), Ticks::SECOND);
+        // Another clip's id, or an invalid result, is refused and changes nothing.
+        let stranger = Clip::photo(p.clips[0].media, Ticks::SECOND);
+        assert!(
+            Command::UpdateClips {
+                entries: vec![(0, stranger)]
+            }
+            .apply(&mut p)
+            .is_err()
+        );
+        let mut broken = p.clips[1].clone();
+        broken.source = ClipSource::Photo {
+            duration: Ticks::ZERO,
+        };
+        assert!(
+            Command::UpdateClips {
+                entries: vec![(1, broken)]
+            }
+            .apply(&mut p)
+            .is_err()
+        );
+        assert_eq!(p.clips[1].duration(), Ticks::from_seconds(2));
+    }
     use crate::ids::MediaId;
     use crate::project::{RefKind, TransitionKind};
     use std::path::PathBuf;

@@ -40,7 +40,8 @@ pub(crate) fn layout(clips: &[Clip], pixels_per_second: f32) -> Vec<ClipBox> {
                 .min(prev.width / 2.0)
                 .min(width / 2.0)
         };
-        let x = cursor - overlap_px;
+        // A gap puts black space before the clip (and no overlap).
+        let x = cursor + secs(clip.gap) * pixels_per_second - overlap_px;
         out.push(ClipBox {
             x,
             width,
@@ -83,11 +84,18 @@ pub(crate) fn time_at_x(clips: &[Clip], boxes: &[ClipBox], x: f32) -> Ticks {
         return Ticks::ZERO;
     }
     let Some(i) = clip_at_x(boxes, x.max(0.0)) else {
-        return if x < 0.0 {
-            Ticks::ZERO
-        } else {
-            places.last().map_or(Ticks::ZERO, |p| p.end)
+        if x < 0.0 {
+            return Ticks::ZERO;
+        }
+        // In a gap (or past the end): seconds counted from the clip before.
+        let Some(k) = boxes.iter().rposition(|b| b.x + b.width <= x) else {
+            return Ticks::ZERO;
         };
+        let pps = boxes[k].width / secs(places[k].duration()).max(f32::EPSILON);
+        let after = places[k].end
+            + Ticks::from_seconds_f64(f64::from((x - boxes[k].x - boxes[k].width) / pps));
+        let next_start = places.get(k + 1).map(|p| p.start);
+        return next_start.map_or_else(|| after.min(places[k].end), |n| after.min(n));
     };
     let frac = ((x - boxes[i].x) / boxes[i].width).clamp(0.0, 1.0);
     let p = places[i];
@@ -107,12 +115,178 @@ pub(crate) fn x_at_time(clips: &[Clip], boxes: &[ClipBox], t: Ticks) -> f32 {
     };
     let p = places[i];
     let d = secs(p.duration());
+    if t > p.end && d > 0.0 {
+        // In the gap after clip i.
+        return boxes[i].x + boxes[i].width + secs(t - p.end) * boxes[i].width / d;
+    }
     let frac = if d > 0.0 {
         (secs(t - p.start) / d).clamp(0.0, 1.0)
     } else {
         0.0
     };
     boxes[i].x + frac * boxes[i].width
+}
+
+/// Shortest a photo or colour card may be trimmed to.
+pub(crate) const MIN_STILL: Ticks = Ticks::from_millis(500);
+
+/// Whether clip `i` can move without its transition jumping: it is the
+/// first clip, already has a gap, or would cut in without an overlap.
+fn detached(clips: &[Clip], i: usize) -> bool {
+    if i == 0 || clips[i].gap > Ticks::ZERO {
+        return true;
+    }
+    effective_overlap(clips, i) == Ticks::ZERO
+}
+
+/// Places the edited clip `i` so it starts at `start` if that leaves room
+/// after its predecessor (a gap), else touching it. The next clip keeps
+/// its start while there is room, if it was detached (see [`detached`]);
+/// otherwise it and the later clips follow (ripple).
+fn place_in_place(orig: &[Clip], edited: Clip, i: usize, start: Ticks) -> Vec<Clip> {
+    let places = placements(orig);
+    let mut clips = orig.to_vec();
+    let prev_end = if i == 0 {
+        Ticks::ZERO
+    } else {
+        places[i - 1].end
+    };
+    clips[i] = edited;
+    clips[i].gap = if start > prev_end {
+        start - prev_end
+    } else {
+        Ticks::ZERO
+    };
+    if let Some(next) = places.get(i + 1)
+        && detached(orig, i + 1)
+    {
+        let new_end = placements(&clips)[i].end;
+        clips[i + 1].gap = if next.start > new_end {
+            next.start - new_end
+        } else {
+            Ticks::ZERO
+        };
+    }
+    clips
+}
+
+/// An edge drag of `dt` on clip `index` done in place (the neighbours stay
+/// where they are while there is room): the start edge moves the clip's
+/// start and shortens / lengthens it at the front; the end edge changes its
+/// end. `natural` is a video's source length (`None` for stills).
+#[must_use]
+pub(crate) fn trim_in_place(
+    clips: &[Clip],
+    index: usize,
+    left: bool,
+    dt: Ticks,
+    natural: Option<Ticks>,
+) -> Vec<Clip> {
+    let Some(clip) = clips.get(index) else {
+        return clips.to_vec();
+    };
+    let places = placements(clips);
+    let (start, end) = (places[index].start, places[index].end);
+    // A clip that transitions in from its neighbour keeps its start (the
+    // old ripple trim); only a detached clip grows its gap.
+    let free = detached(clips, index);
+    let mut edited = clip.clone();
+    let video = match clip.source {
+        clipforge_core::ClipSource::Video {
+            in_point,
+            out_point,
+        } => Some((in_point, out_point)),
+        _ => None,
+    };
+    match (video, left) {
+        (Some((in_point, out_point)), true) => {
+            // Out point fixed; the in point follows the edge.
+            let new_in = (in_point + dt).clamp(Ticks::ZERO, out_point - MIN_TRIM);
+            edited.source = clipforge_core::ClipSource::Video {
+                in_point: new_in,
+                out_point,
+            };
+            let at = if free {
+                start + (new_in - in_point)
+            } else {
+                start
+            };
+            place_in_place(clips, edited, index, at)
+        }
+        (Some((in_point, out_point)), false) => {
+            let limit = natural.unwrap_or(out_point);
+            let new_out =
+                (out_point + dt).clamp(in_point + MIN_TRIM, limit.max(in_point + MIN_TRIM));
+            edited.source = clipforge_core::ClipSource::Video {
+                in_point,
+                out_point: new_out,
+            };
+            place_in_place(clips, edited, index, start)
+        }
+        (_, true) => {
+            let len = (end - (start + dt)).max(MIN_STILL);
+            edited.set_still_duration(len);
+            let at = if free { end - len } else { start };
+            place_in_place(clips, edited, index, at)
+        }
+        (_, false) => {
+            let len = (end + dt - start).max(MIN_STILL);
+            edited.set_still_duration(len);
+            place_in_place(clips, edited, index, start)
+        }
+    }
+}
+
+/// Clip `index` moved by `dt` within its free space: not before the end of
+/// the clip before it, not into the clip after it (which stays put).
+#[must_use]
+pub(crate) fn shift_in_place(clips: &[Clip], index: usize, dt: Ticks) -> Vec<Clip> {
+    let Some(clip) = clips.get(index) else {
+        return clips.to_vec();
+    };
+    let places = placements(clips);
+    let p = places[index];
+    let len = p.duration();
+    let earliest = if index == 0 {
+        Ticks::ZERO
+    } else {
+        places[index - 1].end
+    };
+    let latest = places.get(index + 1).map_or(Ticks::MAX_SPAN, |n| {
+        // Up to the next clip's start (a touching next clip does not move).
+        if clips[index + 1].gap > Ticks::ZERO {
+            n.start - len
+        } else {
+            p.start
+        }
+    });
+    let start = (p.start + dt).clamp(earliest.min(p.start), latest.max(p.start));
+    if start == p.start {
+        return clips.to_vec();
+    }
+    place_in_place(clips, clip.clone(), index, start)
+}
+
+/// Whether there is a gap between the first and the last of `indices`.
+#[must_use]
+pub(crate) fn has_gaps_between(clips: &[Clip], indices: &[usize]) -> bool {
+    !close_gaps(clips, indices).is_empty()
+}
+
+/// "Remove gaps": zero gaps for the clips after the first selected one up
+/// to the last selected one, so they touch with their transitions.
+#[must_use]
+pub(crate) fn close_gaps(clips: &[Clip], indices: &[usize]) -> Vec<(usize, Ticks)> {
+    let (Some(&first), Some(&last)) = (indices.iter().min(), indices.iter().max()) else {
+        return Vec::new();
+    };
+    if first == last {
+        return Vec::new();
+    }
+    (first + 1..=last.min(clips.len().saturating_sub(1)))
+        .filter(|i| clips[*i].gap > Ticks::ZERO)
+        .map(|i| (i, Ticks::ZERO))
+        .collect()
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -445,61 +619,26 @@ pub(crate) fn music_lane(project: &Project, clips: &[Clip], boxes: &[ClipBox]) -
     }
 }
 
-/// Where a trim drag started: the clip's trim and its on-screen edges.
-/// Positions during the drag are computed from this anchor and the absolute
-/// cursor x, so the edge sits exactly under the pointer.
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub(crate) struct TrimAnchor {
-    pub index: usize,
-    /// Dragging the left (in) edge; otherwise the right (out) edge.
-    pub left: bool,
-    pub in_point: Ticks,
-    pub out_point: Ticks,
-    /// Length of the source video; the out point cannot pass it.
-    pub natural: Ticks,
-    /// Strip x of the clip's left and right edge when the drag started.
-    pub start_x: f32,
-    pub end_x: f32,
-}
-
 /// Shortest a trimmed clip may become.
 pub(crate) const MIN_TRIM: Ticks = Ticks::from_millis(200);
 
-/// New `(in, out)` with the dragged edge under `cursor` (strip x), clamped
-/// to the source (0 .. natural) and to `MIN_TRIM`.
+/// Longest transition clip `i` can have where it sits: half of it and of
+/// its neighbour, or half of it when it plays in from black.
 #[must_use]
-pub(crate) fn trim_at_cursor(
-    a: &TrimAnchor,
-    cursor: f32,
-    pixels_per_second: f32,
-) -> (Ticks, Ticks) {
-    let secs = |px: f32| Ticks::from_seconds_f64(f64::from(px / pixels_per_second));
-    if a.left {
-        // The right edge stays put: the clip spans cursor .. end_x.
-        let len = secs(a.end_x - cursor);
-        let new_in = (a.out_point - len).clamp(Ticks::ZERO, a.out_point - MIN_TRIM);
-        (new_in, a.out_point)
+pub(crate) fn transition_cap(clips: &[Clip], i: usize) -> Ticks {
+    let Some(clip) = clips.get(i) else {
+        return Ticks::ZERO;
+    };
+    let own = clip.duration() / 2;
+    if i == 0 || clip.gap > Ticks::ZERO {
+        own
     } else {
-        // The left edge stays put: the clip spans start_x .. cursor.
-        let len = secs(cursor - a.start_x);
-        let new_out = (a.in_point + len).clamp(a.in_point + MIN_TRIM, a.natural);
-        (a.in_point, new_out)
+        own.min(clips[i - 1].duration() / 2)
     }
 }
 
-/// Box of the clip being trimmed from its left edge: the right edge stays
-/// where it was when the drag started, the left edge moves.
-#[must_use]
-pub(crate) fn left_trim_box(a: &TrimAnchor, in_point: Ticks, pixels_per_second: f32) -> ClipBox {
-    #[allow(clippy::cast_possible_truncation)]
-    let natural_w = (a.out_point - in_point).as_seconds_f64() as f32 * pixels_per_second;
-    let width = natural_w.max(MIN_CLIP_WIDTH);
-    ClipBox {
-        x: a.end_x - width,
-        width,
-        overlap: 0.0,
-    }
-}
+/// Shortest transition the timeline line can be dragged to.
+pub(crate) const MIN_TRANSITION: Ticks = Ticks::from_millis(100);
 
 #[cfg(test)]
 mod tests {
@@ -536,6 +675,146 @@ mod tests {
             }),
             added_at_ms: 0,
         }
+    }
+
+    fn starts(clips: &[Clip]) -> Vec<Ticks> {
+        placements(clips).iter().map(|p| p.start).collect()
+    }
+
+    fn cut_photos(secs: &[i64]) -> Vec<Clip> {
+        let mut c = photos(secs);
+        for clip in &mut c {
+            clip.transition_in = Transition::CUT;
+        }
+        c
+    }
+
+    fn fade(clip: &mut Clip, secs: i64) {
+        clip.transition_in = Transition {
+            kind: TransitionKind::CrossDissolve,
+            duration: Ticks::from_seconds(secs),
+        };
+    }
+
+    #[test]
+    fn a_gap_moves_the_box_right_and_maps_to_time() {
+        let mut c = cut_photos(&[2, 2]);
+        c[1].gap = Ticks::from_seconds(1);
+        let boxes = layout(&c, 40.0);
+        assert!((boxes[1].x - 120.0).abs() < 0.01);
+        assert_eq!(boxes[1].overlap, 0.0);
+        // The middle of the gap is 2.5 s, and back.
+        let t = time_at_x(&c, &boxes, 100.0);
+        assert_eq!(t, Ticks::from_millis(2500));
+        assert!((x_at_time(&c, &boxes, t) - 100.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn trimming_the_end_leaves_a_gap_and_the_next_clip_stays() {
+        let c = cut_photos(&[4, 2]);
+        let out = trim_in_place(&c, 0, false, Ticks::from_seconds(-1), None);
+        assert_eq!(out[0].duration(), Ticks::from_seconds(3));
+        assert_eq!(out[1].gap, Ticks::SECOND);
+        assert_eq!(starts(&out), starts(&c));
+    }
+
+    #[test]
+    fn extending_the_end_uses_the_gap_then_ripples() {
+        let mut c = cut_photos(&[3, 2]);
+        c[1].gap = Ticks::SECOND;
+        let used = trim_in_place(&c, 0, false, Ticks::SECOND, None);
+        assert_eq!(used[1].gap, Ticks::ZERO);
+        assert_eq!(starts(&used)[1], Ticks::from_seconds(4));
+        let pushed = trim_in_place(&c, 0, false, Ticks::from_seconds(3), None);
+        assert_eq!(pushed[1].gap, Ticks::ZERO);
+        assert_eq!(starts(&pushed)[1], Ticks::from_seconds(6));
+    }
+
+    #[test]
+    fn trimming_the_start_grows_the_own_gap_and_keeps_the_end() {
+        let c = cut_photos(&[2, 4, 2]);
+        let out = trim_in_place(&c, 1, true, Ticks::SECOND, None);
+        assert_eq!(out[1].gap, Ticks::SECOND);
+        assert_eq!(out[1].duration(), Ticks::from_seconds(3));
+        assert_eq!(placements(&out)[1].end, placements(&c)[1].end);
+        assert_eq!(starts(&out)[2], starts(&c)[2]);
+    }
+
+    #[test]
+    fn a_clip_that_fades_in_from_its_neighbour_trims_as_before() {
+        let mut c = cut_photos(&[4, 4, 2]);
+        fade(&mut c[1], 1);
+        let out = trim_in_place(&c, 1, true, Ticks::SECOND, None);
+        assert_eq!(out[1].gap, Ticks::ZERO);
+        assert_eq!(starts(&out)[1], starts(&c)[1]);
+        // A crossfading next clip follows the end (ripple).
+        let mut d = cut_photos(&[4, 4]);
+        fade(&mut d[1], 1);
+        let out = trim_in_place(&d, 0, false, Ticks::from_seconds(-1), None);
+        assert_eq!(out[1].gap, Ticks::ZERO);
+        assert_eq!(starts(&out)[1], Ticks::from_seconds(2));
+    }
+
+    #[test]
+    fn photos_do_not_get_shorter_than_half_a_second() {
+        let c = cut_photos(&[2]);
+        let out = trim_in_place(&c, 0, false, Ticks::from_seconds(-5), None);
+        assert_eq!(out[0].duration(), MIN_STILL);
+        let out = trim_in_place(&c, 0, true, Ticks::from_seconds(5), None);
+        assert_eq!(out[0].duration(), MIN_STILL);
+        assert_eq!(placements(&out)[0].end, Ticks::from_seconds(2));
+    }
+
+    #[test]
+    fn video_edges_trim_in_place_within_the_source() {
+        let mut v = Clip::video(MediaId::new(), Ticks::from_seconds(10));
+        v.transition_in = Transition::CUT;
+        let c = vec![v];
+        let out = trim_in_place(
+            &c,
+            0,
+            true,
+            Ticks::from_seconds(2),
+            Some(Ticks::from_seconds(10)),
+        );
+        assert_eq!(out[0].gap, Ticks::from_seconds(2));
+        assert_eq!(out[0].duration(), Ticks::from_seconds(8));
+        let out = trim_in_place(
+            &c,
+            0,
+            false,
+            Ticks::from_seconds(5),
+            Some(Ticks::from_seconds(10)),
+        );
+        assert_eq!(out[0].duration(), Ticks::from_seconds(10));
+    }
+
+    #[test]
+    fn a_clip_moves_within_its_gap_only() {
+        let mut c = cut_photos(&[2, 2, 2]);
+        c[1].gap = Ticks::from_seconds(1);
+        c[2].gap = Ticks::from_seconds(1);
+        let right = shift_in_place(&c, 1, Ticks::from_seconds(5));
+        assert_eq!(starts(&right)[1], Ticks::from_seconds(4));
+        assert_eq!(starts(&right)[2], starts(&c)[2]);
+        let left = shift_in_place(&c, 1, Ticks::from_seconds(-5));
+        assert_eq!(starts(&left)[1], Ticks::from_seconds(2));
+        assert_eq!(starts(&left)[2], starts(&c)[2]);
+        assert_eq!(left[2].gap, Ticks::from_seconds(2));
+    }
+
+    #[test]
+    fn remove_gaps_closes_only_between_the_selected_clips() {
+        let mut c = cut_photos(&[1, 1, 1, 1]);
+        for clip in &mut c[1..] {
+            clip.gap = Ticks::SECOND;
+        }
+        assert!(has_gaps_between(&c, &[0, 2]));
+        assert!(!has_gaps_between(&c, &[1]));
+        assert_eq!(
+            close_gaps(&c, &[2, 0]),
+            vec![(1, Ticks::ZERO), (2, Ticks::ZERO)]
+        );
     }
 
     #[test]
@@ -866,82 +1145,13 @@ mod tests {
         assert_eq!(sel.focus_index(&fewer), None, "focused clip removed");
     }
 
-    fn anchor(left: bool) -> TrimAnchor {
-        // A 10 s video trimmed to 2..6 s, drawn at 40 px/s from x = 100 to 260.
-        TrimAnchor {
-            index: 0,
-            left,
-            in_point: Ticks::from_seconds(2),
-            out_point: Ticks::from_seconds(6),
-            natural: Ticks::from_seconds(10),
-            start_x: 100.0,
-            end_x: 260.0,
-        }
-    }
-
     #[test]
-    fn right_edge_follows_the_cursor_exactly() {
-        let a = anchor(false);
-        assert_eq!(
-            trim_at_cursor(&a, 260.0, 40.0),
-            (Ticks::from_seconds(2), Ticks::from_seconds(6)),
-            "no move, no change"
-        );
-        assert_eq!(trim_at_cursor(&a, 300.0, 40.0).1, Ticks::from_seconds(7));
-        assert_eq!(trim_at_cursor(&a, 180.0, 40.0).1, Ticks::from_seconds(4));
-    }
-
-    #[test]
-    fn right_edge_stops_at_the_end_of_the_video_and_the_minimum() {
-        let a = anchor(false);
-        assert_eq!(
-            trim_at_cursor(&a, 10_000.0, 40.0).1,
-            Ticks::from_seconds(10),
-            "cannot pass the source"
-        );
-        assert_eq!(
-            trim_at_cursor(&a, 0.0, 40.0).1,
-            Ticks::from_seconds(2) + MIN_TRIM,
-            "cannot invert"
-        );
-    }
-
-    #[test]
-    fn left_edge_follows_the_cursor_and_keeps_the_right_edge() {
-        let a = anchor(true);
-        assert_eq!(
-            trim_at_cursor(&a, 100.0, 40.0),
-            (Ticks::from_seconds(2), Ticks::from_seconds(6))
-        );
-        assert_eq!(
-            trim_at_cursor(&a, 140.0, 40.0).0,
-            Ticks::from_seconds(3),
-            "drag right: later in point"
-        );
-        assert_eq!(
-            trim_at_cursor(&a, 60.0, 40.0).0,
-            Ticks::from_seconds(1),
-            "drag left: earlier in point"
-        );
-        assert_eq!(
-            trim_at_cursor(&a, -500.0, 40.0).0,
-            Ticks::ZERO,
-            "cannot pass the start of the video"
-        );
-        assert_eq!(
-            trim_at_cursor(&a, 5_000.0, 40.0).0,
-            Ticks::from_seconds(6) - MIN_TRIM
-        );
-        // The box keeps its right edge and puts the left edge under the cursor.
-        let b = left_trim_box(&a, Ticks::from_seconds(3), 40.0);
-        assert!(
-            (b.x - 140.0).abs() < 1e-3 && (b.x + b.width - 260.0).abs() < 1e-3,
-            "{b:?}"
-        );
-        // Very short: minimum width, right edge still fixed.
-        let b = left_trim_box(&a, Ticks::from_seconds(6) - MIN_TRIM, 40.0);
-        assert_eq!(b.width, MIN_CLIP_WIDTH);
-        assert!((b.x + b.width - 260.0).abs() < 1e-3);
+    fn transition_cap_depends_on_the_neighbour_or_black() {
+        let mut c = cut_photos(&[2, 6]);
+        assert_eq!(transition_cap(&c, 1), Ticks::SECOND);
+        c[1].gap = Ticks::SECOND;
+        assert_eq!(transition_cap(&c, 1), Ticks::from_seconds(3));
+        assert_eq!(transition_cap(&c, 0), Ticks::SECOND);
     }
 
     fn audio(secs: i64, name: &str) -> MediaRef {

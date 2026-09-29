@@ -295,3 +295,33 @@ Things CI cannot verify. Run before tagging a milestone.
       that can be moved; changing the language applies at once; Esc,
       Cmd/Ctrl+W and the title bar close it; quitting from the main window
       also closes it.
+
+## Timeline editing, round 2 (2026-09-29)
+
+- [ ] Two texts in different lanes: dragging one sideways keeps its lane;
+      it stops at a neighbour in the same lane; dragging up / down moves it
+      to another lane when there is room. Upper lanes are drawn on top in
+      the preview.
+- [ ] Right-click empty text track: "Add text here" adds a text at the
+      pointer in that lane. Right-click a text: "Move to lane above / below"
+      (disabled at the edges) and "Remove text".
+- [ ] Right-click a clip that is not selected: it becomes the selection,
+      the menu shows "Select all", "Remove from timeline", "Remove gaps".
+      Right-click empty strip space: "Select all" only.
+- [ ] Drag the end of a photo left: it gets shorter, the next clip stays
+      put and a gap (black in the preview) appears. Drag it right: the gap
+      is used up first, then the later clips move. Photos stop at 0.5 s.
+- [ ] Drag the start of a clip that follows a cut or a gap: its start
+      moves, its end stays. A clip that crossfades in from its neighbour
+      trims as before.
+- [ ] A clip after a gap fades in from black; "Remove gaps" on a selection
+      with gaps closes them in one undo step and the crossfade returns.
+- [ ] Drag a clip within its gap: it moves in place; drag it onto another
+      clip: the insert marker shows and it reorders. Esc during any drag
+      puts everything back.
+- [ ] Drag a transition's end line (zoom in if the line is not grabbable):
+      only the line follows; on release the clips reflow and the inspector
+      shows the new time. Esc cancels.
+- [ ] Clip and music volume sliders stop at 100 %; old projects louder
+      than 100 % open at 100 %.
+- [ ] Alt/Option + wheel over the timeline zooms around the pointer.

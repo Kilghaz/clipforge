@@ -117,8 +117,9 @@ impl FrameSource for TimelineFrames<'_> {
         let key = frame_at(&self.project.clips, t).and_then(|at| {
             let (idx, local) = at.current;
             let clip = &self.project.clips[idx];
+            // Playing in from black (first clip, or after a gap).
             let in_opening =
-                idx == 0 && local < clipforge_core::timeline::opening_overlap(&self.project.clips);
+                local < clipforge_core::timeline::entry_overlap(&self.project.clips, idx);
             // Photos without movement and title cards look the same all through.
             let still = clip.is_still() && clip.motion == clipforge_core::Motion::None;
             (still && at.outgoing.is_none() && !in_opening).then_some((idx, Ticks::ZERO))

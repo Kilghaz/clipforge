@@ -27,7 +27,9 @@ impl Placement {
 /// of either neighbour, so transitions cannot swallow a clip.
 #[must_use]
 pub fn effective_overlap(clips: &[Clip], i: usize) -> Ticks {
-    if i == 0 {
+    // After a gap the clip does not overlap its predecessor; its transition
+    // plays in from black instead (`entry_overlap`).
+    if i == 0 || clips[i].gap > Ticks::ZERO {
         return Ticks::ZERO;
     }
     let wanted = clips[i].transition_in.overlap();
@@ -40,12 +42,21 @@ pub fn effective_overlap(clips: &[Clip], i: usize) -> Ticks {
 /// like any other overlap.
 #[must_use]
 pub fn opening_overlap(clips: &[Clip]) -> Ticks {
-    clips.first().map_or(Ticks::ZERO, |c| {
-        c.transition_in
+    entry_overlap(clips, 0)
+}
+
+/// How long clip `i`'s transition plays in from black: for the first clip
+/// and for a clip after a gap (no neighbour to blend with); zero otherwise.
+#[must_use]
+pub fn entry_overlap(clips: &[Clip], i: usize) -> Ticks {
+    match clips.get(i) {
+        Some(c) if i == 0 || c.gap > Ticks::ZERO => c
+            .transition_in
             .overlap()
             .min(c.duration() / 2)
-            .max(Ticks::ZERO)
-    })
+            .max(Ticks::ZERO),
+        _ => Ticks::ZERO,
+    }
 }
 
 /// Start/end of every clip, accounting for transition overlap.
@@ -54,7 +65,7 @@ pub fn placements(clips: &[Clip]) -> Vec<Placement> {
     let mut out = Vec::with_capacity(clips.len());
     let mut cursor = Ticks::ZERO;
     for (i, clip) in clips.iter().enumerate() {
-        let start = cursor - effective_overlap(clips, i);
+        let start = cursor + clip.gap - effective_overlap(clips, i);
         let end = start + clip.duration();
         out.push(Placement {
             index: i,
@@ -151,6 +162,10 @@ pub fn frame_at(clips: &[Clip], t: Ticks) -> Option<FrameAt> {
     // Latest clip whose start is <= t is the "current" (incoming) clip.
     let idx = places.iter().rposition(|p| p.start <= t)?;
     let p = places[idx];
+    // In a gap: nothing plays (black).
+    if t >= p.end {
+        return None;
+    }
     let current = (idx, t - p.start);
     // Overlap with predecessor?
     if idx > 0 {
@@ -186,6 +201,55 @@ pub fn project_placements(project: &Project) -> Vec<Placement> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gapped(mut c: Clip, secs: i64) -> Clip {
+        c.gap = Ticks::from_seconds(secs);
+        c
+    }
+
+    #[test]
+    fn gaps_push_later_clips_and_show_black() {
+        let clips = vec![photo(2), gapped(photo(3), 1), photo(2)];
+        let s = Ticks::from_seconds;
+        let p = placements(&clips);
+        assert_eq!((p[1].start, p[1].end), (s(3), s(6)));
+        assert_eq!((p[2].start, p[2].end), (s(6), s(8)));
+        assert_eq!(total_duration(&clips), s(8));
+        assert!(
+            frame_at(&clips, Ticks::from_millis(2_500)).is_none(),
+            "the gap is black"
+        );
+        assert_eq!(frame_at(&clips, s(3)).unwrap().current, (1, Ticks::ZERO));
+    }
+
+    #[test]
+    fn after_a_gap_the_transition_comes_from_black() {
+        let clips = vec![
+            photo(4),
+            gapped(with_dissolve(photo(4), 1000), 2),
+            with_dissolve(photo(4), 1000),
+        ];
+        assert_eq!(
+            effective_overlap(&clips, 1),
+            Ticks::ZERO,
+            "no blend across a gap"
+        );
+        assert_eq!(
+            entry_overlap(&clips, 1),
+            Ticks::SECOND,
+            "plays in from black"
+        );
+        assert_eq!(
+            effective_overlap(&clips, 2),
+            Ticks::SECOND,
+            "touching clips blend"
+        );
+        assert_eq!(entry_overlap(&clips, 2), Ticks::ZERO);
+        // During the entry the clip plays alone (no outgoing clip).
+        let at = frame_at(&clips, Ticks::from_millis(6_500)).unwrap();
+        assert_eq!(at.current.0, 1);
+        assert!(at.outgoing.is_none());
+    }
     use crate::ids::MediaId;
     use crate::project::{Transition, TransitionKind};
 

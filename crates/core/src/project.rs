@@ -384,6 +384,10 @@ pub struct Clip {
     /// Ken Burns movement. Only applied to photos.
     #[serde(default)]
     pub motion: Motion,
+    /// Black time before the clip (0 = it touches the previous clip).
+    /// After a gap the clip's transition plays in from black.
+    #[serde(default)]
+    pub gap: Ticks,
 }
 
 fn default_volume() -> u16 {
@@ -395,6 +399,18 @@ fn default_volume() -> u16 {
 pub const MAX_VOLUME_PERCENT: u16 = 100;
 
 impl Clip {
+    /// Sets the length of a photo or colour card (videos are trimmed via
+    /// their in and out points instead); returns whether it applied.
+    pub fn set_still_duration(&mut self, duration: Ticks) -> bool {
+        match &mut self.source {
+            ClipSource::Photo { duration: d } | ClipSource::Title { duration: d, .. } => {
+                *d = duration;
+                true
+            }
+            ClipSource::Video { .. } => false,
+        }
+    }
+
     /// A copy with its own id (Duplicate): same picture, timing, framing,
     /// transition and movement.
     #[must_use]
@@ -418,6 +434,7 @@ impl Clip {
             muted: false,
             volume_percent: 100,
             motion: Motion::None,
+            gap: Ticks::ZERO,
         }
     }
 
@@ -437,6 +454,7 @@ impl Clip {
             muted: false,
             volume_percent: 100,
             motion: Motion::None,
+            gap: Ticks::ZERO,
         }
     }
 
@@ -456,6 +474,7 @@ impl Clip {
             muted: false,
             volume_percent: 100,
             motion: Motion::None,
+            gap: Ticks::ZERO,
         }
     }
 
@@ -634,11 +653,12 @@ impl Project {
                     out_point - in_point
                 }
             };
-            if !length.in_span() || !clip.transition_in.duration.in_span() {
+            if !length.in_span() || !clip.transition_in.duration.in_span() || !clip.gap.in_span() {
                 return Err(format!("clip {i} is longer than a project allows"));
             }
             total = total
                 .checked_add(length.flicks())
+                .and_then(|t| t.checked_add(clip.gap.flicks()))
                 .ok_or_else(|| "the show is longer than a project allows".to_owned())?;
             if !clip.is_title() && !self.media.contains_key(&clip.media) {
                 return Err(format!("clip {i} references unknown media {}", clip.media));
