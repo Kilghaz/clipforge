@@ -805,7 +805,8 @@ impl GpuCompositor {
         hdr: bool,
     ) {
         let mut draws = Vec::new();
-        for item in project.texts.iter().filter(|i| i.visible_at(t)) {
+        // Upper lanes are drawn on top.
+        for item in clipforge_core::text::paint_order(&project.texts, t) {
             let Some(img) = self.text.image(item, (w, h)) else {
                 continue;
             };

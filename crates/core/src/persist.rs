@@ -29,6 +29,11 @@ impl Project {
     pub fn from_json(json: &str) -> Result<Project, PersistError> {
         let mut value: serde_json::Value = serde_json::from_str(json)?;
         let captions = take_legacy_captions(&mut value);
+        // Texts from before lanes were stored get the rows they showed.
+        let needs_lanes = value
+            .get("texts")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|a| a.iter().any(|t| t.get("lane").is_none()));
         sizes_to_points(&mut value);
         let mut project: Project = serde_json::from_value(value)?;
         if project.version > PROJECT_FORMAT_VERSION {
@@ -42,7 +47,11 @@ impl Project {
         // The migrations compute timeline positions: only on a project that
         // is sound (found by fuzzing: a huge duration overflowed here).
         project.validate().map_err(PersistError::Invalid)?;
+        let migrated_captions = !captions.is_empty();
         captions_to_texts(&mut project, captions);
+        if needs_lanes || migrated_captions {
+            crate::text::assign_lanes(&mut project.texts);
+        }
         let project = migrate(project);
         project.validate().map_err(PersistError::Invalid)?;
         Ok(project)
@@ -166,6 +175,32 @@ fn migrate(mut project: Project) -> Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn texts_without_lanes_get_the_rows_they_showed() {
+        let mut p = Project::new();
+        for (start, len) in [(0, 4), (2, 4), (5, 2)] {
+            p.texts.push(crate::TextItem::new(
+                "t",
+                Ticks::from_seconds(start),
+                Ticks::from_seconds(len),
+            ));
+        }
+        let mut v: serde_json::Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
+        for t in v["texts"].as_array_mut().unwrap() {
+            t.as_object_mut().unwrap().remove("lane");
+        }
+        let back = Project::from_json(&v.to_string()).unwrap();
+        assert_eq!(
+            back.texts.iter().map(|t| t.lane).collect::<Vec<_>>(),
+            [0, 1, 0]
+        );
+        // Stored lanes are kept as they are.
+        let mut q = back.clone();
+        q.texts[2].lane = 3;
+        let again = Project::from_json(&q.to_json().unwrap()).unwrap();
+        assert_eq!(again.texts[2].lane, 3);
+    }
 
     #[test]
     fn volumes_above_100_percent_load_as_100() {

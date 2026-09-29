@@ -416,9 +416,13 @@ impl EditorController {
         on!(on_text_lane_navigate, |i, forward| i
             .text_lane_navigate(forward));
         on!(on_text_lane_activate, |i| i.text_lane_activate());
-        on!(on_text_lane_pressed, |i, idx, shift, toggle, code, x| i
-            .text_lane_pressed(idx, shift, toggle, code, x));
-        on!(on_text_lane_dragged, |i, x| i.text_lane_dragged(x));
+        on!(
+            on_text_lane_pressed,
+            |i, idx, shift, toggle, code, x, lane| i
+                .text_lane_pressed(idx, shift, toggle, code, x, lane)
+        );
+        on!(on_text_lane_dragged, |i, x, lane| i
+            .text_lane_dragged(x, lane));
         on!(on_text_released, |i| i.text_released());
         on!(on_text_lane_double_clicked, |i, x| i
             .text_lane_double_clicked(x));

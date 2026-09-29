@@ -82,7 +82,8 @@ impl Compositor {
     ) -> Frame {
         let mut frame = self.render_clips(project, t, quality, sources);
         let size = (frame.width, frame.height);
-        for item in project.texts.iter().filter(|i| i.visible_at(t)) {
+        // Upper lanes are drawn on top.
+        for item in clipforge_core::text::paint_order(&project.texts, t) {
             if let Some(img) = self.text.image(item, size)
                 && let Some(d) = text_draw(item, &img, t, size)
             {

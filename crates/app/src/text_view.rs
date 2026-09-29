@@ -1,44 +1,19 @@
 //! Pure view logic for the text track (docs/ux/decisions/m5b-text-track.md):
 //! lane layout, preview geometry and the drag gestures. No Slint here.
 
-use clipforge_core::text::{FRAME_UNITS, TextItem, TextStyle};
+use clipforge_core::text::{
+    FRAME_UNITS, MAX_LANES, TextItem, TextStyle, first_free_lane, lane_free,
+};
 use clipforge_core::{Clip, Ticks};
 
 use crate::editor_view::{ClipBox, x_at_time};
 
-/// Rows the text lane shows at most; further overlaps share the last row.
-pub(crate) const MAX_TEXT_ROWS: usize = 3;
 /// Snap distance, in frame units.
 pub(crate) const SNAP_UNITS: i32 = 120;
 /// Safe margin from the frame edges (5 %), in frame units.
 pub(crate) const SAFE_MARGIN: i32 = 500;
 /// Length of a new text.
 pub(crate) const NEW_TEXT_DURATION: Ticks = Ticks::from_seconds(4);
-
-/// Row per text so overlapping items do not hide each other: the first row
-/// whose last item ends before this one starts (in timeline order).
-#[must_use]
-pub(crate) fn text_rows(texts: &[TextItem]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..texts.len()).collect();
-    order.sort_by_key(|&i| (texts[i].start, i));
-    let mut row_end: Vec<Ticks> = Vec::new();
-    let mut rows = vec![0; texts.len()];
-    for i in order {
-        let t = &texts[i];
-        let row = row_end
-            .iter()
-            .position(|end| *end <= t.start)
-            .unwrap_or(row_end.len())
-            .min(MAX_TEXT_ROWS - 1);
-        if row == row_end.len() {
-            row_end.push(t.end());
-        } else {
-            row_end[row] = row_end[row].max(t.end());
-        }
-        rows[i] = row;
-    }
-    rows
-}
 
 /// One text on the lane.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,7 +33,6 @@ pub(crate) fn text_blocks(
     clips: &[Clip],
     boxes: &[ClipBox],
 ) -> (Vec<TextBlock>, usize) {
-    let rows = text_rows(texts);
     let blocks = texts
         .iter()
         .enumerate()
@@ -69,12 +43,16 @@ pub(crate) fn text_blocks(
                 index: i,
                 x,
                 width: (end - x).max(24.0),
-                row: rows[i],
+                row: usize::from(t.lane),
                 title: t.text.lines().next().unwrap_or_default().to_owned(),
             }
         })
         .collect();
-    let used = rows.iter().max().map_or(1, |r| r + 1);
+    let used = texts
+        .iter()
+        .map(|t| usize::from(t.lane) + 1)
+        .max()
+        .unwrap_or(1);
     (blocks, used)
 }
 
@@ -260,6 +238,71 @@ pub(crate) fn lane_drag(orig: &TextItem, gesture: LaneGesture, dt: Ticks) -> Tex
     t
 }
 
+/// Clamps a lane drag's time delta so no dragged text runs into a text of
+/// its lane that is not dragged (they stop at their neighbours) and none
+/// starts before 0. `moving` are the dragged texts as they were.
+#[must_use]
+pub(crate) fn clamp_lane_drag(
+    texts: &[TextItem],
+    moving: &[(usize, TextItem)],
+    gesture: LaneGesture,
+    dt: Ticks,
+) -> Ticks {
+    let ids: Vec<usize> = moving.iter().map(|(i, _)| *i).collect();
+    let mut dt = dt;
+    for (_, orig) in moving {
+        let others = texts
+            .iter()
+            .enumerate()
+            .filter(|(i, t)| t.lane == orig.lane && !ids.contains(i))
+            .map(|(_, t)| t);
+        // Room on either side of the text as it was.
+        let left = others
+            .clone()
+            .filter(|t| t.end() <= orig.start)
+            .map(TextItem::end)
+            .max()
+            .unwrap_or(Ticks::ZERO);
+        let right = others
+            .filter(|t| t.start >= orig.end())
+            .map(|t| t.start)
+            .min();
+        match gesture {
+            LaneGesture::Move => {
+                dt = dt.max(left - orig.start);
+                if let Some(r) = right {
+                    dt = dt.min(r - orig.end());
+                }
+            }
+            LaneGesture::Start => dt = dt.max(left - orig.start),
+            LaneGesture::End => {
+                if let Some(r) = right {
+                    dt = dt.min(r - orig.end());
+                }
+            }
+        }
+    }
+    dt
+}
+
+/// New lanes for the dragged texts shifted by `delta` lanes, if every one
+/// of them fits there (in range and free over its time); `None` keeps them.
+#[must_use]
+pub(crate) fn shift_lanes(
+    texts: &[TextItem],
+    moving: &[(usize, TextItem)],
+    delta: i32,
+) -> Option<Vec<u8>> {
+    let ids: Vec<usize> = moving.iter().map(|(i, _)| *i).collect();
+    moving
+        .iter()
+        .map(|(_, t)| {
+            let lane = u8::try_from(i32::from(t.lane) + delta).ok()?;
+            (lane < MAX_LANES && lane_free(texts, lane, t.start, t.end(), &ids)).then_some(lane)
+        })
+        .collect()
+}
+
 /// Font families for the picker's query: those starting with it first,
 /// then those containing it (case-insensitive), each group in list order.
 #[must_use]
@@ -283,13 +326,26 @@ pub(crate) fn font_matches(families: &[String], query: &str) -> Vec<String> {
 
 /// A new text at the playhead (or at 0 past the end of the show).
 #[must_use]
-pub(crate) fn new_text(text: &str, playhead: Ticks, show_end: Ticks) -> TextItem {
+pub(crate) fn new_text(
+    text: &str,
+    playhead: Ticks,
+    show_end: Ticks,
+    texts: &[TextItem],
+) -> TextItem {
     let start = if playhead < show_end {
         playhead
     } else {
         Ticks::ZERO
     };
-    TextItem::new(text, start, NEW_TEXT_DURATION)
+    new_text_at(text, start, texts)
+}
+
+/// A new text at `start` in the first lane that is free for it.
+#[must_use]
+pub(crate) fn new_text_at(text: &str, start: Ticks, texts: &[TextItem]) -> TextItem {
+    let mut item = TextItem::new(text, start, NEW_TEXT_DURATION);
+    item.lane = first_free_lane(texts, start, item.end());
+    item
 }
 
 #[cfg(test)]
@@ -305,13 +361,80 @@ mod tests {
         )
     }
 
+    fn in_lane(start: i64, secs: i64, lane: u8) -> TextItem {
+        let mut t = text(start, secs);
+        t.lane = lane;
+        t
+    }
+
     #[test]
-    fn text_rows_stack_overlapping_items() {
-        let texts = vec![text(0, 4), text(2, 4), text(4, 2), text(3, 5), text(3, 5)];
-        // 0: row 0; 1 overlaps → row 1; 2 starts when 0 ends → row 0;
-        // 3 overlaps both → row 2; 4 would need row 3 → shares row 2.
-        assert_eq!(text_rows(&texts), vec![0, 1, 0, 2, 2]);
-        assert!(text_rows(&[]).is_empty());
+    fn a_dragged_text_stops_at_its_neighbours_in_the_lane() {
+        let s = Ticks::from_seconds;
+        // Lane 0: 0–2, [4–6 dragged], 9–10; lane 1: 6–8 does not block.
+        let texts = vec![
+            in_lane(0, 2, 0),
+            in_lane(4, 2, 0),
+            in_lane(9, 1, 0),
+            in_lane(6, 2, 1),
+        ];
+        let moving = vec![(1, texts[1].clone())];
+        assert_eq!(
+            clamp_lane_drag(&texts, &moving, LaneGesture::Move, s(10)),
+            s(3),
+            "stops at 9"
+        );
+        assert_eq!(
+            clamp_lane_drag(&texts, &moving, LaneGesture::Move, s(-9)),
+            s(-2),
+            "stops at 2"
+        );
+        assert_eq!(
+            clamp_lane_drag(&texts, &moving, LaneGesture::Move, s(1)),
+            s(1)
+        );
+        assert_eq!(
+            clamp_lane_drag(&texts, &moving, LaneGesture::End, s(9)),
+            s(3)
+        );
+        assert_eq!(
+            clamp_lane_drag(&texts, &moving, LaneGesture::Start, s(-9)),
+            s(-2)
+        );
+        // Two dragged texts in formation: the tighter limit wins.
+        let both = vec![(0, texts[0].clone()), (1, texts[1].clone())];
+        assert_eq!(
+            clamp_lane_drag(&texts, &both, LaneGesture::Move, s(-5)),
+            Ticks::ZERO,
+            "0 stops at the start"
+        );
+    }
+
+    #[test]
+    fn texts_change_lanes_only_where_they_fit() {
+        let texts = vec![in_lane(0, 4, 0), in_lane(2, 4, 1), in_lane(8, 2, 1)];
+        let moving = vec![(0, texts[0].clone())];
+        assert_eq!(
+            shift_lanes(&texts, &moving, 1),
+            None,
+            "lane 1 is taken at 2–4"
+        );
+        assert_eq!(shift_lanes(&texts, &moving, 2), Some(vec![2]));
+        assert_eq!(
+            shift_lanes(&texts, &moving, -1),
+            None,
+            "no lane above the top"
+        );
+        let last = vec![(2, texts[2].clone())];
+        assert_eq!(shift_lanes(&texts, &last, -1), Some(vec![0]));
+        assert_eq!(shift_lanes(&texts, &last, i32::from(MAX_LANES)), None);
+    }
+
+    #[test]
+    fn new_texts_go_to_the_first_free_lane() {
+        let texts = vec![in_lane(0, 10, 0), in_lane(0, 3, 1)];
+        assert_eq!(new_text_at("x", Ticks::from_seconds(1), &texts).lane, 2);
+        assert_eq!(new_text_at("x", Ticks::from_seconds(4), &texts).lane, 1);
+        assert_eq!(new_text_at("x", Ticks::from_seconds(20), &texts).lane, 0);
     }
 
     #[test]
@@ -320,7 +443,7 @@ mod tests {
             .map(|_| Clip::photo(MediaId::new(), Ticks::from_seconds(4)))
             .collect();
         let boxes = crate::editor_view::layout(&clips, 20.0);
-        let (blocks, rows) = text_blocks(&[text(2, 4), text(3, 1)], &clips, &boxes);
+        let (blocks, rows) = text_blocks(&[text(2, 4), in_lane(3, 1, 1)], &clips, &boxes);
         assert_eq!(
             (blocks[0].x, blocks[0].width, blocks[0].row),
             (40.0, 80.0, 0)
@@ -492,10 +615,13 @@ mod tests {
     fn new_text_starts_at_the_playhead() {
         let end = Ticks::from_seconds(10);
         assert_eq!(
-            new_text("Hi", Ticks::from_seconds(3), end).start,
+            new_text("Hi", Ticks::from_seconds(3), end, &[]).start,
             Ticks::from_seconds(3)
         );
-        assert_eq!(new_text("Hi", end, end).start, Ticks::ZERO);
-        assert_eq!(new_text("Hi", Ticks::ZERO, end).duration, NEW_TEXT_DURATION);
+        assert_eq!(new_text("Hi", end, end, &[]).start, Ticks::ZERO);
+        assert_eq!(
+            new_text("Hi", Ticks::ZERO, end, &[]).duration,
+            NEW_TEXT_DURATION
+        );
     }
 }

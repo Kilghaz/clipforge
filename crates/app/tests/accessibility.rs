@@ -167,5 +167,9 @@ fn every_settings_window_control_has_an_accessible_name() {
     w.window().set_size(slint::LogicalSize::new(520.0, 400.0));
     w.show().unwrap();
     let missing = unnamed(&w);
-    assert!(missing.is_empty(), "controls without a name:\n{}", missing.join("\n"));
+    assert!(
+        missing.is_empty(),
+        "controls without a name:\n{}",
+        missing.join("\n")
+    );
 }

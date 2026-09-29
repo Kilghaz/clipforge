@@ -245,6 +245,58 @@ pub struct TextItem {
     pub enter: TextAnimation,
     #[serde(default)]
     pub exit: TextAnimation,
+    /// Row on the text track, 0 at the top. Texts in one lane never overlap
+    /// in time; upper lanes are drawn on top.
+    #[serde(default)]
+    pub lane: u8,
+}
+
+/// Lanes on the text track at most.
+pub const MAX_LANES: u8 = 8;
+
+/// Whether `lane` is free over `start..end`, ignoring the texts at `except`.
+#[must_use]
+pub fn lane_free(texts: &[TextItem], lane: u8, start: Ticks, end: Ticks, except: &[usize]) -> bool {
+    texts
+        .iter()
+        .enumerate()
+        .filter(|(i, t)| t.lane == lane && !except.contains(i))
+        .all(|(_, t)| t.end() <= start || t.start >= end)
+}
+
+/// The first lane free over `start..end` (a new one below the others if
+/// none is; the last allowed lane when all are taken).
+#[must_use]
+pub fn first_free_lane(texts: &[TextItem], start: Ticks, end: Ticks) -> u8 {
+    (0..MAX_LANES)
+        .find(|l| lane_free(texts, *l, start, end, &[]))
+        .unwrap_or(MAX_LANES - 1)
+}
+
+/// Gives every text a lane, in timeline order, each in the first lane that
+/// is free (for projects written before lanes were stored).
+pub fn assign_lanes(texts: &mut [TextItem]) {
+    let mut order: Vec<usize> = (0..texts.len()).collect();
+    order.sort_by_key(|&i| (texts[i].start, i));
+    for t in texts.iter_mut() {
+        t.lane = MAX_LANES; // not placed yet
+    }
+    for i in order {
+        let (start, end) = (texts[i].start, texts[i].end());
+        let lane = (0..MAX_LANES)
+            .find(|l| lane_free(texts, *l, start, end, &[i]))
+            .unwrap_or(MAX_LANES - 1);
+        texts[i].lane = lane;
+    }
+}
+
+/// Texts on screen at `t` in drawing order: lower lanes first, so the top
+/// lane ends up on top; within a lane, track order.
+#[must_use]
+pub fn paint_order(texts: &[TextItem], t: Ticks) -> Vec<&TextItem> {
+    let mut visible: Vec<&TextItem> = texts.iter().filter(|i| i.visible_at(t)).collect();
+    visible.sort_by_key(|i| std::cmp::Reverse(i.lane));
+    visible
 }
 
 impl TextItem {
@@ -265,6 +317,7 @@ impl TextItem {
             style: TextStyle::default(),
             enter: TextAnimation::default(),
             exit: TextAnimation::default(),
+            lane: 0,
         }
     }
 
@@ -317,6 +370,9 @@ impl TextItem {
         if !self.start.in_span() || !self.duration.in_span() {
             return Err("text time out of range".to_owned());
         }
+        if self.lane >= MAX_LANES {
+            return Err("lane out of range".to_owned());
+        }
         if !self.enter.duration.in_span() || !self.exit.duration.in_span() {
             return Err("animation out of range".to_owned());
         }
@@ -335,6 +391,42 @@ pub struct TextPhase {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at(start: i64, len: i64, lane: u8) -> TextItem {
+        let mut t = TextItem::new("t", Ticks::from_seconds(start), Ticks::from_seconds(len));
+        t.lane = lane;
+        t
+    }
+
+    #[test]
+    fn lanes_are_assigned_like_the_old_rows_and_checked_for_room() {
+        let mut texts = vec![at(0, 4, 0), at(2, 4, 0), at(5, 2, 0), at(3, 1, 0)];
+        assign_lanes(&mut texts);
+        assert_eq!(
+            texts.iter().map(|t| t.lane).collect::<Vec<_>>(),
+            [0, 1, 0, 2]
+        );
+        let s = Ticks::from_seconds;
+        assert!(!lane_free(&texts, 0, s(1), s(2), &[]));
+        assert!(
+            lane_free(&texts, 0, s(1), s(2), &[0]),
+            "ignoring the text itself"
+        );
+        assert!(lane_free(&texts, 0, s(4), s(5), &[]), "touching is fine");
+        assert_eq!(first_free_lane(&texts, s(3), s(4)), 3);
+        assert_eq!(first_free_lane(&texts, s(9), s(10)), 0);
+    }
+
+    #[test]
+    fn the_top_lane_is_drawn_last() {
+        let texts = vec![at(0, 4, 0), at(0, 4, 2), at(0, 4, 1)];
+        let order: Vec<u8> = paint_order(&texts, Ticks::SECOND)
+            .iter()
+            .map(|t| t.lane)
+            .collect();
+        assert_eq!(order, [2, 1, 0]);
+        assert!(paint_order(&texts, Ticks::from_seconds(9)).is_empty());
+    }
 
     #[test]
     fn a_text_is_visible_over_its_span_only() {

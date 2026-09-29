@@ -130,9 +130,9 @@ fn dragging_a_text_block_or_its_edge_in_a_long_timeline_reaches_the_text() {
     }])));
     let events = Rc::new(RefCell::new(Vec::new()));
     let e = Rc::clone(&events);
-    s.on_text_lane_pressed(move |_, _, _, code, _| e.borrow_mut().push(format!("press {code}")));
+    s.on_text_lane_pressed(move |_, _, _, code, _, _| e.borrow_mut().push(format!("press {code}")));
     let e = Rc::clone(&events);
-    s.on_text_lane_dragged(move |_| e.borrow_mut().push("move".to_owned()));
+    s.on_text_lane_dragged(move |_, _| e.borrow_mut().push("move".to_owned()));
     let block = only(
         ElementHandle::find_by_accessible_label(&w, "Summer"),
         "text block",

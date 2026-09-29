@@ -259,8 +259,10 @@ export global EditorState {
     callback text-lane-navigate(bool);
     callback text-lane-activate();
     /// Lane press: text index, shift, ctrl/cmd, part (0 body, 1 left edge, 2 right edge), strip x.
-    callback text-lane-pressed(int, bool, bool, int, float);
-    callback text-lane-dragged(float);
+    // Press / drag on the text track: index, modifiers, handle, x and the
+    // lane under the pointer.
+    callback text-lane-pressed(int, bool, bool, int, float, int);
+    callback text-lane-dragged(float, int);
     callback text-lane-double-clicked(float);
     /// End of a lane or preview drag.
     callback text-released();
@@ -553,9 +555,10 @@ export component TextLane inherits Rectangle {
             double-clicked => { EditorState.preview-text-double-clicked(b.index); }
             pointer-event(e) => {
                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                    EditorState.text-lane-pressed(b.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta, 0, b.x + self.mouse-x / 1px);
+                    EditorState.text-lane-pressed(b.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta, 0, b.x + self.mouse-x / 1px, b.row);
                 } else if e.kind == PointerEventKind.move && self.pressed {
-                    EditorState.text-lane-dragged(b.x + self.mouse-x / 1px);
+                    // The lane under the pointer (rows are row-height tall).
+                    EditorState.text-lane-dragged(b.x + self.mouse-x / 1px, floor((b.row * root.row-height + 2px + self.mouse-y) / root.row-height));
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
                     EditorState.text-released();
                 }
@@ -567,9 +570,9 @@ export component TextLane inherits Rectangle {
             mouse-cursor: col-resize;
             pointer-event(e) => {
                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                    EditorState.text-lane-pressed(b.index, false, false, edge + 1, b.x + self.x / 1px + self.mouse-x / 1px);
+                    EditorState.text-lane-pressed(b.index, false, false, edge + 1, b.x + self.x / 1px + self.mouse-x / 1px, b.row);
                 } else if e.kind == PointerEventKind.move && self.pressed {
-                    EditorState.text-lane-dragged(b.x + self.x / 1px + self.mouse-x / 1px);
+                    EditorState.text-lane-dragged(b.x + self.x / 1px + self.mouse-x / 1px, b.row);
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
                     EditorState.text-released();
                 }

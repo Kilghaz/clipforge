@@ -110,6 +110,7 @@ impl Inner {
             &placeholder,
             self.playhead,
             total_duration(&self.project.clips),
+            &self.project.texts,
         );
         self.insert_text(item, true);
     }
@@ -122,7 +123,7 @@ impl Inner {
             .state()
             .map(|w| w.global::<Strings>().get_new_text().to_string())
             .unwrap_or_default();
-        let item = TextItem::new(placeholder, t, text_view::NEW_TEXT_DURATION);
+        let item = text_view::new_text_at(&placeholder, t, &self.project.texts);
         self.insert_text(item, true);
     }
 
@@ -172,6 +173,7 @@ impl Inner {
         toggle: bool,
         code: i32,
         x: f32,
+        lane: i32,
     ) {
         let Ok(index) = usize::try_from(index) else {
             return;
@@ -185,7 +187,8 @@ impl Inner {
             .collect();
         self.text_drag = Some(TextDrag {
             kind: DragKind::Lane(LaneGesture::from_code(code)),
-            start: (x, 0.0),
+            #[allow(clippy::cast_precision_loss)]
+            start: (x, lane as f32),
             current: originals.clone(),
             originals,
         });
@@ -198,7 +201,7 @@ impl Inner {
         self.sync_all();
     }
 
-    pub(super) fn text_lane_dragged(&mut self, x: f32) {
+    pub(super) fn text_lane_dragged(&mut self, x: f32, lane: i32) {
         let Some(drag) = self.text_drag.as_mut() else {
             return;
         };
@@ -209,10 +212,33 @@ impl Inner {
         let clips = &self.project.clips;
         let dt = editor_view::time_at_x(clips, &boxes, x)
             - editor_view::time_at_x(clips, &boxes, drag.start.0);
+        // Texts stay in their lane and stop at their neighbours there; a
+        // body drag up or down moves them to another lane where they fit.
+        let texts = &self.project.texts;
+        let dt = text_view::clamp_lane_drag(texts, &drag.originals, gesture, dt);
+        #[allow(clippy::cast_possible_truncation)]
+        let delta = lane - drag.start.1 as i32;
+        let lanes = (gesture == LaneGesture::Move && delta != 0)
+            .then(|| {
+                let shifted: Vec<(usize, TextItem)> = drag
+                    .originals
+                    .iter()
+                    .map(|(i, t)| (*i, text_view::lane_drag(t, gesture, dt)))
+                    .collect();
+                text_view::shift_lanes(texts, &shifted, delta)
+            })
+            .flatten();
         drag.current = drag
             .originals
             .iter()
-            .map(|(i, t)| (*i, text_view::lane_drag(t, gesture, dt)))
+            .enumerate()
+            .map(|(k, (i, t))| {
+                let mut moved = text_view::lane_drag(t, gesture, dt);
+                if let Some(l) = lanes.as_ref().and_then(|l| l.get(k)) {
+                    moved.lane = *l;
+                }
+                (*i, moved)
+            })
             .collect();
         self.preview_dirty = true;
         self.refresh_texts();
@@ -691,10 +717,16 @@ impl Inner {
         let frame =
             clipforge_render::RenderQuality::Preview.frame_size(self.project.settings.aspect);
         let (fw, fh) = (f64::from(frame.0), f64::from(frame.1));
-        let visible: Vec<PreviewText> = texts
+        // Drawing order: lower lanes first, so the top lane's box lies on
+        // top for clicks as it does in the picture.
+        let mut order: Vec<(usize, &TextItem)> = texts
             .iter()
             .enumerate()
             .filter(|(_, t)| t.visible_at(self.playhead))
+            .collect();
+        order.sort_by_key(|(_, t)| std::cmp::Reverse(t.lane));
+        let visible: Vec<PreviewText> = order
+            .into_iter()
             .map(|(i, t)| {
                 let b = self.measure().hit_box(t, frame);
                 #[allow(clippy::cast_possible_truncation)]
