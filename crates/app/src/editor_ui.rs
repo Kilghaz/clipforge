@@ -143,6 +143,12 @@ struct ExportRun {
 }
 
 struct Inner {
+    /// The app-managed projects folder (ADR-0014).
+    store: Rc<crate::projects::ProjectStore>,
+    /// Shows the project browser (File > Open, Close project, startup).
+    show_browser: Option<Rc<dyn Fn()>>,
+    /// Nothing could be reopened at startup: the browser should show.
+    startup_browser: bool,
     /// Library hook: the media the project uses (badge, "Unused only").
     used_hook: Option<Rc<dyn Fn(std::collections::HashSet<MediaId>)>>,
     window: slint::Weak<MainWindow>,
@@ -239,6 +245,7 @@ impl EditorController {
             .ok()
             .and_then(|text| session::Session::decode(&text));
         let recovered_work = restored.is_some();
+        let restored_ok = restored.is_some();
         if let Some((s, p)) = restored {
             info!(clips = p.clips.len(), crashed, "resumed the last session");
             project = p;
@@ -247,6 +254,31 @@ impl EditorController {
             if s.unsaved {
                 history.mark_unsaved();
             }
+        }
+        // Projects live in the managed folder (ADR-0014).
+        let store = Rc::new(
+            crate::projects::ProjectStore::new(dirs.data.join("projects")).unwrap_or_else(|e| {
+                warn!(error = %e, "cannot create the projects folder");
+                crate::projects::ProjectStore::fallback(dirs.data.clone())
+            }),
+        );
+        // A session from before managed projects points elsewhere: copy it in.
+        if let Some(path) = project_path.clone()
+            && path.is_file()
+            && !store.is_managed(&path)
+        {
+            match store.import(&path, session::now_ms()) {
+                Ok(p) => project_path = Some(p),
+                Err(e) => warn!(error = %e, "cannot copy the project into the projects folder"),
+            }
+        }
+        let startup_browser =
+            crate::projects::startup(restored_ok.then_some((&project_path, &project)))
+                == crate::projects::Startup::Browser;
+        if startup_browser {
+            project = Project::new();
+            project_path = None;
+            history = History::new();
         }
         if crashed {
             let report = session::latest_crash_report(&dirs.data, saved_at_ms);
@@ -280,6 +312,9 @@ impl EditorController {
                 .set_macos(cfg!(target_os = "macos"));
         }
         let inner = Rc::new(RefCell::new(Inner {
+            store,
+            show_browser: None,
+            startup_browser,
             used_hook: None,
             window: window.as_weak(),
             library,
@@ -391,6 +426,38 @@ impl EditorController {
         on!(on_pause, |i| i.set_playing(false));
         on!(on_play, |i| i.set_playing(true));
         on!(on_new_project, |i| i.new_project());
+        on!(on_close_project, |i| i.close_project());
+        on!(on_project_name_edited, |i, t| {
+            let title = t.trim().to_owned();
+            if title != i.project.name {
+                let event_date_ms = i.project.event_date_ms;
+                i.apply(Command::SetProjectInfo {
+                    title,
+                    event_date_ms,
+                });
+            }
+        });
+        on!(on_project_event_picked, |i, y, m, d| {
+            let ms = crate::format::unix_ms_utc(
+                i64::from(y),
+                u32::try_from(m).unwrap_or(1),
+                u32::try_from(d).unwrap_or(1),
+                12,
+                0,
+            );
+            let title = i.project.name.clone();
+            i.apply(Command::SetProjectInfo {
+                title,
+                event_date_ms: Some(ms),
+            });
+        });
+        on!(on_project_event_cleared, |i| {
+            let title = i.project.name.clone();
+            i.apply(Command::SetProjectInfo {
+                title,
+                event_date_ms: None,
+            });
+        });
         on!(on_open_project, |i| i.open_project());
         on!(on_save_project, |i| {
             i.save_project(false);
@@ -550,6 +617,64 @@ impl EditorController {
         Rc::new(move |refs| inner.borrow_mut().media_fixed(refs))
     }
 
+    /// The projects folder, shared with the project browser.
+    pub(crate) fn store(&self) -> Rc<crate::projects::ProjectStore> {
+        Rc::clone(&self.inner.borrow().store)
+    }
+
+    /// Whether the browser should show at startup (nothing to reopen).
+    pub(crate) fn wants_browser_at_start(&self) -> bool {
+        self.inner.borrow().startup_browser
+    }
+
+    /// Connects the project browser.
+    pub(crate) fn connect_browser(&self, show: Rc<dyn Fn()>) {
+        self.inner.borrow_mut().show_browser = Some(show);
+    }
+
+    /// Browser actions on the editor.
+    pub(crate) fn project_handles(&self) -> ProjectHandles {
+        let open = Rc::clone(&self.inner);
+        let new = Rc::clone(&self.inner);
+        let current = Rc::clone(&self.inner);
+        let forget = Rc::clone(&self.inner);
+        let retitle = Rc::clone(&self.inner);
+        ProjectHandles {
+            retitle: Rc::new(move |title| {
+                let mut i = retitle.borrow_mut();
+                let event_date_ms = i.project.event_date_ms;
+                i.apply(Command::SetProjectInfo {
+                    title,
+                    event_date_ms,
+                });
+                i.save_managed();
+            }),
+            open: Rc::new(move |path| open.borrow_mut().open_project_path(path)),
+            new: Rc::new(move || new.borrow_mut().new_project()),
+            current: Rc::new(move || {
+                current
+                    .try_borrow()
+                    .ok()
+                    .and_then(|i| i.project_path.clone())
+            }),
+            flush: {
+                let inner = Rc::clone(&self.inner);
+                Rc::new(move || {
+                    if let Ok(mut i) = inner.try_borrow_mut() {
+                        i.save_managed();
+                    }
+                })
+            },
+            deleted: Rc::new(move |path| {
+                let mut i = forget.borrow_mut();
+                if i.project_path.as_deref() == Some(path.as_path()) {
+                    i.project_path = None;
+                    i.new_project();
+                }
+            }),
+        }
+    }
+
     /// Where to report the media the project uses.
     pub(crate) fn connect_used(&self, hook: Rc<dyn Fn(std::collections::HashSet<MediaId>)>) {
         let mut i = self.inner.borrow_mut();
@@ -571,6 +696,20 @@ impl EditorController {
     pub(crate) fn flush_autosave(&self) {
         self.inner.borrow_mut().autosave();
     }
+}
+
+/// What the project browser can do to the editor.
+pub(crate) struct ProjectHandles {
+    pub open: Rc<dyn Fn(PathBuf)>,
+    pub new: Rc<dyn Fn()>,
+    /// The open project's file, if it has one.
+    pub current: Rc<dyn Fn() -> Option<PathBuf>>,
+    /// Saves the open project now (before the browser reads the folder).
+    pub flush: Rc<dyn Fn()>,
+    /// A project file was deleted in the browser.
+    pub deleted: Rc<dyn Fn(PathBuf)>,
+    /// Renames the open project (undoable in the editor).
+    pub retitle: Rc<dyn Fn(String)>,
 }
 
 impl Inner {
@@ -1841,17 +1980,43 @@ impl Inner {
     fn sync_project(&self) {
         let Some(w) = self.state() else { return };
         let s = w.global::<EditorState>();
-        let title = self
-            .project_path
-            .as_ref()
-            .and_then(|p| p.file_stem().map(|n| n.to_string_lossy().into_owned()))
-            .unwrap_or_else(|| {
-                w.global::<crate::ui::Strings>()
-                    .get_untitled_project()
-                    .to_string()
-            });
+        let title = if self.project.name.is_empty() {
+            w.global::<crate::ui::Strings>()
+                .get_untitled_project()
+                .to_string()
+        } else {
+            self.project.name.clone()
+        };
         s.set_project_title(title.into());
-        s.set_dirty(self.history.is_dirty());
+        s.set_project_name(self.project.name.clone().into());
+        let event = self
+            .project
+            .event_date_ms
+            .or_else(|| self.project.earliest_capture_ms());
+        s.set_project_event_suggested(self.project.event_date_ms.is_none());
+        s.set_project_event_text(
+            event
+                .map(crate::format::date_utc)
+                .unwrap_or_default()
+                .into(),
+        );
+        let (y, m, d, _, _) = crate::format::civil_utc(event.unwrap_or_else(session::now_ms));
+        s.set_project_event_date(crate::ui::Date {
+            year: i32::try_from(y).unwrap_or(2026),
+            month: i32::try_from(m).unwrap_or(1),
+            day: i32::try_from(d).unwrap_or(1),
+        });
+        let dated = |ms: i64| {
+            if ms > 0 {
+                crate::format::date_utc(ms)
+            } else {
+                String::new()
+            }
+        };
+        s.set_project_created_text(dated(self.project.created_at_ms).into());
+        s.set_project_edited_text(dated(self.project.modified_at_ms).into());
+        // Saved automatically (ADR-0014): no "unsaved" dot.
+        s.set_dirty(false);
         s.set_can_undo(self.history.can_undo());
         s.set_can_redo(self.history.can_redo());
         self.export_refresh();
@@ -1863,7 +2028,32 @@ impl Inner {
         self.dirs.data.join(session::SESSION_FILE)
     }
 
+    /// Writes the project into its file in the projects folder; a new
+    /// project gets a file once it has content.
+    fn save_managed(&mut self) {
+        if self.project_path.is_none() && crate::projects::is_empty(&self.project) {
+            return;
+        }
+        let path = match &self.project_path {
+            Some(p) if self.store.is_managed(p) => p.clone(),
+            _ => self.store.new_path(),
+        };
+        match self.store.save(&path, &mut self.project, session::now_ms()) {
+            Ok(()) => {
+                self.project_path = Some(path);
+                self.history.mark_saved();
+            }
+            Err(e) => {
+                warn!(error = %e, "save failed");
+                if let Some(w) = self.state() {
+                    w.global::<EditorState>().set_status_text(e.into());
+                }
+            }
+        }
+    }
+
     fn autosave(&mut self) {
+        self.save_managed();
         self.dirty_since = None;
         let session = session::Session::new(
             &self.project,
@@ -1891,6 +2081,7 @@ impl Inner {
     }
 
     fn new_project(&mut self) {
+        self.save_managed();
         self.project = Project::new();
         self.history.clear();
         self.selection.clear();
@@ -1902,17 +2093,41 @@ impl Inner {
         self.sync_all();
     }
 
+    /// File > Open…: the project browser.
     fn open_project(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("ClipForge project", &["clipforge.json", "json"])
-            .pick_file()
-        else {
-            return;
-        };
-        self.open_project_path(path);
+        if let Some(show) = self.show_browser.clone() {
+            show();
+        }
+    }
+
+    /// File > Close project: save, start empty, show the browser.
+    fn close_project(&mut self) {
+        self.new_project();
+        self.project_path = None;
+        self.autosave();
+        self.open_project();
     }
 
     fn open_project_path(&mut self, path: PathBuf) {
+        if self.project_path.as_deref() == Some(path.as_path()) {
+            return;
+        }
+        self.save_managed();
+        // A file from elsewhere is copied into the projects folder.
+        let path = if self.store.is_managed(&path) {
+            path
+        } else {
+            match self.store.import(&path, session::now_ms()) {
+                Ok(p) => p,
+                Err(e) => {
+                    warn!(error = %e, "open failed");
+                    if let Some(w) = self.state() {
+                        w.global::<EditorState>().set_status_text(e.into());
+                    }
+                    return;
+                }
+            }
+        };
         match std::fs::read_to_string(&path)
             .map_err(|e| e.to_string())
             .and_then(|t| Project::from_json(&t).map_err(|e| e.to_string()))
@@ -1936,18 +2151,24 @@ impl Inner {
         }
     }
 
-    fn save_project(&mut self, ask: bool) -> bool {
-        let path = match (&self.project_path, ask) {
-            (Some(p), false) => p.clone(),
-            _ => {
-                let Some(p) = rfd::FileDialog::new()
-                    .set_file_name("slideshow.clipforge.json")
-                    .save_file()
-                else {
-                    return false;
-                };
-                p
-            }
+    /// Cmd/Ctrl+S saves at once; "Save a copy…" writes the project to a
+    /// file anywhere (the open project stays in the projects folder).
+    fn save_project(&mut self, copy: bool) -> bool {
+        if !copy {
+            self.save_managed();
+            self.sync_project();
+            return true;
+        }
+        let name = if self.project.name.is_empty() {
+            "slideshow".to_owned()
+        } else {
+            self.project.name.clone()
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .set_file_name(format!("{name}.clipforge.json"))
+            .save_file()
+        else {
+            return false;
         };
         match self
             .project
@@ -1955,12 +2176,7 @@ impl Inner {
             .map_err(|e| e.to_string())
             .and_then(|j| std::fs::write(&path, j).map_err(|e| e.to_string()))
         {
-            Ok(()) => {
-                self.project_path = Some(path);
-                self.history.mark_saved();
-                self.sync_project();
-                true
-            }
+            Ok(()) => true,
             Err(e) => {
                 warn!(error = %e, "save failed");
                 if let Some(w) = self.state() {
@@ -2128,13 +2344,11 @@ impl Inner {
         .container_extension;
         let suggested = format!(
             "{}.{extension}",
-            self.project_path
-                .as_ref()
-                .and_then(|p| p.file_stem())
-                .map_or_else(
-                    || "slideshow".to_owned(),
-                    |n| n.to_string_lossy().replace(".clipforge", "")
-                )
+            if self.project.name.is_empty() {
+                "slideshow"
+            } else {
+                self.project.name.as_str()
+            }
         );
         let Some(output) = rfd::FileDialog::new()
             .add_filter(extension.to_uppercase(), &[extension])

@@ -356,3 +356,19 @@ Things CI cannot verify. Run before tagging a milestone.
       missing"; put it back: the badge goes. Settings lists the folders;
       "Stop watching" keeps the items. Unplug a drive with an imported
       folder and restart: nothing is marked missing.
+
+## Projects (2026-09-29)
+
+- [ ] First start (or after File > Close project): the Projects window
+      shows; "New project" gives an empty editor. Add clips: a few seconds
+      later the project appears in File > Open with its cover.
+- [ ] Quit and start again: the last project opens directly. Delete it in
+      the browser (confirmation names it) and restart: the browser shows.
+- [ ] Inspector > Project: type a title (the toolbar follows, undo works);
+      the event date suggests the earliest photo date "(from the photos)",
+      pick another date, clear it again. "Created …, edited …" shows.
+- [ ] Browser: search by title, sort by last edited / event date / title /
+      created; rename with F2 (also the open project), duplicate, show in
+      folder; "Open a file…" copies an outside project in.
+- [ ] Save a copy… writes a file elsewhere; the open project stays in the
+      projects folder. Export suggests "<title>.mp4".

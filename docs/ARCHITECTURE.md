@@ -117,6 +117,16 @@ draws `Project::clip_rotation` (clip + media fix). The library panel shows
 one folder at a time (`library_view::crumbs`, `FolderScope::In`); any
 search or filter lists the folder's whole subtree (`FolderScope::Within`).
 
+## Projects (ADR-0014)
+
+Projects live in `<data>/projects/<uuid>.clipforge.json` and are saved by
+the autosave (`EditorController` → `ProjectStore::save`, which stamps
+`created_at_ms` / `modified_at_ms`). Metadata (`Project::name` as the title,
+`event_date_ms`) changes through `Command::SetProjectInfo`. The project
+browser (`projects_ui`) lists `ProjectStore::list` summaries cached in
+`projects/index.json` by file mtime. `projects::startup` decides between
+reopening the session's project and showing the browser.
+
 ## Data at rest
 
 - Settings: `<config>/settings.json` (atomic write).

@@ -71,6 +71,7 @@ enum Op {
     TitleBackground(u8),
     Gaps(Vec<u8>, u8),
     Stretch(u8, u8),
+    Info(u8),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -97,6 +98,7 @@ fn op() -> impl Strategy<Value = Op> {
         (0u8..5).prop_map(Op::TitleBackground),
         (idx, 0u8..5).prop_map(|(i, g)| Op::Gaps(i, g)),
         (0u8..8, 0u8..5).prop_map(|(i, g)| Op::Stretch(i, g)),
+        any::<u8>().prop_map(Op::Info),
     ]
 }
 
@@ -310,6 +312,10 @@ fn concrete(op: &Op, p: &Project) -> Option<Command> {
         }
         // An in-place edit: a clip with a new offset and, for stills, a new
         // length (what a trim in the timeline produces).
+        Op::Info(n) => Command::SetProjectInfo {
+            title: format!("Show {n}"),
+            event_date_ms: (n % 2 == 0).then_some(i64::from(*n) * 86_400_000),
+        },
         Op::Stretch(i, secs) => {
             let i = usize::from(*i) % len.max(1);
             let mut c = p.clips.get(i)?.clone();

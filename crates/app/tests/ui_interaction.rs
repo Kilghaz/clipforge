@@ -502,7 +502,7 @@ fn app_wide_shortcuts_work_from_anywhere_and_not_while_typing() {
     // Duplicate belongs to the editor (focus there after Escape).
     press_key(&w, Key::Escape);
     let strip = only(
-        ElementHandle::find_by_accessible_label(&w, "Timeline"),
+        ElementHandle::find_by_accessible_label(&w, "Timeline clips"),
         "timeline",
     );
     strip.mock_single_click(PointerEventButton::Left);
@@ -694,4 +694,32 @@ fn a_folder_opens_on_double_click_and_items_ask_for_their_menu() {
     );
     right_click(&w, centre(&item));
     assert_eq!(*events.borrow(), ["open 7", "menu 0"]);
+}
+
+#[test]
+fn a_project_card_opens_and_esc_closes_the_browser() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = ui::ProjectsWindow::new().unwrap();
+    slint::select_bundled_translation("en").unwrap();
+    w.set_cards(ModelRc::new(VecModel::from(vec![
+        ui::ProjectCard {
+            title: "Italy".into(),
+            clips: 3,
+            ..Default::default()
+        },
+        ui::ProjectCard {
+            title: "Alps".into(),
+            ..Default::default()
+        },
+    ])));
+    w.show().unwrap();
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let e = Rc::clone(&events);
+    w.on_open(move |i| e.borrow_mut().push(format!("open {i}")));
+    let e = Rc::clone(&events);
+    w.on_close_window(move || e.borrow_mut().push("close".to_owned()));
+    let alps = only(ElementHandle::find_by_accessible_label(&w, "Alps"), "card");
+    alps.invoke_accessible_default_action();
+    press_key(&w, Key::Escape);
+    assert_eq!(*events.borrow(), ["open 1", "close"]);
 }

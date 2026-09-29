@@ -1155,3 +1155,93 @@ msgstr "Noch keine überwachten Ordner. Importieren Sie einen Ordner, um ihn zu 
 
 msgid "Stop watching (the items stay in the library)"
 msgstr "Nicht mehr überwachen (die Elemente bleiben in der Mediathek)"
+
+msgid "Event date"
+msgstr "Datum des Ereignisses"
+
+msgid "Set date…"
+msgstr "Datum festlegen…"
+
+msgid "{} (from the photos)"
+msgstr "{} (aus den Fotos)"
+
+msgid "Clear the event date"
+msgstr "Datum des Ereignisses entfernen"
+
+msgid "Created {0}, edited {1}"
+msgstr "Erstellt {0}, bearbeitet {1}"
+
+msgid "Untitled slideshow (copy)"
+msgstr "Unbenannte Diashow (Kopie)"
+
+msgid "{} (copy)"
+msgstr "{} (Kopie)"
+
+msgid "Close project"
+msgstr "Projekt schließen"
+
+msgid "Save a copy…"
+msgstr "Kopie speichern…"
+
+msgid "Current"
+msgstr "Geöffnet"
+
+msgid "Open in the editor"
+msgstr "Im Editor geöffnet"
+
+msgid "No event date"
+msgstr "Kein Datum"
+
+msgid "1 clip"
+msgstr "1 Clip"
+
+msgid "{} clips"
+msgstr "{} Clips"
+
+msgid "Edited {}"
+msgstr "Bearbeitet {}"
+
+msgid "Projects"
+msgstr "Projekte"
+
+msgid "Open a file…"
+msgstr "Datei öffnen…"
+
+msgid "Search projects"
+msgstr "Projekte durchsuchen"
+
+msgid "Last edited"
+msgstr "Zuletzt bearbeitet"
+
+msgid "Title"
+msgstr "Titel"
+
+msgid "Created"
+msgstr "Erstellt"
+
+msgid "No projects yet"
+msgstr "Noch keine Projekte"
+
+msgid "A project is a slideshow: photos, videos, music and texts on a timeline. It is saved automatically as you work."
+msgstr "Ein Projekt ist eine Diashow: Fotos, Videos, Musik und Texte auf einer Zeitleiste. Es wird beim Arbeiten automatisch gespeichert."
+
+msgid "No project matches"
+msgstr "Kein Projekt gefunden"
+
+msgid "Try another word."
+msgstr "Versuchen Sie ein anderes Wort."
+
+msgid "Duplicate"
+msgstr "Duplizieren"
+
+msgid "Delete…"
+msgstr "Löschen…"
+
+msgid "Delete \"{}\"?"
+msgstr "„{}“ löschen?"
+
+msgid "The project is removed. Your photos, videos and music stay where they are."
+msgstr "Das Projekt wird entfernt. Ihre Fotos, Videos und Musik bleiben, wo sie sind."
+
+msgid "Delete"
+msgstr "Löschen"

@@ -6,6 +6,7 @@ import { Button, ComboBox, CheckBox, Slider, LineEdit, ProgressIndicator, Palett
 import { Theme, Icons } from "theme.slint";
 import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar } from "components.slint";
 import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView } from "library.slint";
+import { ProjectCardView } from "projects_window.slint";
 import { ClipView, ValueSlider, TimelineClip, TimelineStrip, EditorState, MusicLane, TextLane, TextOverlay } from "editor.slint";
 
 component Row inherits VerticalLayout {
@@ -198,6 +199,13 @@ export component GalleryWindow inherits Window {
                 TagChipView { chip: { id: 1, label: "Family", color: 0 }; }
                 TagChipView { chip: { id: 2, label: "Beach", color: 5 }; removable: true; }
             }
+        }
+        Row {
+            title: "Project cards: current with cover, selected, untitled without cover, keyboard focus";
+            ProjectCardView { card: { title: "Italy 2026", event: "2026-07-12", clips: 184, length: "12:40", edited: "2026-09-29", cover: root.sample, has-cover: true, current: true }; }
+            ProjectCardView { selected: true; card: { title: "Anna's birthday", event: "2026-03-02", clips: 42, length: "3:05", edited: "2026-09-28", cover: root.sample, has-cover: true }; }
+            ProjectCardView { card: { title: "", clips: 0, length: "0:00", edited: "2026-09-29" }; }
+            ProjectCardView { show-focus: true; selected: true; card: { title: "Alps", event: "2025-08-15", clips: 96, length: "7:20", edited: "2026-09-01", cover: root.sample, has-cover: true }; }
         }
         Row {
             title: "Library list rows (560 px): photo in project with tags, selected video, folder row";

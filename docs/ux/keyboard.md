@@ -10,9 +10,9 @@ keys: `docs/ux/decisions/keyboard-navigation.md`. Tests:
 | Key | Action | Since |
 |---|---|---|
 | Cmd/Ctrl+N | New project | M8 |
-| Cmd/Ctrl+O | Open project… | M8 |
-| Cmd/Ctrl+S | Save project | M8 |
-| Shift+Cmd/Ctrl+S | Save project as… | M8 |
+| Cmd/Ctrl+O | Open project… (the project browser) | M8 |
+| Cmd/Ctrl+S | Save now (projects also save automatically a moment after each change) | M8 |
+| Shift+Cmd/Ctrl+S | Save a copy… (a file anywhere) | M8 |
 | Cmd/Ctrl+E | Export video… (opens or brings back the export window) | M8 |
 | Cmd/Ctrl+, | Settings | M8 |
 | Cmd/Ctrl+Q | Quit (Windows also Alt+F4) | M8 |
@@ -94,3 +94,13 @@ combinations text fields do not, so typing is never affected.
 | Enter | Settings window: close. Export window: Export… (Close right after a finished export) | M3, M6 |
 | Esc, Cmd/Ctrl+W (settings window) | Close the settings window (changes already apply) | M3 |
 | Esc, Cmd/Ctrl+W (export window) | Close the export window; a running export keeps going | M6 |
+
+## Project browser
+
+| Key | Action | Since |
+|---|---|---|
+| ← → ↑ ↓ | Move the selection | M8+ |
+| Enter / double-click | Open the project | M8+ |
+| F2 | Rename (Enter keeps, Esc cancels) | M8+ |
+| Delete / Backspace | Delete… (asks first; Enter confirms, Esc cancels) | M8+ |
+| Esc, Cmd/Ctrl+W | Close the browser | M8+ |

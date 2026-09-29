@@ -5,10 +5,11 @@ import { Shell } from "shell.slint";
 import { GalleryWindow } from "gallery.slint";
 import { ExportWindow, ExportState } from "export_window.slint";
 import { SettingsWindow } from "settings_window.slint";
+import { ProjectsWindow, ProjectCard } from "projects_window.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Title, Caption } from "components.slint";
 
-export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow }
+export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard }
 
 /// Strings Rust needs in the current UI language.
 export global Strings {
@@ -16,6 +17,8 @@ export global Strings {
     out property <string> untitled-project: @tr("Untitled slideshow");
     /// Name of a new virtual folder in the library.
     out property <string> new-folder: @tr("New folder");
+    /// Title of a duplicated project ("name" is the original's title).
+    out property <string> copy-title: self.name == "" ? @tr("Untitled slideshow (copy)") : @tr("{} (copy)", self.name);
     in-out property <int> count;
     out property <string> added-clips: @tr("Added {} items to the timeline", self.count);
     out property <string> skipped-items: @tr("{} items skipped (not read yet or unreadable)", self.count);
@@ -58,8 +61,9 @@ export component MainWindow inherits Window {
             title: @tr("File");
             MenuItem { title: @tr("New project"); activated => { EditorState.new-project(); } }
             MenuItem { title: @tr("Open project…"); activated => { EditorState.open-project(); } }
+            MenuItem { title: @tr("Close project"); activated => { EditorState.close-project(); } }
             MenuItem { title: @tr("Save project"); activated => { EditorState.save-project(); } }
-            MenuItem { title: @tr("Save project as…"); activated => { EditorState.save-project-as(); } }
+            MenuItem { title: @tr("Save a copy…"); activated => { EditorState.save-project-as(); } }
             MenuSeparator {}
             MenuItem { title: @tr("Export video…"); enabled: EditorState.clip-count > 0; activated => { EditorState.open-export(); } }
             MenuSeparator {}

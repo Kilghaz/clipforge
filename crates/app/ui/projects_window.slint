@@ -1,0 +1,283 @@
+// The project browser (docs/ux/decisions/project-browser.md, ADR-0014): a
+// separate window like Export and Settings. Shown at startup when nothing
+// can be reopened, and by File > Open….
+
+import { ComboBox, LineEdit, ScrollView, Palette } from "std-widgets.slint";
+import { Shell } from "shell.slint";
+import { Theme, Icons } from "theme.slint";
+import { Icon, ActionButton, SearchField, Bar, Title, Caption, BodyText, Badge, EmptyState, DialogButtons, Divider } from "components.slint";
+
+export struct ProjectCard {
+    title: string,
+    /// "2026-07-12"; empty when unknown.
+    event: string,
+    clips: int,
+    length: string,
+    edited: string,
+    cover: image,
+    has-cover: bool,
+    /// The project open in the editor.
+    current: bool,
+}
+
+/// One project: cover, title and facts. Double-click opens.
+export component ProjectCardView inherits Rectangle {
+    in property <ProjectCard> card;
+    in property <bool> selected;
+    in property <bool> renaming;
+    in property <bool> show-focus;
+    callback pressed();
+    callback open();
+    callback context(length, length);
+    callback renamed(string);
+    callback rename-cancelled();
+    width: 208px;
+    height: 212px;
+    border-radius: Theme.radius-m;
+    background: root.selected ? Theme.selection-tint : (touch.has-hover ? Theme.hover-tint : transparent);
+    border-width: root.selected ? 2px : 0px;
+    border-color: Theme.selection;
+    accessible-role: list-item;
+    accessible-label: root.card.title == "" ? @tr("Untitled slideshow") : root.card.title;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.open(); }
+    touch := TouchArea {
+        double-clicked => { root.open(); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.pressed();
+                if e.button == PointerEventButton.right { root.context(self.mouse-x, self.mouse-y); }
+            }
+        }
+    }
+    VerticalLayout {
+        padding: Theme.space-s;
+        spacing: Theme.space-xs;
+        alignment: start;
+        Rectangle {
+            height: 108px;
+            border-radius: Theme.radius-s;
+            clip: true;
+            background: Theme.surface-card;
+            if root.card.has-cover : Image { source: root.card.cover; image-fit: cover; width: parent.width; height: parent.height; }
+            if !root.card.has-cover : Icon { source: Icons.filmstrip; size: 40px; color: Theme.text-secondary; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+            if root.card.current : Badge {
+                x: Theme.space-xs;
+                y: Theme.space-xs;
+                text: @tr("Current");
+                label: @tr("Open in the editor");
+            }
+        }
+        if !root.renaming : Text {
+            text: root.card.title == "" ? @tr("Untitled slideshow") : root.card.title;
+            color: root.card.title == "" ? Theme.text-secondary : Theme.text;
+            font-weight: Theme.weight-semibold;
+            overflow: elide;
+        }
+        if root.renaming : LineEdit {
+            text: root.card.title;
+            placeholder-text: @tr("Untitled slideshow");
+            init => { self.focus(); self.select-all(); }
+            accepted(t) => { root.renamed(t); }
+            key-pressed(event) => {
+                if event.text == Key.Escape { root.rename-cancelled(); return accept; }
+                return reject;
+            }
+        }
+        Caption { text: root.card.event == "" ? @tr("No event date") : root.card.event; overflow: elide; }
+        Caption { text: (root.card.clips == 1 ? @tr("1 clip") : @tr("{} clips", root.card.clips)) + " · " + root.card.length; overflow: elide; }
+        Caption { text: @tr("Edited {}", root.card.edited); overflow: elide; }
+    }
+    if root.show-focus : Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: Theme.radius-m + 3px;
+        border-width: 2px;
+        border-color: Theme.focus-ring;
+    }
+}
+
+export component ProjectsWindow inherits Window {
+    in property <[ProjectCard]> cards;
+    in-out property <string> search;
+    in-out property <int> sort-index;
+    in-out property <int> selected: -1;
+    in-out property <int> renaming: -1;
+    /// Card waiting for the delete confirmation (-1: none).
+    in-out property <int> confirm-delete: -1;
+    /// No projects at all (not just none matching the search).
+    in property <bool> none-saved;
+    callback search-changed(string);
+    callback sort-changed(int);
+    callback open(int);
+    callback new-project();
+    callback open-file();
+    callback rename(int, string);
+    callback duplicate(int);
+    callback reveal(int);
+    callback delete(int);
+    callback close-window();
+    title: @tr("Projects");
+    icon: @image-url("../../../assets/icons/256x256.png");
+    default-font-size: Theme.font-body;
+    background: Theme.surface-pane;
+    preferred-width: 760px;
+    preferred-height: 560px;
+    min-width: 480px;
+    min-height: 360px;
+    init => { Palette.color-scheme = ColorScheme.dark; }
+
+    property <length> card-w: 208px;
+    property <length> card-h: 212px;
+    property <length> gap: Theme.space-m;
+    property <int> columns: max(1, floor((flick.width - 2 * Theme.space-l + root.gap) / (root.card-w + root.gap)));
+    property <string> menu-title;
+
+    function move(delta: int) {
+        if root.cards.length == 0 { return; }
+        root.selected = root.selected < 0 ? 0 : max(0, min(root.cards.length - 1, root.selected + delta));
+        root.show-focus = true;
+    }
+    property <bool> show-focus;
+
+    keys := FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if root.renaming >= 0 { return reject; }
+            if event.text == Key.Escape {
+                if root.confirm-delete >= 0 { root.confirm-delete = -1; } else { root.close-window(); }
+                return accept;
+            }
+            if (event.modifiers.meta || event.modifiers.control) && (event.text == "w" || event.text == "W") { root.close-window(); return accept; }
+            if root.confirm-delete >= 0 {
+                if event.text == Key.Return { root.delete(root.confirm-delete); root.confirm-delete = -1; return accept; }
+                return reject;
+            }
+            if event.text == Key.RightArrow { root.move(1); return accept; }
+            if event.text == Key.LeftArrow { root.move(-1); return accept; }
+            if event.text == Key.DownArrow { root.move(root.columns); return accept; }
+            if event.text == Key.UpArrow { root.move(-root.columns); return accept; }
+            if event.text == Key.Return && root.selected >= 0 { root.open(root.selected); return accept; }
+            if event.text == Key.F2 && root.selected >= 0 { root.renaming = root.selected; return accept; }
+            if (event.text == Key.Delete || event.text == Key.Backspace) && root.selected >= 0 { root.confirm-delete = root.selected; return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            Bar {
+                side-padding: Theme.space-l;
+                Title { text: @tr("Projects"); }
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton { text: @tr("Open a file…"); clicked => { root.open-file(); } }
+                ActionButton { text: @tr("New project"); icon: Icons.add; primary: true; clicked => { root.new-project(); } }
+            }
+            Bar {
+                side-padding: Theme.space-l;
+                SearchField {
+                    horizontal-stretch: 1;
+                    placeholder: @tr("Search projects");
+                    text <=> root.search;
+                    edited(t) => { root.search-changed(t); }
+                }
+                ComboBox {
+                    width: 180px;
+                    height: Theme.control-height;
+                    model: [@tr("Last edited"), @tr("Event date"), @tr("Title"), @tr("Created")];
+                    current-index <=> root.sort-index;
+                    selected => { root.sort-changed(self.current-index); }
+                    accessible-label: @tr("Sort by");
+                }
+            }
+            Divider { }
+            Rectangle {
+                vertical-stretch: 1;
+                background: Theme.surface-window;
+                flick := ScrollView {
+                    content-height: max(self.visible-height, ceil(root.cards.length / root.columns) * (root.card-h + root.gap) + 2 * Theme.space-l);
+                    content-width: self.visible-width;
+                    accessible-role: list;
+                    accessible-label: @tr("Projects");
+                    // Empty space clears the selection.
+                    TouchArea {
+                        clicked => { root.selected = -1; keys.focus(); }
+                    }
+                    for card[i] in root.cards : ProjectCardView {
+                        x: Theme.space-l + mod(i, root.columns) * (root.card-w + root.gap);
+                        y: Theme.space-l + floor(i / root.columns) * (root.card-h + root.gap);
+                        card: card;
+                        selected: root.selected == i;
+                        renaming: root.renaming == i;
+                        show-focus: root.show-focus && root.selected == i && keys.has-focus;
+                        pressed => { root.selected = i; root.show-focus = false; keys.focus(); }
+                        open => { root.open(i); }
+                        context(x, y) => {
+                            root.selected = i;
+                            card-menu.show({ x: self.x + x + flick.content-x, y: self.y + y + flick.content-y });
+                        }
+                        renamed(t) => { root.rename(i, t); root.renaming = -1; keys.focus(); }
+                        rename-cancelled => { root.renaming = -1; keys.focus(); }
+                    }
+                }
+                if root.cards.length == 0 && root.none-saved : EmptyState {
+                    icon: Icons.filmstrip;
+                    title: @tr("No projects yet");
+                    description: @tr("A project is a slideshow: photos, videos, music and texts on a timeline. It is saved automatically as you work.");
+                    action-text: @tr("New project");
+                    secondary-text: @tr("Open a file…");
+                    action => { root.new-project(); }
+                    secondary => { root.open-file(); }
+                }
+                if root.cards.length == 0 && !root.none-saved : EmptyState {
+                    icon: Icons.search;
+                    title: @tr("No project matches");
+                    description: @tr("Try another word.");
+                    action-text: @tr("Clear search");
+                    action => { root.search = ""; root.search-changed(""); }
+                }
+                card-menu := ContextMenuArea {
+                    x: 0; y: 0; width: 0; height: 0;
+                    Menu {
+                        MenuItem { title: @tr("Open"); activated => { root.open(root.selected); } }
+                        MenuItem { title: @tr("Rename"); activated => { root.renaming = root.selected; } }
+                        MenuItem { title: @tr("Duplicate"); activated => { root.duplicate(root.selected); } }
+                        MenuItem { title: @tr("Show in folder"); activated => { root.reveal(root.selected); } }
+                        MenuSeparator { }
+                        MenuItem { title: @tr("Delete…"); activated => { root.confirm-delete = root.selected; } }
+                    }
+                }
+            }
+        }
+    }
+
+    // Delete confirmation (NN/G: confirm destructive actions only).
+    if root.confirm-delete >= 0 : Rectangle {
+        background: Theme.scrim;
+        TouchArea { }
+        Rectangle {
+            width: min(420px, parent.width - 2 * Theme.space-xl);
+            height: box.preferred-height;
+            background: Theme.surface-pane;
+            border-radius: Theme.radius-l;
+            border-width: 1px;
+            border-color: Theme.border;
+            box := VerticalLayout {
+                padding: Theme.space-xl;
+                spacing: Theme.space-l;
+                Title {
+                    text: @tr("Delete \"{}\"?", root.cards[root.confirm-delete].title == "" ? @tr("Untitled slideshow") : root.cards[root.confirm-delete].title);
+                    wrap: word-wrap;
+                }
+                BodyText { text: @tr("The project is removed. Your photos, videos and music stay where they are."); wrap: word-wrap; }
+                DialogButtons {
+                    macos: Shell.macos;
+                    primary-text: @tr("Delete");
+                    secondary-text: @tr("Cancel");
+                    primary => { root.delete(root.confirm-delete); root.confirm-delete = -1; keys.focus(); }
+                    secondary => { root.confirm-delete = -1; keys.focus(); }
+                }
+            }
+        }
+    }
+}

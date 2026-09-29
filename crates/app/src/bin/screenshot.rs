@@ -73,6 +73,7 @@ const SCENES: &[&str] = &[
     "text-edit",
     "timeline-gaps",
     "library-folders",
+    "projects",
     "library-list",
     "gallery",
 ];
@@ -127,6 +128,44 @@ fn main() -> Result<()> {
             render(&window, w * 2, h * 2, &path)?;
             gallery.hide()?;
             window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
+            continue;
+        }
+        if scene == "projects" {
+            let pw = ui::ProjectsWindow::new()?;
+            pw.global::<Shell>().set_macos(false);
+            let cover = load(&fixtures, "photo_landscape.jpg")?;
+            let card =
+                |title: &str, event: &str, clips: i32, len: &str, current: bool, has: bool| {
+                    ui::ProjectCard {
+                        title: title.into(),
+                        event: event.into(),
+                        clips,
+                        length: len.into(),
+                        edited: "2026-09-29".into(),
+                        cover: cover.clone(),
+                        has_cover: has,
+                        current,
+                    }
+                };
+            pw.set_cards(ModelRc::new(VecModel::from(vec![
+                card("Italy 2026", "2026-07-12", 184, "12:40", true, true),
+                card("Anna's birthday", "2026-03-02", 42, "3:05", false, true),
+                card("", "", 0, "0:00", false, false),
+                card(
+                    "Alps hiking weekend with the whole family",
+                    "2025-08-15",
+                    96,
+                    "7:20",
+                    false,
+                    true,
+                ),
+            ])));
+            pw.set_selected(1);
+            pw.show()?;
+            let (w, h) = (760, 560);
+            window.set_size(PhysicalSize::new(w, h));
+            render(&window, w, h, &path)?;
+            pw.hide()?;
             continue;
         }
         if scene == "settings" {
@@ -252,6 +291,11 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
     app.global::<Shell>().set_macos(false);
     let editor = app.global::<EditorState>();
     editor.set_project_title("Summer holiday".into());
+    editor.set_project_name("Summer holiday".into());
+    editor.set_project_event_text("2026-07-12".into());
+    editor.set_project_event_suggested(true);
+    editor.set_project_created_text("2026-09-20".into());
+    editor.set_project_edited_text("2026-09-29".into());
     editor.set_time_text("00:00:00".into());
     editor.set_total_text("00:00:00".into());
 

@@ -1,4 +1,4 @@
-import { Button, ComboBox, Switch, Slider, ProgressIndicator, ScrollView, TextEdit, SpinBox } from "std-widgets.slint";
+import { Button, ComboBox, Switch, Slider, ProgressIndicator, ScrollView, TextEdit, SpinBox, LineEdit, DatePickerPopup, Date } from "std-widgets.slint";
 // The bundled text fonts, so the inline editor shows the same letters as
 // the rendered video (docs/ux/decisions/m5b-text-track.md).
 import "../../../assets/fonts/InterVariable.ttf";
@@ -250,6 +250,19 @@ export global EditorState {
     callback open-project();
     callback save-project();
     callback save-project-as();
+    /// File > Close project: back to the project browser.
+    callback close-project();
+    // Project metadata (ADR-0014).
+    in-out property <string> project-name;
+    in-out property <string> project-event-text;
+    /// The event date is a suggestion (earliest capture), not set.
+    in-out property <bool> project-event-suggested;
+    in-out property <Date> project-event-date;
+    in-out property <string> project-created-text;
+    in-out property <string> project-edited-text;
+    callback project-name-edited(string);
+    callback project-event-picked(int, int, int);
+    callback project-event-cleared();
     // Opens (or brings back) the export window.
     callback open-export();
     // Crash recovery banner (docs/ux/decisions/m8-crash-recovery.md).
@@ -1413,6 +1426,40 @@ component Inspector inherits Rectangle {
             }
             Section {
                 title: @tr("Project");
+                Caption { text: @tr("Title"); }
+                LineEdit {
+                    placeholder-text: @tr("Untitled slideshow");
+                    text: EditorState.project-name;
+                    accessible-label: @tr("Project title");
+                    accepted(t) => { EditorState.project-name-edited(t); }
+                    // Leaving the field keeps the title too.
+                    changed has-focus => { if !self.has-focus && self.text != EditorState.project-name { EditorState.project-name-edited(self.text); } }
+                }
+                Caption { text: @tr("Event date"); }
+                HorizontalLayout {
+                    spacing: Theme.space-s;
+                    ActionButton {
+                        horizontal-stretch: 1;
+                        text: EditorState.project-event-text == "" ? @tr("Set date…") : (EditorState.project-event-suggested ? @tr("{} (from the photos)", EditorState.project-event-text) : EditorState.project-event-text);
+                        clicked => { event-popup.show(); }
+                    }
+                    if !EditorState.project-event-suggested && EditorState.project-event-text != "" : IconButton {
+                        icon: Icons.dismiss;
+                        quiet: true;
+                        tooltip: @tr("Clear the event date");
+                        clicked => { EditorState.project-event-cleared(); }
+                    }
+                }
+                if EditorState.project-created-text != "" : Caption {
+                    text: @tr("Created {0}, edited {1}", EditorState.project-created-text, EditorState.project-edited-text);
+                    wrap: word-wrap;
+                }
+                event-popup := DatePickerPopup {
+                    title: @tr("Event date");
+                    date: EditorState.project-event-date;
+                    canceled => { self.close(); }
+                    accepted(d) => { self.close(); EditorState.project-event-picked(d.year, d.month, d.day); }
+                }
                 ChoiceGroup {
                     label: @tr("Orientation");
                     options: [@tr("Landscape 16:9"), @tr("Portrait 9:16")];

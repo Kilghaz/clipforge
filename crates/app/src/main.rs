@@ -19,6 +19,8 @@ mod library_view;
 mod lru;
 mod player;
 mod preview_worker;
+mod projects;
+mod projects_ui;
 mod session;
 mod settings;
 mod text_view;
@@ -207,6 +209,7 @@ fn main() -> Result<()> {
         });
     }
     drop::install(&window, &library_controller);
+    let library_for_projects = Arc::clone(&library);
     let editor_controller = editor_ui::EditorController::new(
         &window,
         library,
@@ -223,6 +226,20 @@ fn main() -> Result<()> {
     );
     library_controller.connect_media_fixed(editor_controller.media_fixed_handle());
     editor_controller.connect_used(library_controller.used_handle());
+    // The project browser (ADR-0014): File > Open, Close project, and at
+    // startup when there is nothing to reopen.
+    let projects_controller = projects_ui::ProjectsController::new(
+        &window,
+        editor_controller.store(),
+        Arc::clone(&library_for_projects),
+        editor_controller.project_handles(),
+    );
+    if let Some(pc) = &projects_controller {
+        editor_controller.connect_browser(pc.show_handle());
+        if editor_controller.wants_browser_at_start() {
+            pc.show();
+        }
+    }
     // `clipforge <project>`: Windows "Open with", shortcuts, the command line.
     if let Some(project) = std::env::args_os()
         .nth(1)

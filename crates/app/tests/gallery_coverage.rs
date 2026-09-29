@@ -59,6 +59,7 @@ fn every_component_card_points_at_an_existing_component() {
         "library.slint",
         "editor.slint",
         "export_window.slint",
+        "projects_window.slint",
     ]
     .iter()
     .map(|f| ui(f))

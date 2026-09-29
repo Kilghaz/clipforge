@@ -586,8 +586,18 @@ impl Default for ProjectSettings {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
     pub version: u32,
+    /// The title (ADR-0014); empty: untitled.
     #[serde(default)]
     pub name: String,
+    /// When the event happened (Unix ms, UTC date); `None`: not set.
+    #[serde(default)]
+    pub event_date_ms: Option<i64>,
+    /// Set when the project is first saved; 0 for older files.
+    #[serde(default)]
+    pub created_at_ms: i64,
+    /// Set on every save.
+    #[serde(default)]
+    pub modified_at_ms: i64,
     pub settings: ProjectSettings,
     /// Media referenced by clips (and possibly some no longer referenced;
     /// pruned on save).
@@ -608,6 +618,9 @@ impl Default for Project {
         Project {
             version: crate::PROJECT_FORMAT_VERSION,
             name: String::new(),
+            event_date_ms: None,
+            created_at_ms: 0,
+            modified_at_ms: 0,
             settings: ProjectSettings::default(),
             media: BTreeMap::new(),
             clips: Vec::new(),
@@ -621,6 +634,16 @@ impl Project {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The earliest capture time of the project's media: a suggestion for
+    /// the event date.
+    #[must_use]
+    pub fn earliest_capture_ms(&self) -> Option<i64> {
+        self.clips
+            .iter()
+            .filter_map(|c| self.media.get(&c.media).and_then(|m| m.captured_at_ms))
+            .min()
     }
 
     #[must_use]

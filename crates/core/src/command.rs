@@ -121,6 +121,11 @@ pub enum Command {
     SetSettings {
         settings: ProjectSettings,
     },
+    /// Title and event date (ADR-0014).
+    SetProjectInfo {
+        title: String,
+        event_date_ms: Option<i64>,
+    },
     /// Inserts text items so that each ends up at its index (ascending).
     InsertTexts {
         entries: Vec<(usize, TextItem)>,
@@ -187,7 +192,7 @@ impl Command {
             Command::SetMuted { .. } | Command::SetVolume { .. } => CommandLabel::Mute,
             Command::SetMotion { .. } | Command::SetMotionEach { .. } => CommandLabel::Motion,
             Command::SetTransitionEach { .. } => CommandLabel::Transition,
-            Command::SetSettings { .. } => CommandLabel::Settings,
+            Command::SetSettings { .. } | Command::SetProjectInfo { .. } => CommandLabel::Settings,
             Command::SetMusic { .. } => CommandLabel::Music,
             Command::InsertTexts { .. }
             | Command::RemoveTexts { .. }
@@ -392,6 +397,17 @@ impl Command {
             Command::SetSettings { settings } => {
                 let before = std::mem::replace(&mut project.settings, settings);
                 Ok(Command::SetSettings { settings: before })
+            }
+            Command::SetProjectInfo {
+                title,
+                event_date_ms,
+            } => {
+                let title = std::mem::replace(&mut project.name, title.trim().to_owned());
+                let event_date_ms = std::mem::replace(&mut project.event_date_ms, event_date_ms);
+                Ok(Command::SetProjectInfo {
+                    title,
+                    event_date_ms,
+                })
             }
             Command::InsertTexts { entries } => {
                 let mut sorted = entries;
@@ -688,6 +704,22 @@ mod tests {
             .apply(&mut p)
             .is_err()
         );
+    }
+
+    #[test]
+    fn project_info_is_set_trimmed_and_undone() {
+        let mut p = Project::new();
+        let inv = Command::SetProjectInfo {
+            title: "  Italy 2026 ".into(),
+            event_date_ms: Some(5),
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert_eq!(p.name, "Italy 2026");
+        assert_eq!(p.event_date_ms, Some(5));
+        inv.apply(&mut p).unwrap();
+        assert_eq!(p.name, "");
+        assert_eq!(p.event_date_ms, None);
     }
 
     #[test]
