@@ -155,6 +155,27 @@ pub(crate) fn clip_nav(focus: Option<usize>, len: usize, forward: bool) -> Optio
     })
 }
 
+/// Duplicate: copies of the clips at `indices` (in timeline order), placed
+/// right after the last of them, as `InsertClips` entries.
+#[must_use]
+pub(crate) fn duplicate_entries(clips: &[Clip], indices: &[usize]) -> Vec<(usize, Clip)> {
+    let mut sorted: Vec<usize> = indices
+        .iter()
+        .copied()
+        .filter(|i| *i < clips.len())
+        .collect();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let Some(&last) = sorted.last() else {
+        return Vec::new();
+    };
+    sorted
+        .iter()
+        .enumerate()
+        .map(|(k, &i)| (last + 1 + k, clips[i].duplicate()))
+        .collect()
+}
+
 /// Selection with an anchor for shift-clicks and a keyboard focus.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Selection {
@@ -525,6 +546,21 @@ mod tests {
         assert!(hdr(MediaKind::Video, T::Pq));
         assert!(!hdr(MediaKind::Video, T::Sdr));
         assert!(!hdr(MediaKind::Photo, T::GainMap));
+    }
+
+    #[test]
+    fn duplicates_go_right_after_the_last_selected_clip_in_order() {
+        let clips = photos(&[1, 2, 3, 4]);
+        let e = duplicate_entries(&clips, &[2, 0, 2]);
+        assert_eq!(e.iter().map(|(at, _)| *at).collect::<Vec<_>>(), [3, 4]);
+        assert_eq!(e[0].1.media, clips[0].media, "timeline order kept");
+        assert_eq!(e[1].1.media, clips[2].media);
+        assert!(
+            e.iter().all(|(_, c)| clips.iter().all(|o| o.id != c.id)),
+            "new ids"
+        );
+        assert!(duplicate_entries(&clips, &[]).is_empty());
+        assert!(duplicate_entries(&clips, &[9]).is_empty());
     }
 
     #[test]

@@ -337,6 +337,7 @@ impl EditorController {
         on!(on_nudge_clips, |i, later| i.nudge_clips(later));
         on!(on_strip_focus_entered, |i| i.strip_focus_entered());
         on!(on_delete_selected, |i| i.delete_selected());
+        on!(on_duplicate_selected, |i| i.duplicate_selected());
         on!(on_undo, |i| i.undo());
         on!(on_redo, |i| i.redo());
         on!(on_duration_changed, |i, secs| i.set_duration(secs));
@@ -781,6 +782,27 @@ impl Inner {
         s.set_focus_clip_x(b.x);
         s.set_focus_clip_width(b.width);
         s.set_focus_token(s.get_focus_token().wrapping_add(1));
+    }
+
+    /// Cmd/Ctrl+D: copies of the selected clips after the last of them, the
+    /// copies selected; one undo step.
+    fn duplicate_selected(&mut self) {
+        let indices = self.selection.indices(&self.project.clips);
+        let entries = editor_view::duplicate_entries(&self.project.clips, &indices);
+        if entries.is_empty() {
+            return;
+        }
+        let copies: Vec<_> = entries.iter().map(|(_, c)| c.id).collect();
+        self.apply(Command::InsertClips {
+            entries,
+            media: Vec::new(),
+        });
+        self.selection.clear();
+        self.selection.ids.extend(copies.iter().copied());
+        self.selection.anchor = copies.first().copied();
+        self.selection.focus = copies.first().copied();
+        self.preview_dirty = true;
+        self.sync_timeline();
     }
 
     fn delete_selected(&mut self) {

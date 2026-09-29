@@ -434,3 +434,54 @@ fn the_toolbar_status_button_brings_the_export_window_back() {
     .mock_single_click(PointerEventButton::Left);
     assert_eq!(*opened.borrow(), 1);
 }
+
+/// Holds a modifier while typing `key`.
+fn press_with(w: &impl ComponentHandle, modifier: Key, key: &str) {
+    let m: SharedString = modifier.into();
+    w.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: m.clone() });
+    w.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+    w.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    w.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: m });
+}
+
+#[test]
+fn app_wide_shortcuts_work_from_anywhere_and_not_while_typing() {
+    let w = window();
+    let e = w.global::<EditorState>();
+    let saves = Rc::new(RefCell::new(Vec::new()));
+    let s = saves.clone();
+    e.on_save_project(move || s.borrow_mut().push("save"));
+    let s = saves.clone();
+    e.on_save_project_as(move || s.borrow_mut().push("save as"));
+    let dups = Rc::new(RefCell::new(0));
+    let d = dups.clone();
+    e.on_duplicate_selected(move || *d.borrow_mut() += 1);
+
+    // Focus in the library search field: Ctrl+S still saves, plain typing
+    // goes into the field.
+    let search = only(
+        ElementHandle::find_by_accessible_label(&w, "Search the library"),
+        "search field",
+    );
+    search.mock_single_click(PointerEventButton::Left);
+    type_text(&w, "s");
+    assert!(saves.borrow().is_empty(), "typing an s does not save");
+    press_with(&w, Key::Control, "s");
+    assert_eq!(*saves.borrow(), ["save"]);
+    press_with(&w, Key::Control, "S");
+    assert_eq!(saves.borrow().len(), 2);
+
+    // Duplicate belongs to the editor (focus there after Escape).
+    press_key(&w, Key::Escape);
+    let strip = only(
+        ElementHandle::find_by_accessible_label(&w, "Timeline"),
+        "timeline",
+    );
+    strip.mock_single_click(PointerEventButton::Left);
+    press_with(&w, Key::Control, "d");
+    assert_eq!(*dups.borrow(), 1);
+}

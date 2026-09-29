@@ -973,3 +973,6 @@ msgstr "Ihre Datei war nicht lesbar. Fügen Sie Ihre Ordner erneut hinzu; Fotos,
 
 msgid "Show old file"
 msgstr "Alte Datei zeigen"
+
+msgid "Duplicate selected clips"
+msgstr "Ausgewählte Clips duplizieren"

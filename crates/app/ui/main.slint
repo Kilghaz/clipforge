@@ -81,6 +81,7 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Redo"); enabled: EditorState.can-redo; activated => { EditorState.redo(); } }
             MenuSeparator {}
             MenuItem { title: @tr("Select all clips"); enabled: EditorState.clip-count > 0; activated => { EditorState.select-all(); } }
+            MenuItem { title: @tr("Duplicate selected clips"); enabled: EditorState.selected-count > 0; activated => { EditorState.duplicate-selected(); } }
             MenuItem { title: @tr("Remove selected clips"); enabled: EditorState.selected-count > 0; activated => { EditorState.delete-selected(); } }
             MenuSeparator {}
             MenuItem { title: @tr("Add text"); activated => { EditorState.add-text(); } }
@@ -97,6 +98,24 @@ export component MainWindow inherits Window {
         }
     }
 
+    // App-wide shortcuts, seen before any child: only modifier combinations
+    // that text fields never use, so typing is unaffected.
+    FocusScope {
+        capture-key-pressed(event) => {
+            if !(event.modifiers.meta || event.modifiers.control) || event.modifiers.alt {
+                return reject;
+            }
+            if event.text == "s" || event.text == "S" {
+                if event.modifiers.shift { EditorState.save-project-as(); } else { EditorState.save-project(); }
+                return accept;
+            }
+            if event.text == "o" { EditorState.open-project(); return accept; }
+            if event.text == "n" { EditorState.new-project(); return accept; }
+            if event.text == "e" && EditorState.clip-count > 0 { EditorState.open-export(); return accept; }
+            if event.text == "," { Shell.settings-open = true; return accept; }
+            if event.text == "q" { root.quit(); return accept; }
+            return reject;
+        }
     HorizontalLayout {
         if Shell.library-visible : LibraryPage {
             // Never squeeze the editor below ~640 px (inspector + preview).
@@ -131,6 +150,7 @@ export component MainWindow inherits Window {
         editor := EditorPage {
             horizontal-stretch: 1;
         }
+    }
     }
 
     // Drag ghost: what is being dragged and whether the drop will land.

@@ -391,6 +391,16 @@ fn default_volume() -> u16 {
 }
 
 impl Clip {
+    /// A copy with its own id (Duplicate): same picture, timing, framing,
+    /// transition and movement.
+    #[must_use]
+    pub fn duplicate(&self) -> Clip {
+        Clip {
+            id: ClipId::new(),
+            ..self.clone()
+        }
+    }
+
     /// A photo clip with the given duration.
     #[must_use]
     pub fn photo(media: MediaId, duration: Ticks) -> Clip {
@@ -711,6 +721,15 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_duplicate_has_its_own_id_and_everything_else_the_same() {
+        let mut c = Clip::photo(MediaId::new(), Ticks::from_seconds(3));
+        c.motion = Motion::ZoomIn;
+        let d = c.duplicate();
+        assert_ne!(d.id, c.id);
+        assert_eq!(Clip { id: c.id, ..d }, c);
+    }
 
     #[test]
     fn hdr_sources_count_only_when_on_the_timeline() {
