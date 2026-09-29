@@ -1317,7 +1317,7 @@ mod tests {
 
         // a.jpg moves into sub/, b.png is deleted, c.jpg is new (a copy
         // with other bytes so it is a new fingerprint).
-        std::fs::rename(media.join("a.jpg"), media.join("sub/a.jpg")).unwrap();
+        std::fs::rename(media.join("a.jpg"), media.join("sub").join("a.jpg")).unwrap();
         std::fs::remove_file(media.join("b.png")).unwrap();
         let mut bytes = std::fs::read(&photo).unwrap();
         bytes.extend_from_slice(b"different tail");
@@ -1336,7 +1336,7 @@ mod tests {
         );
         let cat = lib.catalogue();
         let moved = cat.get(a).unwrap();
-        assert_eq!(moved.path, media.join("sub/a.jpg"));
+        assert_eq!(moved.path, media.join("sub").join("a.jpg"));
         assert!(!moved.organise.missing);
         assert!(cat.get(b).unwrap().organise.missing, "kept, marked missing");
         let c = cat.find_by_path(&media.join("c.jpg")).unwrap().unwrap();

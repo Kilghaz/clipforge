@@ -349,21 +349,19 @@ impl Catalogue {
         Ok(())
     }
 
-    /// Ids and paths of every item whose path lies under `root`.
+    /// Ids and paths of every item whose path lies under `root` (either
+    /// separator: Windows paths may mix `\\` and `/`).
     pub fn items_under(&self, root: &Path) -> Result<Vec<(MediaId, PathBuf)>> {
-        let prefix = root.to_string_lossy().to_string();
+        let prefix = root.to_string_lossy();
+        let prefix = prefix.trim_end_matches(['/', '\\']).to_owned();
         let mut stmt = self.conn.prepare_cached(
-            "SELECT id, path FROM media WHERE path = ?1 OR substr(path, 1, length(?2)) = ?2",
+            "SELECT id, path FROM media WHERE path = ?1
+             OR substr(path, 1, length(?2)) = ?2 OR substr(path, 1, length(?3)) = ?3",
         )?;
-        let sep = std::path::MAIN_SEPARATOR;
-        let with_sep = if prefix.ends_with(sep) {
-            prefix.clone()
-        } else {
-            format!("{prefix}{sep}")
-        };
-        let rows = stmt.query_map(params![prefix, with_sep], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        })?;
+        let rows = stmt.query_map(
+            params![prefix, format!("{prefix}/"), format!("{prefix}\\")],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )?;
         let mut out = Vec::new();
         for row in rows {
             let (id, path) = row?;
@@ -532,6 +530,7 @@ mod tests {
         );
         assert_eq!(cat.items_under(Path::new("/photos")).unwrap().len(), 1);
         assert!(cat.items_under(Path::new("/phot")).unwrap().is_empty());
+        assert_eq!(cat.items_under(Path::new("/photos/")).unwrap().len(), 1);
         cat.set_missing(&[a], true).unwrap();
         assert!(cat.get(a).unwrap().organise.missing);
         cat.remove_watched_root(Path::new("/photos")).unwrap();
