@@ -615,6 +615,28 @@ fn transfer_from_db(s: &str) -> ColorTransfer {
 mod tests {
     use super::*;
 
+    /// A damaged catalogue file (disk error, half-written copy) is an error
+    /// at open, not a crash.
+    #[test]
+    fn a_damaged_catalogue_file_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, bytes) in [
+            (
+                "garbage.sqlite",
+                b"this is not a database at all, not even close".to_vec(),
+            ),
+            ("header.sqlite", {
+                let mut b = b"SQLite format 3\0".to_vec();
+                b.extend(std::iter::repeat_n(0xAB, 4096));
+                b
+            }),
+        ] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            assert!(Catalogue::open(&path).is_err(), "{name}");
+        }
+    }
+
     fn new_media(name: &str, hash: u64, kind: MediaKind) -> NewMedia {
         NewMedia {
             path: PathBuf::from(format!("/photos/2024/{name}")),

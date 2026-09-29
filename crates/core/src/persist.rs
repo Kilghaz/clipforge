@@ -31,13 +31,16 @@ impl Project {
         let captions = take_legacy_captions(&mut value);
         sizes_to_points(&mut value);
         let mut project: Project = serde_json::from_value(value)?;
-        captions_to_texts(&mut project, captions);
         if project.version > PROJECT_FORMAT_VERSION {
             return Err(PersistError::TooNew {
                 found: project.version,
                 supported: PROJECT_FORMAT_VERSION,
             });
         }
+        // The migrations compute timeline positions: only on a project that
+        // is sound (found by fuzzing: a huge duration overflowed here).
+        project.validate().map_err(PersistError::Invalid)?;
+        captions_to_texts(&mut project, captions);
         let project = migrate(project);
         project.validate().map_err(PersistError::Invalid)?;
         Ok(project)
@@ -153,6 +156,30 @@ fn migrate(mut project: Project) -> Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Found by fuzzing: a duration of `i64::MAX` overflowed the timeline
+    /// sums; a zero frame-rate denominator would divide by zero.
+    #[test]
+    fn out_of_range_times_and_frame_rates_are_rejected() {
+        let mut p = Project::new();
+        p.clips.push(crate::Clip::title(
+            crate::project::TitleBackground::Blue,
+            Ticks::SECOND,
+        ));
+        let good = p.to_json().unwrap();
+        let huge = good.replacen("705600000", &i64::MAX.to_string(), 1);
+        assert_ne!(huge, good, "the fixture has a duration to replace");
+        assert!(Project::from_json(&huge).is_err());
+        let mut v: serde_json::Value = serde_json::from_str(&good).unwrap();
+        v["settings"]["frame_rate"] = serde_json::json!({"num": 30, "den": 0});
+        assert!(Project::from_json(&v.to_string()).is_err());
+        v["settings"]["frame_rate"] = serde_json::json!({"num": 100000, "den": 1});
+        assert!(
+            Project::from_json(&v.to_string()).is_err(),
+            "absurd rates too"
+        );
+        assert!(Project::from_json(&good).is_ok());
+    }
     use crate::command::Command;
     use crate::ids::MediaId;
     use crate::project::{Clip, MediaRef, RefKind};

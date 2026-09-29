@@ -594,7 +594,38 @@ impl Project {
 
     /// Checks structural invariants. Used by tests and after loading.
     pub fn validate(&self) -> Result<(), String> {
+        for (id, m) in &self.media {
+            if m.duration.is_some_and(|d| !d.in_span()) {
+                return Err(format!("media {id} has an impossible duration"));
+            }
+        }
+        let settings = &self.settings;
+        if !settings.default_photo_duration.in_span()
+            || settings.default_photo_duration <= Ticks::ZERO
+            || !settings.default_transition.duration.in_span()
+        {
+            return Err("project defaults out of range".to_owned());
+        }
+        let mut total = 0i64;
         for (i, clip) in self.clips.iter().enumerate() {
+            let length = match clip.source {
+                ClipSource::Photo { duration } | ClipSource::Title { duration, .. } => duration,
+                ClipSource::Video {
+                    in_point,
+                    out_point,
+                } => {
+                    if !in_point.in_span() || !out_point.in_span() {
+                        return Err(format!("clip {i} has an impossible trim range"));
+                    }
+                    out_point - in_point
+                }
+            };
+            if !length.in_span() || !clip.transition_in.duration.in_span() {
+                return Err(format!("clip {i} is longer than a project allows"));
+            }
+            total = total
+                .checked_add(length.flicks())
+                .ok_or_else(|| "the show is longer than a project allows".to_owned())?;
             if !clip.is_title() && !self.media.contains_key(&clip.media) {
                 return Err(format!("clip {i} references unknown media {}", clip.media));
             }
@@ -670,8 +701,8 @@ impl Project {
         if music.volume_percent > Music::MAX_VOLUME {
             return Err("music volume out of range".to_owned());
         }
-        if music.fade_in < Ticks::ZERO || music.fade_out < Ticks::ZERO {
-            return Err("negative music fade".to_owned());
+        if !music.fade_in.in_span() || !music.fade_out.in_span() {
+            return Err("music fade out of range".to_owned());
         }
         Ok(())
     }

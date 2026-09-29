@@ -206,3 +206,13 @@ GpuCompositor::render_hlg ─► Frame16 ─► Yuv420::from_frame16 (10-bit BT.
   `MAX_READERS` (4) ffmpeg readers open; preview fetchers close after 4 s
   idle; the library grid only holds images of visible rows; the disk
   thumbnail cache has its own cap.
+- **Fuzzing:** proptest-based fuzz tests on stable Rust, run in CI with a
+  few hundred cases and locally with `PROPTEST_CASES`: project files
+  (random, truncated, mutated; whatever loads must validate and survive the
+  timeline maths), ffprobe output, EXIF, ffmpeg progress and encoder
+  listings, the autosave. Findings so far: unbounded times (now limited to
+  `Ticks::MAX_SPAN`, 24 h, and checked sums), a zero frame-rate
+  denominator (rejected at deserialisation), negative ffprobe durations.
+- **Damaged library:** `Library::open_recovering` moves a catalogue that
+  cannot be read aside and starts fresh (never one from a newer version);
+  the library panel says so.

@@ -229,4 +229,31 @@ mod tests {
         assert!(r.contains(env!("CARGO_PKG_VERSION")));
         assert!(r.contains("boom") && r.contains("0: main") && r.contains("7"));
     }
+
+    mod fuzz {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig {
+                cases: std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(256),
+                failure_persistence: None,
+                ..ProptestConfig::default()
+            })]
+
+            /// A damaged autosave (crash while writing, disk errors): read or
+            /// ignored, never a panic at start.
+            #[test]
+            fn damaged_autosaves_never_panic(cut in 0usize..600, junk in ".{0,40}") {
+                let s = Session::new(&project(), Some(Path::new("/p.clipforge.json")), true, 5)
+                    .unwrap()
+                    .encode()
+                    .unwrap();
+                let end = s.char_indices().map(|(i, _)| i).nth(cut).unwrap_or(s.len());
+                let _ = Session::decode(&s[..end]);
+                let _ = Session::decode(&format!("{}{junk}", &s[..end]));
+                let _ = Session::decode(&junk);
+            }
+        }
+    }
 }

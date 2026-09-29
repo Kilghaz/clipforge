@@ -267,7 +267,9 @@ fn interpret(out: &ProbeOutput, path: &Path) -> Result<MediaInfo> {
         .and_then(|f| f.duration.as_deref())
         .or_else(|| video.and_then(|v| v.duration.as_deref()))
         .or_else(|| audio.and_then(|a| a.duration.as_deref()))
-        .and_then(|d| d.parse::<f64>().ok());
+        .and_then(|d| d.parse::<f64>().ok())
+        // Negative, NaN or beyond what a project may hold (24 h): unknown.
+        .filter(|s| s.is_finite() && *s >= 0.0 && Ticks::from_seconds_f64(*s).in_span());
 
     let creation = out
         .format
@@ -368,8 +370,13 @@ fn stream_rotation(v: &Stream) -> Rotation {
         && let Some(r) = sd.rotation
     {
         // ffprobe reports counter-clockwise degrees in the display matrix.
+        // Reduced as a float first: a huge value must not overflow the
+        // negation (found by fuzzing).
+        if !r.is_finite() {
+            return Rotation::None;
+        }
         #[allow(clippy::cast_possible_truncation)]
-        return Rotation::from_degrees(-(r.round() as i32));
+        return Rotation::from_degrees((-r.round()).rem_euclid(360.0) as i32);
     }
     v.tags
         .get("rotate")
@@ -590,6 +597,44 @@ mod tests {
         ));
     }
 
+    /// Found by fuzzing: a huge display-matrix rotation overflowed.
+    #[test]
+    fn extreme_rotations_do_not_overflow() {
+        for (r, want) in [
+            (-3e9, None),
+            (f64::NAN, Some(Rotation::None)),
+            (-90.0, Some(Rotation::Cw90)),
+            (450.0, Some(Rotation::Cw270)),
+        ] {
+            let out: ProbeOutput = serde_json::from_value(serde_json::json!({
+                "streams": [{"codec_type": "video", "codec_name": "h264", "width": 64, "height": 36,
+                    "side_data_list": [{"side_data_type": "Display Matrix", "rotation": if r.is_nan() { serde_json::Value::Null } else { serde_json::json!(r) }}]}],
+                "format": {"format_name": "mov", "duration": "1"}
+            }))
+            .unwrap();
+            let info = interpret(&out, Path::new("x.mov")).unwrap();
+            if let Some(w) = want {
+                assert_eq!(info.rotation, w, "{r}");
+            }
+        }
+    }
+
+    /// Found by fuzzing: a negative duration was taken as it came.
+    #[test]
+    fn impossible_durations_count_as_unknown() {
+        for bad in ["-1", "NaN", "inf", "999999999"] {
+            let out: ProbeOutput = serde_json::from_str(&format!(
+                r#"{{"streams":[{{"codec_type":"audio","codec_name":"aac"}}],"format":{{"format_name":"mov","duration":"{bad}"}}}}"#
+            ))
+            .unwrap();
+            assert_eq!(
+                interpret(&out, Path::new("x.m4a")).unwrap().duration,
+                None,
+                "{bad}"
+            );
+        }
+    }
+
     #[test]
     fn heif_and_image_pipes_are_photos() {
         let out = parse(
@@ -729,5 +774,108 @@ mod tests {
             avg.iter().any(|c| *c > 10),
             "test pattern is not black: {avg:?}"
         );
+    }
+
+    mod fuzz {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn odd_number() -> impl Strategy<Value = serde_json::Value> {
+            prop_oneof![
+                Just(serde_json::json!(0)),
+                Just(serde_json::json!(1)),
+                Just(serde_json::json!(u32::MAX)),
+                any::<u16>().prop_map(|n| serde_json::json!(n)),
+                Just(serde_json::json!(-5)),
+                Just(serde_json::json!("12")),
+                Just(serde_json::Value::Null),
+            ]
+        }
+
+        fn odd_text() -> impl Strategy<Value = serde_json::Value> {
+            prop_oneof![
+                Just(serde_json::json!("0/0")),
+                Just(serde_json::json!("30/1")),
+                Just(serde_json::json!("30000/1001")),
+                Just(serde_json::json!("1/0")),
+                Just(serde_json::json!("-3/2")),
+                Just(serde_json::json!("30/x")),
+                Just(serde_json::json!("N/A")),
+                Just(serde_json::json!("1e400")),
+                Just(serde_json::json!("-1")),
+                Just(serde_json::json!("2023-02-30T25:61:61Z")),
+                Just(serde_json::json!("")),
+                "[0-9./:TZ-]{0,24}".prop_map(|s| serde_json::json!(s)),
+                Just(serde_json::Value::Null),
+            ]
+        }
+
+        prop_compose! {
+            fn stream()(
+                kind in prop::sample::select(vec!["video", "audio", "data", "subtitle", "??"]),
+                codec in prop::sample::select(vec!["h264", "hevc", "mjpeg", "png", "aac", ""]),
+                width in odd_number(),
+                height in odd_number(),
+                duration in odd_text(),
+                rate in odd_text(),
+                avg in odd_text(),
+                frames in odd_text(),
+                transfer in prop::sample::select(vec!["arib-std-b67", "smpte2084", "bt709", "unknown"]),
+                attached in 0u8..3,
+                rotate in odd_text(),
+                rotation in prop::option::of(any::<f64>()),
+                created in odd_text(),
+            ) -> serde_json::Value {
+                serde_json::json!({
+                    "codec_type": kind, "codec_name": codec,
+                    "width": width, "height": height, "duration": duration,
+                    "r_frame_rate": rate, "avg_frame_rate": avg, "nb_frames": frames,
+                    "color_transfer": transfer,
+                    "disposition": {"attached_pic": attached},
+                    "tags": {"rotate": rotate, "creation_time": created},
+                    "side_data_list": [{"side_data_type": "Display Matrix", "rotation": rotation}],
+                })
+            }
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig {
+                cases: std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(512),
+                failure_persistence: None,
+                ..ProptestConfig::default()
+            })]
+
+            /// ffprobe output of any shape is read or rejected, never a panic,
+            /// and what is read makes sense.
+            #[test]
+            fn odd_ffprobe_output_never_panics(
+                streams in prop::collection::vec(stream(), 0..4),
+                format_name in odd_text(),
+                format_duration in odd_text(),
+                ext in prop::sample::select(vec!["mov", "jpg", "heic", "m4a", "txt"]),
+            ) {
+                let json = serde_json::json!({
+                    "streams": streams,
+                    "format": {"format_name": format_name, "duration": format_duration, "tags": {}},
+                });
+                let Ok(out) = serde_json::from_value::<ProbeOutput>(json) else { return Ok(()); };
+                if let Ok(info) = interpret(&out, Path::new(&format!("x.{ext}"))) {
+                    if let Some(d) = info.duration {
+                        prop_assert!(d >= Ticks::ZERO, "negative duration");
+                    }
+                    if let Some(fr) = info.frame_rate {
+                        prop_assert!(fr.as_f64().is_finite() && fr.as_f64() > 0.0);
+                    }
+                }
+            }
+
+            /// Arbitrary bytes where JSON was expected.
+            #[test]
+            fn garbage_instead_of_json_is_an_error(bytes in prop::collection::vec(any::<u8>(), 0..300)) {
+                if let Ok(out) = serde_json::from_slice::<ProbeOutput>(&bytes) {
+                    let _ = interpret(&out, Path::new("x.mov"));
+                }
+            }
+        }
     }
 }

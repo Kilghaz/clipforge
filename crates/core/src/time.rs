@@ -25,6 +25,16 @@ impl Ticks {
     pub const ZERO: Ticks = Ticks(0);
     pub const SECOND: Ticks = Ticks(FLICKS_PER_SECOND);
     pub const MAX: Ticks = Ticks(i64::MAX);
+    /// Largest time a project may store in one value (a clip, a trim point,
+    /// a fade, a text's start): 24 hours. Project files beyond it are
+    /// rejected, so sums over thousands of clips cannot overflow.
+    pub const MAX_SPAN: Ticks = Ticks(24 * 3600 * FLICKS_PER_SECOND);
+
+    /// Whether `self` lies in `0..=MAX_SPAN`.
+    #[must_use]
+    pub const fn in_span(self) -> bool {
+        self.0 >= 0 && self.0 <= Self::MAX_SPAN.0
+    }
 
     #[must_use]
     pub const fn from_flicks(flicks: i64) -> Self {
@@ -185,11 +195,30 @@ impl Sum for Ticks {
     }
 }
 
-/// A frame rate as an exact rational `num / den` frames per second.
+/// A frame rate as an exact rational `num / den` frames per second. Read
+/// through [`FrameRate::new`], so a project file cannot smuggle in a zero
+/// denominator.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "RawFrameRate")]
 pub struct FrameRate {
     num: u32,
     den: u32,
+}
+
+#[derive(Deserialize)]
+struct RawFrameRate {
+    num: u32,
+    den: u32,
+}
+
+impl TryFrom<RawFrameRate> for FrameRate {
+    type Error = String;
+
+    fn try_from(raw: RawFrameRate) -> Result<Self, Self::Error> {
+        FrameRate::new(raw.num, raw.den)
+            .filter(|f| (1.0..=240.0).contains(&f.as_f64()))
+            .ok_or_else(|| format!("unsupported frame rate {}/{}", raw.num, raw.den))
+    }
 }
 
 impl FrameRate {

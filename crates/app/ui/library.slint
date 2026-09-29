@@ -1,7 +1,7 @@
 import { ListView, LineEdit, ComboBox, Button, ScrollView, ProgressIndicator } from "std-widgets.slint";
 import { Shell } from "shell.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, SearchField, Bar, SectionLabel, Caption, BodyText, Title, Divider, Badge, EmptyState } from "components.slint";
+import { Icon, IconButton, ActionButton, SearchField, Bar, SectionLabel, Caption, BodyText, Title, Divider, Badge, EmptyState, InfoBar } from "components.slint";
 
 export struct MediaCell {
     index: int,
@@ -79,6 +79,9 @@ export global LibraryState {
     /// Current width of the grid area; Rust polls it to lay out columns.
     in-out property <length> grid-width;
 
+    // The catalogue was damaged and moved aside at start.
+    in-out property <bool> rebuilt-visible;
+    callback show-old-library();
     callback add-files();
     callback add-folder();
     callback search-changed(string);
@@ -288,6 +291,21 @@ export component LibraryPage inherits Rectangle {
                 Rectangle { horizontal-stretch: 1; }
                 IconButton { icon: Icons.document-add; tooltip: @tr("Add files…"); clicked => { LibraryState.add-files(); } }
                 IconButton { icon: Icons.folder-add; tooltip: @tr("Add folder…"); clicked => { LibraryState.add-folder(); } }
+        }
+        // The catalogue file was damaged and started fresh (M8).
+        if LibraryState.rebuilt-visible : VerticalLayout {
+            padding-left: Theme.space-s;
+            padding-right: Theme.space-s;
+            padding-bottom: Theme.space-s;
+            InfoBar {
+                severity: 2;
+                stacked: true;
+                title: @tr("The library had to be started fresh");
+                message: @tr("Its file could not be read. Add your folders again; your photos, videos and projects are not affected.");
+                action-text: @tr("Show old file");
+                action => { LibraryState.show-old-library(); }
+                closed => { LibraryState.rebuilt-visible = false; }
+            }
         }
         // Search on its own row, then type filter, sort and direction: the
         // pane is 260-500 px wide, one row would clip the controls.

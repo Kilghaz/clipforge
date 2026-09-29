@@ -66,6 +66,7 @@ const SCENES: &[&str] = &[
     "narrow-download",
     "recovered",
     "narrow-recovered",
+    "library-rebuilt",
     "music",
     "title",
     "text",
@@ -466,6 +467,7 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             library.set_download_progress(0.28);
         }
         // Started after a crash: the recovery InfoBar.
+        "library-rebuilt" => library.set_rebuilt_visible(true),
         "recovered" | "narrow-recovered" => {
             editor.set_recovered_visible(true);
             editor.set_recovered_work(true);

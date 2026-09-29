@@ -124,11 +124,21 @@ fn main() -> Result<()> {
     } else {
         warn!("ffmpeg not found; videos and HEIC files cannot be read");
     }
-    let library = Arc::new(
-        Library::open(&dirs, backends.clone(), Arc::clone(&scheduler))
-            .context("opening media library")?,
-    );
+    // A damaged catalogue is moved aside and started fresh; say so.
+    let (library, damaged_library) =
+        Library::open_recovering(&dirs, backends.clone(), Arc::clone(&scheduler))
+            .context("opening media library")?;
+    let library = Arc::new(library);
     let library_controller = library_ui::LibraryController::new(&window, Arc::clone(&library));
+    if let Some(old) = damaged_library {
+        let state = window.global::<ui::LibraryState>();
+        state.set_rebuilt_visible(true);
+        state.on_show_old_library(move || {
+            if let Err(e) = clipforge_platform::reveal_in_file_manager(&old) {
+                warn!(error = %e, "cannot show the old library file");
+            }
+        });
+    }
     drop::install(&window, &library_controller);
     let editor_controller = editor_ui::EditorController::new(
         &window,

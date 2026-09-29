@@ -114,6 +114,33 @@ impl Library {
         Ok(lib)
     }
 
+    /// Like [`Library::open`], but a damaged catalogue (not one from a newer
+    /// version) is moved aside as `library.sqlite.damaged-<ms>` and a fresh
+    /// one started: the library is an index of files that stay where they
+    /// are, so the app starts and the user re-adds folders. Returns where
+    /// the damaged file went.
+    pub fn open_recovering(
+        dirs: &AppDirs,
+        backends: Backends,
+        scheduler: Arc<Scheduler>,
+    ) -> LibResult<(Library, Option<PathBuf>)> {
+        let path = dirs.data.join("library.sqlite");
+        match Catalogue::open(&path) {
+            Ok(_) => Ok((Self::open(dirs, backends, scheduler)?, None)),
+            Err(e @ crate::LibraryError::SchemaTooNew { .. }) => Err(e),
+            Err(e) => {
+                tracing::error!(error = %e, "library catalogue is damaged; starting a fresh one");
+                let aside = path.with_file_name(format!("library.sqlite.damaged-{}", now_ms()));
+                std::fs::rename(&path, &aside)?;
+                for suffix in ["-wal", "-shm"] {
+                    let side = dirs.data.join(format!("library.sqlite{suffix}"));
+                    let _ = std::fs::remove_file(side);
+                }
+                Ok((Self::open(dirs, backends, scheduler)?, Some(aside)))
+            }
+        }
+    }
+
     /// Trims the thumbnail cache to `max_bytes` in an idle job.
     pub fn schedule_cache_trim(&self, max_bytes: u64) {
         let shared = Arc::clone(&self.shared);
@@ -634,6 +661,32 @@ mod tests {
             lib.catalogue().get(id).unwrap().cloud_state,
             CloudState::Placeholder
         );
+    }
+
+    #[test]
+    fn a_damaged_catalogue_is_moved_aside_and_started_fresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = AppDirs {
+            config: dir.path().join("config"),
+            data: dir.path().join("data"),
+            cache: dir.path().join("cache"),
+        };
+        dirs.ensure_exist().unwrap();
+        std::fs::write(dirs.data.join("library.sqlite"), b"not a database").unwrap();
+        let scheduler = Arc::new(Scheduler::new(1));
+        let (lib, aside) =
+            Library::open_recovering(&dirs, Backends::new(None), Arc::clone(&scheduler)).unwrap();
+        let aside = aside.expect("moved aside");
+        assert_eq!(
+            std::fs::read(&aside).unwrap(),
+            b"not a database",
+            "kept, not deleted"
+        );
+        assert!(lib.catalogue().is_empty().unwrap());
+        drop(lib);
+        // A healthy catalogue opens as usual.
+        let (_, aside) = Library::open_recovering(&dirs, Backends::new(None), scheduler).unwrap();
+        assert!(aside.is_none());
     }
 
     #[test]

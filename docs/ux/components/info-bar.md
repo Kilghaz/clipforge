@@ -2,7 +2,7 @@
 
 Status: draft 2026-09-29
 Implementation: `crates/app/ui/components.slint` → `InfoBar`
-Usages: crash recovery under the editor toolbar (`editor.slint`)
+Usages: crash recovery under the editor toolbar (`editor.slint`); damaged library in the library panel (`library.slint`, always stacked)
 Gallery rows: "InfoBar: warning with action and close (crash recovery), …"
 
 ## References (read, not remembered)

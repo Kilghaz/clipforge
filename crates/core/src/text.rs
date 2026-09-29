@@ -314,8 +314,11 @@ impl TextItem {
         if !(TextStyle::MIN_POINTS..=TextStyle::MAX_POINTS).contains(&self.style.points) {
             return Err("font size out of range".to_owned());
         }
-        if self.enter.duration < Ticks::ZERO || self.exit.duration < Ticks::ZERO {
-            return Err("negative animation".to_owned());
+        if !self.start.in_span() || !self.duration.in_span() {
+            return Err("text time out of range".to_owned());
+        }
+        if !self.enter.duration.in_span() || !self.exit.duration.in_span() {
+            return Err("animation out of range".to_owned());
         }
         Ok(())
     }

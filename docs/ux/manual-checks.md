@@ -276,3 +276,6 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] A broken video on the timeline (e.g. a truncated .mov): the preview
       shows the placeholder, the status line names the file, the app stays
       responsive; the export finishes and its result names the video.
+- [ ] Replace `library.sqlite` in the data folder with garbage and start:
+      the app opens, the library panel explains, "Show old file" selects
+      the moved file; re-adding a folder works.

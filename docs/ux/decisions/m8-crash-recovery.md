@@ -37,3 +37,13 @@ until closed, severity with icon *and* text, optional action button), NN/G
 - `session::tests::*` (envelope round trip, legacy autosave, marker left
   behind, newest crash report, report contents)
 - `history::tests::a_restored_unsaved_session_stays_dirty_until_saved`
+
+## Addendum: damaged library file
+
+If `library.sqlite` cannot be read (disk error, half-copied), the app no
+longer refuses to start: the file is moved aside as
+`library.sqlite.damaged-<time>`, a fresh library starts, and the library
+panel shows a stacked Warning InfoBar ("The library had to be started
+fresh … Add your folders again; your photos, videos and projects are not
+affected.", action "Show old file"). A catalogue from a newer app version is
+still an error (never discard newer data). Scene `library-rebuilt`.

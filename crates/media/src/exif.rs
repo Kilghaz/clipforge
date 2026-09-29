@@ -21,8 +21,12 @@ pub fn read(path: &Path) -> ExifSummary {
     let Ok(file) = std::fs::File::open(path) else {
         return ExifSummary::default();
     };
-    let mut reader = BufReader::new(file);
-    let Ok(exif) = exif::Reader::new().read_from_container(&mut reader) else {
+    read_from(&mut BufReader::new(file))
+}
+
+/// [`read`] over any seekable source (fuzzed with arbitrary bytes).
+fn read_from<R: std::io::BufRead + std::io::Seek>(reader: &mut R) -> ExifSummary {
+    let Ok(exif) = exif::Reader::new().read_from_container(reader) else {
         return ExifSummary::default();
     };
     summarize(&exif)
@@ -206,5 +210,58 @@ mod tests {
             read(Path::new("/definitely/missing.jpg")),
             ExifSummary::default()
         );
+    }
+
+    mod fuzz {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// A JPEG with an EXIF segment (big-endian TIFF, orientation and a
+        /// date), for mutation.
+        fn jpeg_with_exif() -> Vec<u8> {
+            let mut tiff = b"MM\0\x2a\0\0\0\x08".to_vec();
+            tiff.extend_from_slice(&[0, 2]); // two entries
+            tiff.extend_from_slice(&[0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0]); // orientation 6
+            tiff.extend_from_slice(&[0x01, 0x32, 0, 2, 0, 0, 0, 20, 0, 0, 0, 38]); // DateTime at 38
+            tiff.extend_from_slice(&[0, 0, 0, 0]);
+            tiff.extend_from_slice(b"2024:07:12 10:30:00\0");
+            let mut app1 = b"Exif\0\0".to_vec();
+            app1.extend_from_slice(&tiff);
+            let len = u16::try_from(app1.len() + 2).unwrap().to_be_bytes();
+            let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1, len[0], len[1]];
+            jpeg.extend_from_slice(&app1);
+            jpeg.extend_from_slice(&[0xFF, 0xD9]);
+            jpeg
+        }
+
+        #[test]
+        fn the_seed_jpeg_is_read() {
+            let s = read_from(&mut std::io::Cursor::new(jpeg_with_exif()));
+            assert_eq!(s.rotation, Rotation::Cw90);
+            assert!(s.captured_at_ms.is_some());
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig {
+                cases: std::env::var("PROPTEST_CASES").ok().and_then(|c| c.parse().ok()).unwrap_or(512),
+                failure_persistence: None,
+                ..ProptestConfig::default()
+            })]
+
+            #[test]
+            fn arbitrary_bytes_never_panic(bytes in prop::collection::vec(any::<u8>(), 0..512)) {
+                let _ = read_from(&mut std::io::Cursor::new(bytes));
+            }
+
+            #[test]
+            fn damaged_exif_never_panics(flips in prop::collection::vec((any::<u16>(), any::<u8>()), 1..8)) {
+                let mut bytes = jpeg_with_exif();
+                for (at, value) in flips {
+                    let i = at as usize % bytes.len();
+                    bytes[i] = value;
+                }
+                let _ = read_from(&mut std::io::Cursor::new(bytes));
+            }
+        }
     }
 }

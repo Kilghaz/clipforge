@@ -964,3 +964,12 @@ msgstr "„{0}“ konnte nicht dekodiert werden und bleibt schwarz."
 
 msgid "Saved {0}, but these videos could not be decoded and are black: {1}"
 msgstr "{0} gespeichert, aber diese Videos konnten nicht dekodiert werden und sind schwarz: {1}"
+
+msgid "The library had to be started fresh"
+msgstr "Die Mediathek musste neu angelegt werden"
+
+msgid "Its file could not be read. Add your folders again; your photos, videos and projects are not affected."
+msgstr "Ihre Datei war nicht lesbar. Fügen Sie Ihre Ordner erneut hinzu; Fotos, Videos und Projekte sind nicht betroffen."
+
+msgid "Show old file"
+msgstr "Alte Datei zeigen"
