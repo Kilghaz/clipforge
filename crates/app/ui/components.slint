@@ -1054,3 +1054,95 @@ export component ExportStatusButton inherits Rectangle {
     }
     Tooltip { text: @markdown("\{root.tooltip}"); }
 }
+
+/// Inline app-state message (Fluent "InfoBar"): severity icon and title,
+/// message, optional action button, close button. Takes layout space; stays
+/// until closed.
+export component InfoBar inherits Rectangle {
+    /// 0 informational, 1 success, 2 warning, 3 error.
+    in property <int> severity;
+    in property <string> title;
+    in property <string> message;
+    in property <string> action-text;
+    in property <bool> closable: true;
+    callback action();
+    callback closed();
+    property <color> tone: root.severity == 1 ? Theme.success : root.severity == 2 ? Theme.warning : root.severity == 3 ? Theme.danger : Theme.accent;
+    background: root.tone.transparentize(0.86);
+    border-width: 1px;
+    border-color: root.tone.transparentize(0.6);
+    border-radius: Theme.radius-m;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    accessible-description: root.message;
+    /// Fluent: one line when it fits, otherwise title, message and action
+    /// each on their own line. Set by the parent from a width it knows (the
+    /// bar's own width would loop through its layout).
+    in property <bool> stacked;
+    HorizontalLayout {
+        padding-left: Theme.space-m;
+        padding-right: Theme.space-xs;
+        padding-top: Theme.space-xs;
+        padding-bottom: Theme.space-xs;
+        spacing: Theme.space-s;
+        VerticalLayout {
+            alignment: root.stacked ? start : center;
+            padding-top: root.stacked ? Theme.space-s : 0;
+            Icon {
+                source: root.severity == 1 ? Icons.checkmark-circle : root.severity == 2 ? Icons.warning : root.severity == 3 ? Icons.error-circle : Icons.info;
+                color: root.tone;
+                size: Theme.icon-m;
+            }
+        }
+        if !root.stacked : Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: Theme.font-body;
+            font-weight: Theme.weight-semibold;
+            vertical-alignment: center;
+        }
+        if !root.stacked : Text {
+            text: root.message;
+            color: Theme.text;
+            font-size: Theme.font-body;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+        if !root.stacked && root.action-text != "" : VerticalLayout {
+            alignment: center;
+            ActionButton { text: root.action-text; clicked => { root.action(); } }
+        }
+        if root.stacked : VerticalLayout {
+            horizontal-stretch: 1;
+            padding-top: Theme.space-s;
+            padding-bottom: Theme.space-s;
+            spacing: Theme.space-xs;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: Theme.font-body;
+                font-weight: Theme.weight-semibold;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.message;
+                color: Theme.text;
+                font-size: Theme.font-body;
+                wrap: word-wrap;
+                // Slint sizes wrapped text for fewer lines than it draws in
+                // a narrow column; room for three so nothing is cut off.
+                min-height: 3 * Theme.font-body * 1.4;
+            }
+            if root.action-text != "" : HorizontalLayout {
+                alignment: start;
+                padding-top: Theme.space-xs;
+                ActionButton { text: root.action-text; clicked => { root.action(); } }
+            }
+        }
+        if root.closable : VerticalLayout {
+            alignment: root.stacked ? start : center;
+            IconButton { icon: Icons.dismiss; quiet: true; tooltip: @tr("Close"); clicked => { root.closed(); } }
+        }
+    }
+}

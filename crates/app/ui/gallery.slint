@@ -4,7 +4,7 @@
 // Not part of the app; nothing here is translated (labels are for us).
 import { Button, ComboBox, CheckBox, Slider, LineEdit, ProgressIndicator, Palette } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton } from "components.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar } from "components.slint";
 import { CellView, KindBadge, MediaCell } from "library.slint";
 import { ClipView, ValueSlider, TimelineClip, TimelineStrip, EditorState, MusicLane, TextLane, TextOverlay } from "editor.slint";
 
@@ -254,6 +254,18 @@ export component GalleryWindow inherits Window {
                         ExportStatusButton { status: 1; progress: 0.7; text: "70%"; tooltip: "Show export"; show-focus: true; }
                     }
                 }
+            }
+        }
+        Row {
+            title: "InfoBar: warning with action and close (crash recovery), informational, success, stacked at 360 px, error without close; long message wraps";
+            VerticalLayout {
+                width: 720px;
+                spacing: Theme.space-s;
+                InfoBar { severity: 2; title: "ClipForge quit unexpectedly"; message: "Your work was restored from the automatic save."; action-text: "Show crash report"; }
+                InfoBar { severity: 0; title: "Update available"; message: "Restart to apply it."; }
+                InfoBar { severity: 1; title: "Export finished"; message: "Summer.mp4 was saved."; }
+                InfoBar { width: 360px; stacked: true; severity: 2; title: "ClipForge quit unexpectedly"; message: "Your work was restored from the automatic save."; action-text: "Show crash report"; }
+                InfoBar { severity: 3; closable: false; title: "No ffmpeg"; message: "Videos cannot be read until ffmpeg is installed or bundled with the app. This message is long on purpose so it has to wrap onto a second line."; }
             }
         }
         Row {

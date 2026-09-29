@@ -1,6 +1,6 @@
 # Architecture (living document)
 
-Redrawn from the code after each milestone. Last update: Milestone 7 (Windows parity and packaging).
+Redrawn from the code after each milestone. Last update: Milestone 8 (hardening).
 
 ## Crates
 
@@ -183,3 +183,11 @@ GpuCompositor::render_hlg ─► Frame16 ─► Yuv420::from_frame16 (10-bit BT.
 - **Look:** `build.rs` honours `CLIPFORGE_SLINT_STYLE` so the Fluent style
   can be rendered on a Mac; `window_chrome::dark_title_bar` asks winit for a
   dark title bar on both windows.
+
+## Hardening (Milestone 8)
+
+- **Session:** `app::session` owns the autosave envelope (`Session`:
+  project, its file, unsaved flag, time; legacy bare projects still load),
+  the `session.running` marker (left behind = the last session crashed) and
+  the panic hook that writes `crash-<ms>.log`. Every start resumes the last
+  session; after a crash the editor shows an `InfoBar`.

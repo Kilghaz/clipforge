@@ -114,6 +114,15 @@ impl History {
         self.merge = None;
     }
 
+    /// The project has changes no file holds, but no undo steps lead back
+    /// to a saved state (a session restored after a crash or restart).
+    pub fn mark_unsaved(&mut self) {
+        if self.dirty == 0 {
+            self.dirty = 1;
+        }
+        self.merge = None;
+    }
+
     /// Forgets everything (new/open project).
     pub fn clear(&mut self) {
         self.undo.clear();
@@ -126,6 +135,16 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_restored_unsaved_session_stays_dirty_until_saved() {
+        let mut h = History::new();
+        h.mark_unsaved();
+        assert!(h.is_dirty());
+        assert!(!h.can_undo(), "nothing to undo back to a saved state");
+        h.mark_saved();
+        assert!(!h.is_dirty());
+    }
     use crate::ids::MediaId;
     use crate::project::{Clip, Fit, MediaRef, RefKind};
     use crate::time::Ticks;

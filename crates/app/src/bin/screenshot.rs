@@ -64,6 +64,8 @@ const SCENES: &[&str] = &[
     "export-hevc",
     "library-download",
     "narrow-download",
+    "recovered",
+    "narrow-recovered",
     "music",
     "title",
     "text",
@@ -462,6 +464,12 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             library.set_download_bytes_done("340 MB".into());
             library.set_download_bytes_total("1.2 GB".into());
             library.set_download_progress(0.28);
+        }
+        // Started after a crash: the recovery InfoBar.
+        "recovered" | "narrow-recovered" => {
+            editor.set_recovered_visible(true);
+            editor.set_recovered_work(true);
+            editor.set_crash_report_available(true);
         }
         "settings" => app.global::<Shell>().set_settings_open(true),
         "text" | "text-edit" => {

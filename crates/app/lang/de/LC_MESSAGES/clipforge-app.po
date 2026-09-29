@@ -946,3 +946,15 @@ msgstr "{0} Dateien sind noch nicht heruntergeladen. Wählen Sie sie aus und kli
 
 msgid "{0} files are only in the cloud and will be downloaded during the export."
 msgstr "{0} Dateien liegen nur in der Cloud und werden beim Export heruntergeladen."
+
+msgid "ClipForge quit unexpectedly"
+msgstr "ClipForge wurde unerwartet beendet"
+
+msgid "Your work was restored from the automatic save."
+msgstr "Ihre Arbeit wurde aus der automatischen Sicherung wiederhergestellt."
+
+msgid "Nothing needed restoring."
+msgstr "Es musste nichts wiederhergestellt werden."
+
+msgid "Show crash report"
+msgstr "Absturzbericht zeigen"

@@ -10,7 +10,7 @@ import "../../../assets/fonts/Caveat.ttf";
 import { Shell } from "shell.slint";
 import { LibraryState } from "library.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, SwatchGroup, SongRow, FontPicker, IconChoiceGroup } from "components.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup } from "components.slint";
 
 /// Where the timeline strip is on screen, for cross-panel drops.
 export struct StripRect {
@@ -247,6 +247,11 @@ export global EditorState {
     callback save-project-as();
     // Opens (or brings back) the export window.
     callback open-export();
+    // Crash recovery banner (docs/ux/decisions/m8-crash-recovery.md).
+    in-out property <bool> recovered-visible;
+    in-out property <bool> recovered-work;
+    in-out property <bool> crash-report-available;
+    callback show-crash-report();
     // Texts.
     callback add-text();
     /// Keyboard on the text lane: Tab entered, ←/→, Enter / Space.
@@ -1655,6 +1660,22 @@ export component EditorPage inherits Rectangle {
                         IconButton { icon: Icons.settings; tooltip: @tr("Settings"); clicked => { Shell.settings-open = true; } }
                 }
                 Divider { }
+                // After a crash: what happened and that the work is back.
+                if EditorState.recovered-visible : Rectangle {
+                    background: Theme.surface-pane;
+                    VerticalLayout {
+                        padding: Theme.space-s;
+                        InfoBar {
+                            severity: 2;
+                            stacked: root.editor-width < 640px;
+                            title: @tr("ClipForge quit unexpectedly");
+                            message: EditorState.recovered-work ? @tr("Your work was restored from the automatic save.") : @tr("Nothing needed restoring.");
+                            action-text: EditorState.crash-report-available ? @tr("Show crash report") : "";
+                            action => { EditorState.show-crash-report(); }
+                            closed => { EditorState.recovered-visible = false; }
+                        }
+                    }
+                }
                 // Preview
                 Rectangle {
                     vertical-stretch: 1;

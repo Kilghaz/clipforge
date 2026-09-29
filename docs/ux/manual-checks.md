@@ -263,3 +263,13 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] Export on a PC with NVIDIA / Intel / AMD graphics uses the hardware
       encoder (the export report names it); on a PC without, it falls back
       to software without an error.
+
+## Milestone 8 — Hardening
+
+- [ ] Edit a project, wait 3 s, kill ClipForge (Activity Monitor / Task
+      Manager, "Force quit"). Start again: the edits are back, the title and
+      "•" are as before, and the InfoBar "ClipForge quit unexpectedly" shows;
+      closing it keeps it closed. Save writes to the original file.
+- [ ] Quit normally, start again: the same project, no InfoBar.
+- [ ] After a real crash (panic), "Show crash report" selects a
+      `crash-*.log` in the data folder that names the version and error.

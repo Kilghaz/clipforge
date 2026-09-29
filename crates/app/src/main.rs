@@ -18,6 +18,7 @@ mod library_ui;
 mod library_view;
 mod player;
 mod preview_worker;
+mod session;
 mod settings;
 mod text_view;
 mod window_chrome;
@@ -61,6 +62,13 @@ fn main() -> Result<()> {
 
     let dirs = AppDirs::standard().context("cannot determine home directory")?;
     dirs.ensure_exist()?;
+    // Crash reports go next to the autosave; the marker tells the next
+    // start whether this session ended cleanly.
+    session::install_crash_reporter(dirs.data.clone());
+    let (marker, crashed) = session::Marker::acquire(&dirs.data);
+    if crashed {
+        warn!("the previous session did not end cleanly; recovering");
+    }
     let store = settings::SettingsStore::new(dirs.settings_file());
     let mut current = store.load();
     info!(?current, "settings loaded");
@@ -121,8 +129,14 @@ fn main() -> Result<()> {
     );
     let library_controller = library_ui::LibraryController::new(&window, Arc::clone(&library));
     drop::install(&window, &library_controller);
-    let editor_controller =
-        editor_ui::EditorController::new(&window, library, scheduler, backends, dirs.clone());
+    let editor_controller = editor_ui::EditorController::new(
+        &window,
+        library,
+        scheduler,
+        backends,
+        dirs.clone(),
+        crashed,
+    );
     library_controller.connect_editor(
         editor_controller.add_media_handle(),
         editor_controller.preview_thumb_handle(),
@@ -146,6 +160,7 @@ fn main() -> Result<()> {
     slint::run_event_loop()?;
     let _ = window.hide();
     editor_controller.flush_autosave();
+    marker.release();
     drop(library_controller);
     drop(editor_controller);
     Ok(())

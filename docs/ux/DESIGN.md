@@ -185,6 +185,7 @@ All live in `crates/app/ui/components.slint` unless noted; tokens in
 | `SwatchGroup` | Spectrum "ColorSwatchPicker" | Single choice from named colour swatches; one tab stop, arrow keys, names as tooltips. Title card backgrounds. |
 | `Disclosure` | Primer "Progressive disclosure" | Chevron + label that shows or hides a section (export window "Advanced"); expanded state for screen readers. |
 | `ExportWindow` (`export_window.slint`) | NN/G non-modal dialogs, Fluent dialog anatomy | Separate non-modal window for export options, progress and result; fitted to its content, scrolls with a fixed button row, closing never cancels. |
+| `InfoBar` | Fluent "InfoBar", Spectrum "InlineAlert" | Inline app-state message with severity icon and text, optional action, close; stacks when narrow. Crash recovery. |
 | `ExportStatusButton` | NN/G visibility of system status, Spectrum "Progress bar" | Takes the Export button's place while an export runs in the background or finished unseen: percentage with a thin bar, or the result icon; click reopens the dialog. |
 | Drop overlay / drag ghost | Fluent drag-and-drop visuals | Tinted zone + border while hovering; ghost shows icon and count, accent when droppable. |
 

@@ -29,6 +29,7 @@ use crate::export_view;
 use crate::format;
 use crate::player::Player;
 use crate::preview_worker::PreviewWorker;
+use crate::session;
 use crate::ui::{EditorState, ExportState, ExportWindow, MainWindow, TimelineClip};
 
 mod music_titles;
@@ -189,6 +190,7 @@ impl EditorController {
         scheduler: Arc<Scheduler>,
         backends: Backends,
         dirs: AppDirs,
+        crashed: bool,
     ) -> Self {
         let clips_model = Rc::new(VecModel::default());
         let state = window.global::<EditorState>();
@@ -198,13 +200,36 @@ impl EditorController {
         let preview_texts_model = Rc::new(VecModel::default());
         state.set_preview_texts(ModelRc::from(Rc::clone(&preview_texts_model)));
 
+        // Resume the last session: project, its file and unsaved state.
         let mut project = Project::new();
-        let autosave = dirs.data.join("autosave.clipforge.json");
-        if let Ok(text) = std::fs::read_to_string(&autosave)
-            && let Ok(p) = Project::from_json(&text)
-        {
-            info!(clips = p.clips.len(), "recovered autosaved project");
+        let mut project_path = None;
+        let mut history = History::new();
+        let mut saved_at_ms = 0;
+        let restored = std::fs::read_to_string(dirs.data.join(session::SESSION_FILE))
+            .ok()
+            .and_then(|text| session::Session::decode(&text));
+        let recovered_work = restored.is_some();
+        if let Some((s, p)) = restored {
+            info!(clips = p.clips.len(), crashed, "resumed the last session");
             project = p;
+            project_path = s.project_path;
+            saved_at_ms = s.saved_at_ms;
+            if s.unsaved {
+                history.mark_unsaved();
+            }
+        }
+        if crashed {
+            let report = session::latest_crash_report(&dirs.data, saved_at_ms);
+            state.set_recovered_visible(true);
+            state.set_recovered_work(recovered_work);
+            state.set_crash_report_available(report.is_some());
+            if let Some(path) = report {
+                state.on_show_crash_report(move || {
+                    if let Err(e) = clipforge_platform::reveal_in_file_manager(&path) {
+                        warn!(error = %e, "cannot show the crash report");
+                    }
+                });
+            }
         }
 
         let preview: Arc<PreviewSources> = Arc::new(PreviewSources {
@@ -231,9 +256,9 @@ impl EditorController {
             backends: backends.clone(),
             dirs,
             project,
-            history: History::new(),
+            history,
             selection: Selection::default(),
-            project_path: None,
+            project_path,
             playhead: Ticks::ZERO,
             playing: false,
             last_tick: Instant::now(),
@@ -1523,12 +1548,22 @@ impl Inner {
     // ----- files ------------------------------------------------------------
 
     fn autosave_path(&self) -> PathBuf {
-        self.dirs.data.join("autosave.clipforge.json")
+        self.dirs.data.join(session::SESSION_FILE)
     }
 
     fn autosave(&mut self) {
         self.dirty_since = None;
-        match self.project.to_json() {
+        let session = session::Session::new(
+            &self.project,
+            self.project_path.as_deref(),
+            self.history.is_dirty(),
+            session::now_ms(),
+        );
+        match session
+            .as_ref()
+            .and_then(session::Session::encode)
+            .ok_or("cannot encode the session")
+        {
             Ok(json) => {
                 let path = self.autosave_path();
                 let tmp = path.with_extension("tmp");
