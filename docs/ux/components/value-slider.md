@@ -3,7 +3,7 @@
 Status: audited 2026-09-24
 Implementation: `crates/app/ui/editor.slint` → `ValueSlider` (wraps `std:Slider` from `std-widgets.slint`; the timeline zoom slider in the transport bar uses a bare `std:Slider` and is covered in the behaviour rows below)
 Gallery rows: "Section + ValueSlider (inspector form), 280 px wide; EmptyState; DialogButtons Windows / macOS" and the bare `Slider` in "SearchField empty / with text / disabled; std ComboBox, CheckBox, Slider, ProgressIndicator at control-height" in `crates/app/ui/gallery.slint`
-Used in: inspector "Photo duration" (0.5–20 s, step 0.5), "Volume" (0–200 %, step 5, disabled while muted), "Transition duration" (0.2–3 s, step 0.1, disabled for "Cut")
+Used in: inspector "Photo duration" (0.5–20 s, step 0.5), "Volume" (0–100 %, step 5, disabled while muted; capped at the source level since 2026-09-29), "Transition duration" (0.2–3 s, step 0.1, disabled for "Cut")
 
 ## References (read, not remembered)
 
@@ -46,14 +46,14 @@ Used in: inspector "Photo duration" (0.5–20 s, step 0.5), "Volume" (0–200 %,
 | min width | Fluent: "Make sure the endpoints … fit within the bounds of a view" | stretches to the inspector width (296 − 32 − 48 − 8 ≈ 208 px track) | ✅ |
 | radius / thumb / track thickness | style | std | 🔒 |
 | type size / weight | value label same scale as body/secondary | `Theme.font-secondary` 12 px, regular | ✅ |
-| value label width | fits the longest value in DE and EN | 48 px fits "20 s", "200 %", "3.0 s" | ✅ |
+| value label width | fits the longest value in DE and EN | 48 px fits "20 s", "100 %", "3.0 s" | ✅ |
 | spacing to neighbours | 8 between related controls | `spacing: Theme.space-s` between track and value | ✅ |
 
 ## Behaviour and keyboard
 
 | Rule | Reference | Ours | Status | Evidence (test / manual check) |
 |---|---|---|---|---|
-| right control choice | Fluent: relative quantity, ≥ 4 values, instant feedback; NN/G: approximate is fine | Duration (0.5–20 s): the user thinks "shorter/longer" and presets cover exact values ✅. Volume 0–200 %: relative ✅. Transition 0.2–3 s: relative ✅ | ✅ | |
+| right control choice | Fluent: relative quantity, ≥ 4 values, instant feedback; NN/G: approximate is fine | Duration (0.5–20 s): the user thinks "shorter/longer" and presets cover exact values ✅. Volume 0–100 %: relative ✅. Transition 0.2–3 s: relative ✅ | ✅ | |
 | live value read-out while dragging | Fluent: immediate feedback; NN/G: value visible while dragging | `value <=> state`, `value-text` recomputed on every change | ✅ | manual |
 | commit on release, one undo step | DESIGN §3: single undo step per gesture | `released(v)` calls `duration-changed` etc., which applies one `Command` | ✅ | manual-checks.md M2 "duration slider changes every clip in one undo step" |
 | keyboard commit | same rule for keyboard edits | std `slider-base` fires `released` on `key-released` for arrows/Home/End, so keyboard edits also commit | ✅ | `i-slint-compiler` `widgets/common/slider-base.slint` |

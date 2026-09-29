@@ -344,7 +344,9 @@ impl Command {
                 set_field(project, &indices, |c| c.muted = muted)
             }
             Command::SetVolume { indices, percent } => {
-                set_field(project, &indices, |c| c.volume_percent = percent.min(300))
+                set_field(project, &indices, |c| {
+                    c.volume_percent = percent.min(crate::project::MAX_VOLUME_PERCENT);
+                })
             }
             Command::SetMotion { indices, motion } => {
                 let indices = unique_sorted(&indices, project.clips.len())?;

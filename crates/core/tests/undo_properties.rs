@@ -235,7 +235,7 @@ fn concrete(op: &Op, p: &Project) -> Option<Command> {
         Op::Music(songs, volume, looped, duck) => Command::SetMusic {
             music: Music {
                 songs: (0..*songs).map(|_| Song::new(photo_id)).collect(),
-                volume_percent: u16::from(*volume),
+                volume_percent: u16::from(*volume).min(Music::MAX_VOLUME),
                 fade_in: Ticks::from_millis(i64::from(*volume) * 10),
                 looped: *looped,
                 duck: *duck,

@@ -390,6 +390,10 @@ fn default_volume() -> u16 {
     100
 }
 
+/// Highest volume for clips and music: 100 %, the source level. Louder
+/// would only clip the audio.
+pub const MAX_VOLUME_PERCENT: u16 = 100;
+
 impl Clip {
     /// A copy with its own id (Duplicate): same picture, timing, framing,
     /// transition and movement.
@@ -461,7 +465,7 @@ impl Clip {
         if self.muted {
             0.0
         } else {
-            f32::from(self.volume_percent.min(300)) / 100.0
+            f32::from(self.volume_percent.min(MAX_VOLUME_PERCENT)) / 100.0
         }
     }
 

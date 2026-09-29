@@ -37,6 +37,8 @@ impl Project {
                 supported: PROJECT_FORMAT_VERSION,
             });
         }
+        // Volumes above 100 % (allowed before 2026-09-29) become 100 %.
+        cap_volumes(&mut project);
         // The migrations compute timeline positions: only on a project that
         // is sound (found by fuzzing: a huge duration overflowed here).
         project.validate().map_err(PersistError::Invalid)?;
@@ -148,6 +150,14 @@ fn captions_to_texts(project: &mut Project, captions: Vec<LegacyCaption>) {
 }
 
 /// Upgrades older documents in place. Nothing to do for version 1.
+fn cap_volumes(project: &mut Project) {
+    let max = crate::project::MAX_VOLUME_PERCENT;
+    for c in &mut project.clips {
+        c.volume_percent = c.volume_percent.min(max);
+    }
+    project.music.volume_percent = project.music.volume_percent.min(max);
+}
+
 fn migrate(mut project: Project) -> Project {
     project.version = PROJECT_FORMAT_VERSION;
     project
@@ -156,6 +166,35 @@ fn migrate(mut project: Project) -> Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volumes_above_100_percent_load_as_100() {
+        let mut p = Project::new();
+        let id = crate::ids::MediaId::new();
+        p.media.insert(
+            id,
+            crate::project::MediaRef {
+                id,
+                kind: crate::project::RefKind::Video,
+                path: "/v.mov".into(),
+                fingerprint_hash: 1,
+                size: 1,
+                pixel_size: None,
+                duration: Some(Ticks::SECOND),
+                captured_at_ms: None,
+                hdr: false,
+                name: "v".into(),
+            },
+        );
+        let mut clip = crate::Clip::video(id, Ticks::SECOND);
+        clip.volume_percent = 180;
+        p.clips.push(clip);
+        p.music.volume_percent = 150;
+        let back = Project::from_json(&p.to_json().unwrap()).unwrap();
+        assert_eq!(back.clips[0].volume_percent, 100);
+        assert_eq!(back.music.volume_percent, 100);
+        assert!((back.clips[0].gain() - 1.0).abs() < f32::EPSILON);
+    }
 
     /// Found by fuzzing: a duration of `i64::MAX` overflowed the timeline
     /// sums; a zero frame-rate denominator would divide by zero.

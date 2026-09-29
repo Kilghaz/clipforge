@@ -1208,7 +1208,7 @@ component Inspector inherits Rectangle {
                 ValueSlider {
                     enabled: !EditorState.muted;
                     minimum: 0;
-                    maximum: 200;
+                    maximum: 100;
                     step: 5;
                     value <=> EditorState.volume-percent;
                     value-text: round(EditorState.volume-percent) + " %";
@@ -1515,7 +1515,7 @@ component Inspector inherits Rectangle {
                 title: @tr("Volume");
                 ValueSlider {
                     minimum: 0;
-                    maximum: 200;
+                    maximum: 100;
                     step: 5;
                     value <=> EditorState.music-volume;
                     value-text: round(EditorState.music-volume) + " %";

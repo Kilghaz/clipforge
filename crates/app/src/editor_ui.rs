@@ -1002,7 +1002,10 @@ impl Inner {
             return;
         }
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let percent = percent.round().clamp(0.0, 300.0) as u16;
+        let percent = percent
+            .round()
+            .clamp(0.0, f32::from(clipforge_core::project::MAX_VOLUME_PERCENT))
+            as u16;
         self.apply(Command::SetVolume { indices, percent });
     }
 

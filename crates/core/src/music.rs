@@ -108,7 +108,8 @@ impl Default for Music {
 }
 
 impl Music {
-    pub const MAX_VOLUME: u16 = 200;
+    /// 100 %: louder than the source only clips it (user decision, 2026-09-29).
+    pub const MAX_VOLUME: u16 = crate::project::MAX_VOLUME_PERCENT;
     pub const DEFAULT_FADE_OUT: Ticks = Ticks::from_seconds(3);
     /// Time the level takes to go down before and come back after a
     /// video's sound.
