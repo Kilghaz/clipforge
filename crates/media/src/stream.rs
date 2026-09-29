@@ -635,7 +635,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn a_hung_decoder_is_killed_and_reported() {
-        let (_dir, cli, info) = fake_ffmpeg("sleep 30");
+        let (_dir, cli, info) = fake_ffmpeg("exec sleep 30");
         let mut r =
             VideoReader::open_with(&cli, Path::new("x.mov"), &info, Ticks::ZERO, 64, None).unwrap();
         r.set_stall_limits(
@@ -671,7 +671,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn a_hung_audio_decoder_is_killed_too() {
-        let (_dir, cli, _) = fake_ffmpeg("sleep 30");
+        let (_dir, cli, _) = fake_ffmpeg("exec sleep 30");
         let mut r = AudioReader::open(&cli, Path::new("x.m4a"), Ticks::ZERO).unwrap();
         r.proc.set_limits(
             std::time::Duration::from_millis(300),

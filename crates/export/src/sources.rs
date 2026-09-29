@@ -340,6 +340,7 @@ mod tests {
         assert!(s.undecodable().is_empty());
     }
 
+    #[cfg(unix)]
     fn video_info() -> MediaInfo {
         MediaInfo {
             kind: clipforge_media::MediaKind::Video,
