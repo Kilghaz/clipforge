@@ -3,7 +3,7 @@
 Checked against the key handlers in `crates/app/ui/*.slint` (M8). "Cmd/Ctrl"
 means Cmd on macOS and Ctrl on Windows. Rationale for the grid and timeline
 keys: `docs/ux/decisions/keyboard-navigation.md`. Tests:
-`crates/app/tests/ui_interaction.rs`.
+`crates/app/tests/ui/interaction.rs`.
 
 ## Everywhere
 

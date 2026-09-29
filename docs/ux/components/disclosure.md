@@ -32,7 +32,7 @@ Gallery rows: "Disclosure collapsed / expanded; ExportStatusButton …"
 
 | Rule | Reference | Ours | Status | Evidence |
 |---|---|---|---|---|
-| click toggles | Primer | TouchArea | ✅ | `ui_interaction::the_export_dialog_discloses_advanced_and_gates_hdr` |
+| click toggles | Primer | TouchArea | ✅ | `interaction::the_export_dialog_discloses_advanced_and_gates_hdr` |
 | Space / Enter toggles | button semantics | FocusScope | ✅ | keyboard.md |
 | state remembered | — | bound to `EditorState.export-advanced-open` for the session | ✅ | |
 

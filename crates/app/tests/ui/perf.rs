@@ -1,17 +1,9 @@
 //! UI timing against the PLAN.md §3.4 budgets, run by hand:
-//! `cargo nextest run --release -p clipforge-app --test perf_ui --run-ignored all --no-capture`
+//! `cargo nextest run --release -p clipforge-app --test ui --run-ignored all --no-capture -E 'test(/^perf::/)'`
 //!
 //! Uses Slint's software renderer (as the screenshot tool does), so the
 //! numbers are an upper bound: the app draws with femtovg on the GPU.
 //! Results go into `docs/perf.md`.
-
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    clippy::print_stderr,
-    clippy::cast_precision_loss
-)]
 
 use std::rc::Rc;
 use std::time::Instant;
@@ -20,21 +12,7 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferTyp
 use slint::platform::{Platform, PlatformError, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, Model, ModelRc, PhysicalSize, Rgb8Pixel, VecModel};
 
-mod ui {
-    #![allow(
-        clippy::todo,
-        unreachable_pub,
-        clippy::all,
-        clippy::pedantic,
-        clippy::nursery,
-        unused,
-        missing_debug_implementations,
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic
-    )]
-    slint::include_modules!();
-}
+use crate::ui;
 use ui::{EditorState, GridRow, LibraryState, MainWindow, MediaCell, TimelineClip};
 
 struct Headless(Rc<MinimalSoftwareWindow>);

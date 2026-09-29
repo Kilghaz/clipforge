@@ -29,9 +29,11 @@ platform, jobs, i18n, core → nothing internal
 |---|---|
 | Everything CI runs | `cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo nextest run --workspace && cargo test --workspace --doc && cargo xtask check-deps && cargo xtask fixtures --verify && cargo xtask fluent-icons --verify && cargo deny check` |
 | Tests only | `cargo nextest run --workspace` (or `cargo test --workspace`) |
+| Free disk space | `cargo xtask sweep [--days N]`: deletes superseded build artifacts not used for N days (default 7). Runs automatically at most once a day from the app build script (not on CI; `CLIPFORGE_NO_SWEEP=1` turns it off). `--days 0` is a deep clean (Cargo then rebuilds what it still needs) |
 | Soak test (by hand) | `CLIPFORGE_SOAK_MINUTES=480 cargo nextest run --release -p clipforge-export --test soak --run-ignored all --no-capture` → `target/soak.csv` |
 | Fuzz longer | `PROPTEST_CASES=100000 cargo nextest run --release --workspace -E 'test(fuzz) \| binary(fuzz_parsers) \| binary(fuzz_project_files)'` (CI runs the same tests with 256–512 cases) |
 | One crate | `cargo nextest run -p clipforge-core` |
+| UI tests (one binary) | `cargo nextest run -p clipforge-app --test ui` (interaction, accessibility; timing: see docs/perf.md) |
 | Run the app | `cargo run -p clipforge-app` (`RUST_LOG=info` for logs) |
 | Screenshots for the visual pass | `cargo run -p clipforge-app --bin screenshot` → `target/screenshots/*.png` (offscreen, no window needed) |
 | Windows look on a Mac | `CLIPFORGE_SLINT_STYLE=fluent CARGO_TARGET_DIR=target/fluent cargo run -p clipforge-app --bin screenshot -- --out target/screenshots-fluent` |

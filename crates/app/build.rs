@@ -1,4 +1,13 @@
+// Automatic clean-up of superseded build artifacts in target/ (at most
+// once a day, after the running build; `cargo xtask sweep` by hand).
+#[path = "../../xtask/src/sweep.rs"]
+mod sweep;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if sweep::run_if_sweeper() {
+        return Ok(());
+    }
+    sweep::maybe_spawn();
     // Native look per target: Cupertino on macOS, Fluent everywhere else.
     // `CLIPFORGE_SLINT_STYLE=fluent` renders the Windows look on a Mac for
     // the visual pass (use a separate CARGO_TARGET_DIR, see CLAUDE.md).
@@ -16,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_bundled_translations("lang")
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     // Element debug info lets the UI interaction tests find elements
-    // (tests/ui_interaction.rs); debug builds only, releases stay lean.
+    // (tests/ui/interaction.rs); debug builds only, releases stay lean.
     if std::env::var("PROFILE").as_deref() == Ok("debug") {
         config = config.with_debug_info(true);
     }

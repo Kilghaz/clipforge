@@ -2,7 +2,7 @@
 
 What is checked automatically, what was checked by hand, and the known gaps.
 
-## Automated (`crates/app/tests/accessibility.rs`, runs in CI)
+## Automated (`crates/app/tests/ui/accessibility.rs`, runs in CI)
 
 - Every visible button, checkbox, switch, combo box, slider, spin box, text
   input, list item and tab has an accessible name (label, or placeholder for
@@ -11,7 +11,7 @@ What is checked automatically, what was checked by hand, and the known gaps.
   window (Advanced open).
 - InfoBars are polite live regions. The editor status line, the library
   status bar and the export progress text are polite live regions too.
-- Keyboard: `crates/app/tests/ui_interaction.rs` drives the export window,
+- Keyboard: `crates/app/tests/ui/interaction.rs` drives the export window,
   the app-wide shortcuts, the font picker and the timeline by keyboard and
   pointer; `docs/ux/keyboard.md` is checked against the key handlers.
 

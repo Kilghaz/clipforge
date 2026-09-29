@@ -10,8 +10,8 @@ budgets are PLAN.md §3.4.
 |---|---|---|
 | Drop 5 000 files: rows visible < 1 s | registered in 0.44 s | `library::tests::perf_import_5000_jpegs` |
 | Probe 5 000 JPEGs < 60 s | probed with small thumbnails in 1.6 s | same |
-| Grid scroll at 60 fps with 20 000 rows (< 16.7 ms/frame) | 1.5 ms median, 3.8 ms p95 per frame (CPU renderer) | `app/tests/perf_ui.rs` |
-| Timeline with 1 000 clips: bulk command applied and UI updated < 50 ms | command ≤ 0.3 ms; all 1 000 rows changed + redraw 21.5 ms worst (CPU renderer) | `core/tests/perf.rs`, `app/tests/perf_ui.rs` |
+| Grid scroll at 60 fps with 20 000 rows (< 16.7 ms/frame) | 1.5 ms median, 3.8 ms p95 per frame (CPU renderer) | `app/tests/ui/perf.rs` |
+| Timeline with 1 000 clips: bulk command applied and UI updated < 50 ms | command ≤ 0.3 ms; all 1 000 rows changed + redraw 21.5 ms worst (CPU renderer) | `core/tests/perf.rs`, `app/tests/ui/perf.rs` |
 | Project save < 50 ms for 1 000 clips | 0.76 ms (840 KiB file); open + validate 2.2 ms | `core/tests/perf.rs` |
 
 The UI numbers use Slint's software renderer (the screenshot tool's), an
@@ -47,7 +47,7 @@ at 57–63 MB, no child processes left behind (`target/soak.csv`).
 
 ```text
 cargo nextest run --release -p clipforge-core --test perf --run-ignored all --no-capture
-cargo nextest run --release -p clipforge-app --test perf_ui --run-ignored all --no-capture
+cargo nextest run --release -p clipforge-app --test ui --run-ignored all --no-capture -E 'test(/^perf::/)'
 cargo nextest run --release -p clipforge-library perf_import --run-ignored all --no-capture
 cargo nextest run --release -p clipforge-render --test perf --run-ignored all --no-capture
 cargo nextest run --release -p clipforge-export parallel_tone --run-ignored all --no-capture

@@ -71,7 +71,7 @@ and "… DialogButtons Windows / macOS" in `crates/app/ui/gallery.slint`
 | Order switched per platform | DESIGN.md §3 | `macos: Shell.macos` passed by both callers; default `false` if a caller forgets | ✅ (fragile, see gaps) | `main.slint`, `editor.slint` |
 | Safe, non-destructive button always present | Fluent: "All dialogs should contain at least one safe action button" | Settings "Close"; Export "Close" / "Cancel" (during export) | ✅ | |
 | Escape = safe action | Fluent: Esc triggers CloseButton; Apple: Esc cancels | `Key.Escape` → `dismissed()`; Settings closes; Export closes unless exporting | ✅ | keyboard.md "Esc"; manual-checks |
-| Escape while exporting | Fluent: Esc == CloseButton | closes the dialog, the export keeps going in the background (never cancels by a stray Esc) | ✅ | `ui_interaction::the_export_dialog_discloses_advanced_and_gates_hdr`, keyboard.md |
+| Escape while exporting | Fluent: Esc == CloseButton | closes the dialog, the export keeps going in the background (never cancels by a stray Esc) | ✅ | `interaction::the_export_dialog_discloses_advanced_and_gates_hdr`, keyboard.md |
 | Enter = default button | Fluent: DefaultButton "will respond to the ENTER key automatically"; Apple: Return activates default | no Enter handling anywhere; the accent button is default only visually | ❌ | — |
 | Initial focus | Fluent: default button receives focus unless the content has focusable UI; Spectrum: `autoFocus` | focus goes to the wrapper `FocusScope`; no control is focused | ❌ | — |
 | Focus stays inside (trap) | modal semantics (Fluent blocks the window) | Tab can move past the last dialog control into the page beneath (Slint has no focus trap; the scrim only blocks the pointer) | ❌ | — |

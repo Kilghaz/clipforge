@@ -46,8 +46,8 @@ Screenshot scenes: `export` (Advanced open), `export-running`, `export-done`,
 | Rule | Reference | Ours | Status | Evidence |
 |---|---|---|---|---|
 | non-modal | NN/G | the editor stays usable; project copied at export start | ✅ | manual-checks M6 |
-| one instance | | "Export…" / menu / toolbar status bring the same window back | ✅ | `ui_interaction::the_toolbar_status_button_brings_the_export_window_back` |
-| Esc, Cmd/Ctrl+W close | Fluent Esc, Apple Cmd+W | close (hide); never cancels an export | ✅ | `ui_interaction::closing_the_export_window_never_cancels_and_enter_after_success_closes` |
+| one instance | | "Export…" / menu / toolbar status bring the same window back | ✅ | `interaction::the_toolbar_status_button_brings_the_export_window_back` |
+| Esc, Cmd/Ctrl+W close | Fluent Esc, Apple Cmd+W | close (hide); never cancels an export | ✅ | `interaction::closing_the_export_window_never_cancels_and_enter_after_success_closes` |
 | title-bar close | | hides; export continues | ✅ | code (`on_close_requested`) |
 | Enter | default button | Export…, or Close right after success | ✅ | same test |
 | main window closes | | export window closes too | ✅ | code |

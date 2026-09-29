@@ -138,5 +138,5 @@ cards become plain colour cards; the title text lives on the text track.
 - **Font picker locked the app:** its popup took the keyboard and closing it
   handed focus back to the field, which reopened it. The list now opens
   inline under the field; the field keeps the focus throughout.
-- All three are covered by `crates/app/tests/ui_interaction.rs`, which drives
+- All three are covered by `crates/app/tests/ui/interaction.rs`, which drives
   the real window with pointer and key events (Slint testing backend).

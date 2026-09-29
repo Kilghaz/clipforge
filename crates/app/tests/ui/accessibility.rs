@@ -2,26 +2,10 @@
 //! reach has a name. Walks the component gallery (every component in every
 //! state), the main window and the export window with the testing backend.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use i_slint_backend_testing::{AccessibleRole, ElementQuery, ElementRoot};
 use slint::ComponentHandle;
 
-mod ui {
-    #![allow(
-        clippy::todo,
-        unreachable_pub,
-        clippy::all,
-        clippy::pedantic,
-        clippy::nursery,
-        unused,
-        missing_debug_implementations,
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic
-    )]
-    slint::include_modules!();
-}
+use crate::ui;
 use ui::{ExportState, ExportWindow, GalleryWindow, MainWindow, SettingsWindow};
 
 const INTERACTIVE: [AccessibleRole; 9] = [

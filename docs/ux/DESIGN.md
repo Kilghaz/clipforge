@@ -215,7 +215,7 @@ a screen. Four project skills run the ritual:
 
 Tests back this up: `ui_tokens.rs` (no literals outside the theme),
 `gallery_coverage.rs` (every exported component has a gallery row; cards
-point at real components) and `ui_interaction.rs` (real pointer and key
+point at real components) and `ui/interaction.rs` (real pointer and key
 events against the window through Slint's testing backend: drags, handles,
 pickers). Every new gesture gets an interaction test there.
 

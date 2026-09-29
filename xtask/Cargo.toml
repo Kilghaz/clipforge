@@ -10,5 +10,8 @@ publish.workspace = true
 anyhow.workspace = true
 cargo_metadata.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

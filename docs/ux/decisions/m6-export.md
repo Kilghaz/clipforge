@@ -86,7 +86,7 @@ settings forms with several values.
 - conflicts (HDR → HEVC, YouTube → MP4) are resolved by the planner:
   `plan::tests::hdr_and_youtube_win_over_conflicting_advanced_choices`;
   the dialog shows them as disabled pickers
-- `ui_interaction::the_export_dialog_discloses_advanced_and_gates_hdr`
+- `interaction::the_export_dialog_discloses_advanced_and_gates_hdr`
 
 ## Revision 2026-09-25: a separate export window
 

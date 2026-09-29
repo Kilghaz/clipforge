@@ -16,7 +16,7 @@ Gallery rows: "FontPicker (value in its field; …)"
 |---|---|---|---|---|
 | Field | text input with the value | 32 px field, `surface-card`, 1 px border (accent while focused) showing the family | ✅ | gallery, `text.png` |
 | Trigger | chevron button | chevron icon 16 px, click opens the list | ✅ | gallery |
-| List | filtered options in a popover | opens *inline* below the field (pushes the inspector down), up to 8 rows of 32 px, each family drawn in its own font. Not a `PopupWindow`: a popup takes the keyboard from the field, and closing it returned focus to the field, which reopened it — the app locked up (fixed 2026-09-25) | ✅ | `tests/ui_interaction.rs` |
+| List | filtered options in a popover | opens *inline* below the field (pushes the inspector down), up to 8 rows of 32 px, each family drawn in its own font. Not a `PopupWindow`: a popup takes the keyboard from the field, and closing it returned focus to the field, which reopened it — the app locked up (fixed 2026-09-25) | ✅ | `tests/ui/interaction.rs` |
 | Empty result | message | "No fonts match" | ✅ | |
 
 ## Behaviour and keyboard

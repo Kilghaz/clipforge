@@ -3,8 +3,6 @@
 //! of the view models cannot see — elements rebuilt under the pointer, a
 //! scroll view stealing drags, a popup keeping the keyboard.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -12,23 +10,7 @@ use i_slint_backend_testing::ElementHandle;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, Model, ModelRc, SharedString, VecModel};
 
-mod ui {
-    #![allow(
-        // Generated with element debug info (debug builds) it contains
-        // `todo!()` in paths the app never takes.
-        clippy::todo,
-        unreachable_pub,
-        clippy::all,
-        clippy::pedantic,
-        clippy::nursery,
-        unused,
-        missing_debug_implementations,
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic
-    )]
-    slint::include_modules!();
-}
+use crate::ui;
 use ui::{
     EditorState, ExportState, ExportWindow, MainWindow, PreviewText, TextBlockView, TimelineClip,
 };
