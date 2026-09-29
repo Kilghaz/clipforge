@@ -632,7 +632,9 @@ impl Inner {
         }
         if press.dragging {
             if let Some(w) = self.state() {
-                w.global::<Shell>().set_drag_active(false);
+                let sh = w.global::<Shell>();
+                sh.set_drag_active(false);
+                sh.set_drag_over_timeline(false);
             }
             if let Some(hook) = self.drop_hover.clone() {
                 hook(None);
@@ -724,7 +726,9 @@ impl Inner {
         };
         if press.dragging {
             if let Some(w) = self.state() {
-                w.global::<Shell>().set_drag_active(false);
+                let sh = w.global::<Shell>();
+                sh.set_drag_active(false);
+                sh.set_drag_over_timeline(false);
             }
             if let Some(hook) = self.drop_hover.clone() {
                 hook(None);

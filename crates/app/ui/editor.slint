@@ -338,7 +338,8 @@ export component ClipView inherits Rectangle {
     property <bool> hovered: touch.has-hover || trim-left.has-hover || trim-right.has-hover || transition-line.has-hover;
     border-radius: Theme.radius-m;
     background: root.item.selected ? Theme.selection-tint : (touch.has-hover ? Theme.surface-card.brighter(0.15) : Theme.surface-card);
-    border-width: root.item.selected ? 2px : 1px;
+    // 3 px: neighbouring clips touch, a thinner outline was hard to see.
+    border-width: root.item.selected ? 3px : 1px;
     border-color: root.item.selected ? Theme.selection : Theme.border;
     clip: true;
     animate background { duration: Theme.motion-fast; }
@@ -1177,6 +1178,9 @@ export component TimelineStrip inherits Rectangle {
             }
             for clip in EditorState.clips : ClipView {
                 item: clip;
+                // Selected clips draw above their neighbours' overlaps, so
+                // the whole outline shows.
+                z: clip.selected ? 1 : 0;
                 context-requested(x, y) => {
                     EditorState.clip-context(clip.index);
                     strip-menu.show({ x: clip.x * 1px + x, y: root.clip-top + y });
@@ -1248,7 +1252,7 @@ export component TimelineStrip inherits Rectangle {
                 background: Theme.playhead;
             }
         }
-        if Shell.drag-over-timeline : Rectangle {
+        if Shell.drag-active && Shell.drag-over-timeline : Rectangle {
             background: Theme.drop-target;
             border-width: 2px;
             border-color: Theme.accent;

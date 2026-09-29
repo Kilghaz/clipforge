@@ -56,7 +56,7 @@ Gallery rows: "Timeline clips (100 px): photo, selected photo with dissolve, vid
 | default | Spectrum card | `surface-card`, 1 px `border` | ✅ | gallery "photo" |
 | hover | Spectrum card hover; NN/G: signifier on hover | background `surface-card.brighter(0.15)` 120 ms; trim bars to 70 % | ✅ (not simulable in gallery) | manual-checks "trim handles brighten" |
 | pressed / active | | press selects and moves the playhead to the clip start (immediate feedback) | ✅ | `clip_pressed` |
-| selected | DESIGN §3 `selection-background` | `selection-tint` fill + 2 px `Theme.selection` border, trim bars at 70 % | ✅ | gallery "selected photo" |
+| selected | DESIGN §3 `selection-background`; user feedback 2026-09-29 (outline hard to see) | `selection-tint` fill + 3 px `Theme.selection` border, drawn above the neighbours' overlaps (`z: 1`), trim bars at 70 % | ✅ | gallery "selected photo" |
 | focus (keyboard) | Fluent focus visual on the focused item | none; `ClipView` has no focus, only the page-level `FocusScope` | ❌ | |
 | dragging (reorder) | Apple: drag image; React Aria: preview | no change on the dragged clips; drop marker only | ❌ | |
 | trim-hover | NN/G cursor: "Use the platform's standard cursor for moving or resizing" | `MouseCursor.col-resize` on the handles, bars brighten | ✅ | `trim-left`/`trim-right` |
