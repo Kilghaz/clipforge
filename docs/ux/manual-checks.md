@@ -380,3 +380,12 @@ Things CI cannot verify. Run before tagging a milestone.
       rename.
 - [ ] With a file dialog open (Add files…, Save a copy…, Export…), wait a
       few seconds: no crash, the library keeps updating after it closes.
+
+## About (2026-09-30)
+
+- [ ] macOS (packaged app): ClipForge > About ClipForge shows the icon,
+      version, copyright and the credits (German with a German system).
+- [ ] Windows: Help > About ClipForge opens the About window above the
+      main window; Esc closes it.
+- [ ] Help > Third-party licences opens the licence report in the browser
+      (packaged app); Settings no longer has an About section.

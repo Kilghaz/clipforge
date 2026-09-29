@@ -5,11 +5,12 @@ import { Shell } from "shell.slint";
 import { GalleryWindow } from "gallery.slint";
 import { ExportWindow, ExportState } from "export_window.slint";
 import { SettingsWindow } from "settings_window.slint";
+import { AboutWindow } from "about_window.slint";
 import { ProjectsWindow, ProjectCard } from "projects_window.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Title, Caption } from "components.slint";
 
-export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard }
+export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard, AboutWindow }
 
 /// Strings Rust needs in the current UI language.
 export global Strings {
@@ -95,6 +96,13 @@ export component MainWindow inherits Window {
                 title: Shell.library-visible ? @tr("Hide library") : @tr("Show library");
                 activated => { Shell.library-visible = !Shell.library-visible; }
             }
+        }
+        Menu {
+            title: @tr("Help");
+            MenuItem { title: @tr("Third-party licences"); enabled: Shell.licences-available; activated => { Shell.open-licences(); } }
+            // macOS: "About ClipForge" is in the app menu already.
+            if !Shell.macos : MenuSeparator { }
+            if !Shell.macos : MenuItem { title: @tr("About ClipForge"); activated => { Shell.open-about(); } }
         }
     }
 

@@ -74,6 +74,7 @@ const SCENES: &[&str] = &[
     "timeline-gaps",
     "library-folders",
     "projects",
+    "about",
     "library-list",
     "gallery",
 ];
@@ -168,11 +169,22 @@ fn main() -> Result<()> {
             pw.hide()?;
             continue;
         }
+        if scene == "about" {
+            let about = ui::AboutWindow::new()?;
+            about.global::<Shell>().set_macos(false);
+            about.set_app_version("0.1.0".into());
+            about.set_licences_available(true);
+            about.show()?;
+            let (w, h) = (420, 300);
+            window.set_size(PhysicalSize::new(w, h));
+            render(&window, w, h, &path)?;
+            about.hide()?;
+            continue;
+        }
         if scene == "settings" {
             // The settings window on its own, at its natural size.
             let settings = ui::SettingsWindow::new()?;
             settings.global::<Shell>().set_macos(false);
-            settings.set_app_version("0.1.0".into());
             settings.set_language_options(ModelRc::new(VecModel::from(vec![
                 slint::SharedString::from("System language"),
                 "English".into(),

@@ -10,7 +10,6 @@ import { SettingsPage } from "settings.slint";
 export component SettingsWindow inherits Window {
     in-out property <int> language-index;
     in property <[string]> language-options;
-    in property <string> app-version;
     in property <[string]> watched-folders;
     callback language-selected(int);
     callback stop-watching(int);
@@ -37,7 +36,6 @@ export component SettingsWindow inherits Window {
             SettingsPage {
                 language-index <=> root.language-index;
                 language-options: root.language-options;
-                app-version: root.app-version;
                 language-selected(i) => { root.language-selected(i); }
                 watched-folders: root.watched-folders;
                 stop-watching(i) => { root.stop-watching(i); }

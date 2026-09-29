@@ -12,6 +12,11 @@ export global Shell {
     in-out property <length> window-width: 1400px;
     /// Opens (or brings back) the settings window.
     callback open-settings();
+    /// Help menu: About (Windows; macOS has it in the app menu) and the
+    /// bundled third-party licences.
+    in-out property <bool> licences-available;
+    callback open-about();
+    callback open-licences();
 
     /// Drag from the library towards the timeline (window coordinates).
     in-out property <bool> drag-active;

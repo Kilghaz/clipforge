@@ -92,7 +92,10 @@ jobs:
           shared-key: package
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-packager
+          tool: cargo-packager,cargo-about
+      # Bundled into the package and opened from Help > Third-party licences.
+      - name: Licence report
+        run: cargo about generate about.hbs -o target/THIRD_PARTY_LICENSES.html
       - name: Build release binary
         run: cargo build --release -p clipforge-app
       # The Windows installer bundles a pinned, checksum-verified ffmpeg.

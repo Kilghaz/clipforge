@@ -57,6 +57,8 @@ product-name = "ClipForge"
 identifier = "dev.clipforge.app"
 description = "Turn your photos and videos into a slideshow."
 category = "Video"
+# macOS About panel (NSHumanReadableCopyright) and the Windows installer.
+copyright = "© 2026 ClipForge contributors"
 icons = ["../../assets/icons/icon.icns", "../../assets/icons/icon.ico", "../../assets/icons/*.png"]
 out-dir = "../../dist"
 before-packaging-command = ""
@@ -66,7 +68,17 @@ binaries = [{ path = "clipforge", main = true }]
 # The Windows installer ships ffmpeg next to the app (ADR-0012): run
 # `cargo xtask ffmpeg-bundle` first. Without the folder the glob matches
 # nothing and the package is built without ffmpeg (macOS: always).
-resources = [{ src = "../../target/ffmpeg-bundle/*", target = "ffmpeg" }]
+#
+# About (docs/ux/decisions/about.md): the licence report from `cargo about`
+# (optional: the glob matches nothing if it was not generated), and the
+# Credits of the macOS About panel (en / de; two tiny extra folders on
+# Windows, which has no per-platform resources).
+resources = [
+    { src = "../../target/ffmpeg-bundle/*", target = "ffmpeg" },
+    "../../target/THIRD_PARTY_LICENSES*.html",
+    { src = "../../packaging/macos/en.lproj", target = "en.lproj" },
+    { src = "../../packaging/macos/de.lproj", target = "de.lproj" },
+]
 
 # Formats are passed on the command line per OS (see .github/workflows/ci.yml):
 #   macOS:   cargo packager --release -p clipforge-app --formats app,dmg

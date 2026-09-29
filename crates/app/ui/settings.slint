@@ -7,7 +7,6 @@ import { Icons } from "theme.slint";
 export component SettingsPage inherits VerticalLayout {
     in-out property <int> language-index;
     in property <[string]> language-options;
-    in property <string> app-version;
     /// Imported folders the library follows (ADR-0013).
     in property <[string]> watched-folders;
     callback language-selected(int);
@@ -53,15 +52,6 @@ export component SettingsPage inherits VerticalLayout {
                     clicked => { root.stop-watching(i); }
                 }
             }
-        }
-    }
-
-    Section {
-        title: @tr("About");
-        VerticalLayout {
-            spacing: Theme.space-xs;
-            BodyText { text: @tr("ClipForge {}", root.app-version); }
-            Caption { text: @tr("Made with Slint. Icons: Fluent UI System Icons (MIT)."); }
         }
     }
 }

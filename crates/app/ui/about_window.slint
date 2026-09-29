@@ -1,0 +1,58 @@
+// "About ClipForge" for Windows (Help menu). macOS shows the system About
+// panel from the app menu instead, filled from the bundle (Info.plist and
+// Credits.rtf, docs/ux/decisions/about.md).
+
+import { Palette } from "std-widgets.slint";
+import { Shell } from "shell.slint";
+import { Theme } from "theme.slint";
+import { Title, BodyText, Caption, ActionButton, DialogButtons } from "components.slint";
+
+export component AboutWindow inherits Window {
+    in property <string> app-version;
+    /// The bundled third-party licence report exists.
+    in property <bool> licences-available;
+    callback open-licences();
+    callback close-window();
+    title: @tr("About ClipForge");
+    icon: @image-url("../../../assets/icons/256x256.png");
+    default-font-size: Theme.font-body;
+    background: Theme.surface-pane;
+    preferred-width: 420px;
+    min-width: 360px;
+    init => { Palette.color-scheme = ColorScheme.dark; }
+
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape || event.text == Key.Return { root.close-window(); return accept; }
+            if (event.modifiers.meta || event.modifiers.control) && (event.text == "w" || event.text == "W") { root.close-window(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: Theme.space-xl;
+            spacing: Theme.space-l;
+            HorizontalLayout {
+                spacing: Theme.space-l;
+                alignment: start;
+                Image { source: @image-url("../../../assets/icons/256x256.png"); width: 64px; height: 64px; }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: Theme.space-xs;
+                    Title { text: "ClipForge"; }
+                    Caption { text: @tr("Version {}", root.app-version); }
+                }
+            }
+            BodyText { text: @tr("Turn your photos and videos into a slideshow."); wrap: word-wrap; }
+            Caption {
+                text: @tr("Made with Slint. Icons: Fluent UI System Icons (MIT). Videos are encoded by FFmpeg, which runs as a separate program.");
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                if root.licences-available : ActionButton { text: @tr("Third-party licences"); clicked => { root.open-licences(); } }
+                Rectangle { horizontal-stretch: 1; }
+                ActionButton { text: @tr("Close"); primary: true; min-width: 120px; clicked => { root.close-window(); } }
+            }
+        }
+    }
+}

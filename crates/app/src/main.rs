@@ -8,6 +8,7 @@
 // applies to the hand-written code in this crate.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+mod about;
 mod drop;
 mod editor_ui;
 mod editor_view;
@@ -92,7 +93,6 @@ fn main() -> Result<()> {
     settings_window
         .global::<ui::Shell>()
         .set_macos(cfg!(target_os = "macos"));
-    settings_window.set_app_version(env!("CARGO_PKG_VERSION").into());
     let system_label = window.global::<Strings>().get_system_language();
     settings_window.set_language_options(ModelRc::new(VecModel::from(language::picker_options(
         &system_label,
@@ -140,6 +140,65 @@ fn main() -> Result<()> {
             if let Some(w) = weak.upgrade() {
                 if let Err(e) = w.show() {
                     warn!(error = %e, "cannot show the settings window");
+                }
+                window_chrome::dark_title_bar(w.window());
+                if let Some(m) = main.upgrade() {
+                    window_chrome::keep_above_main(w.window(), m.window());
+                }
+            }
+        });
+    }
+    // Help menu: the bundled licence report, and About (Windows; macOS
+    // shows the system panel from the app menu, filled from the bundle).
+    let licences = std::env::current_exe()
+        .ok()
+        .and_then(|exe| about::licences_path(&exe));
+    window
+        .global::<ui::Shell>()
+        .set_licences_available(licences.is_some());
+    let open_licences: Rc<dyn Fn()> = Rc::new(move || {
+        if let Some(path) = &licences
+            && let Err(e) = clipforge_platform::open_uri(&path.to_string_lossy())
+        {
+            warn!(error = %e, "cannot open the licence report");
+        }
+    });
+    {
+        let open = Rc::clone(&open_licences);
+        window
+            .global::<ui::Shell>()
+            .on_open_licences(move || open());
+    }
+    let about_window = ui::AboutWindow::new()?;
+    about_window
+        .global::<ui::Shell>()
+        .set_macos(cfg!(target_os = "macos"));
+    about_window.set_app_version(env!("CARGO_PKG_VERSION").into());
+    about_window.set_licences_available(window.global::<ui::Shell>().get_licences_available());
+    about_window.on_open_licences(move || open_licences());
+    {
+        let weak = about_window.as_weak();
+        let main = window.as_weak();
+        about_window.on_close_window(move || {
+            if let (Some(w), Some(m)) = (weak.upgrade(), main.upgrade()) {
+                window_chrome::release_from_main(w.window(), m.window());
+                let _ = w.hide();
+            }
+        });
+        let weak = about_window.as_weak();
+        let main = window.as_weak();
+        about_window.window().on_close_requested(move || {
+            if let (Some(w), Some(m)) = (weak.upgrade(), main.upgrade()) {
+                window_chrome::release_from_main(w.window(), m.window());
+            }
+            slint::CloseRequestResponse::HideWindow
+        });
+        let weak = about_window.as_weak();
+        let main = window.as_weak();
+        window.global::<ui::Shell>().on_open_about(move || {
+            if let Some(w) = weak.upgrade() {
+                if let Err(e) = w.show() {
+                    warn!(error = %e, "cannot show the about window");
                 }
                 window_chrome::dark_title_bar(w.window());
                 if let Some(m) = main.upgrade() {

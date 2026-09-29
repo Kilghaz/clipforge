@@ -723,3 +723,25 @@ fn a_project_card_opens_and_esc_closes_the_browser() {
     press_key(&w, Key::Escape);
     assert_eq!(*events.borrow(), ["open 1", "close"]);
 }
+
+#[test]
+fn the_about_window_offers_licences_and_closes_on_esc() {
+    i_slint_backend_testing::init_no_event_loop();
+    let w = ui::AboutWindow::new().unwrap();
+    slint::select_bundled_translation("en").unwrap();
+    w.set_app_version("1.2.3".into());
+    w.set_licences_available(true);
+    w.show().unwrap();
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let e = Rc::clone(&events);
+    w.on_open_licences(move || e.borrow_mut().push("licences"));
+    let e = Rc::clone(&events);
+    w.on_close_window(move || e.borrow_mut().push("close"));
+    only(
+        ElementHandle::find_by_accessible_label(&w, "Third-party licences"),
+        "licences button",
+    )
+    .invoke_accessible_default_action();
+    press_key(&w, Key::Escape);
+    assert_eq!(*events.borrow(), ["licences", "close"]);
+}

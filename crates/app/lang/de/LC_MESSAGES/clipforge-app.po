@@ -1248,3 +1248,21 @@ msgstr "Löschen"
 
 msgid "{} – ClipForge"
 msgstr "{} – ClipForge"
+
+msgid "About ClipForge"
+msgstr "Über ClipForge"
+
+msgid "Version {}"
+msgstr "Version {}"
+
+msgid "Turn your photos and videos into a slideshow."
+msgstr "Machen Sie aus Ihren Fotos und Videos eine Diashow."
+
+msgid "Made with Slint. Icons: Fluent UI System Icons (MIT). Videos are encoded by FFmpeg, which runs as a separate program."
+msgstr "Erstellt mit Slint. Symbole: Fluent UI System Icons (MIT). Videos werden von FFmpeg kodiert, das als eigenes Programm läuft."
+
+msgid "Third-party licences"
+msgstr "Lizenzen von Drittanbietern"
+
+msgid "Help"
+msgstr "Hilfe"
