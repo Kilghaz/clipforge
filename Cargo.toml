@@ -72,10 +72,18 @@ dbg_macro = "deny"
 print_stdout = "warn"
 print_stderr = "warn"
 
-# Local development: optimise dependencies (image decoding, hashing) so the
-# debug app is usable, keep our own crates fast to compile.
+# Local development. Debug info is the bulk of target/ (every test binary
+# links all dependencies): our crates keep file and line numbers for
+# backtraces and panics, dependencies keep none (stepping into them in a
+# debugger is rarely needed; set `debug = true` locally when it is).
+[profile.dev]
+debug = "line-tables-only"
+
+# Optimise dependencies (image decoding, hashing) so the debug app is
+# usable, keep our own crates fast to compile.
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 # Our pixel-pushing crates run their own loops (blends, copies, yuv): in an
 # unoptimised build a Ken Burns preview frame took ~110 ms instead of ~2 ms,
