@@ -256,7 +256,7 @@ fn the_font_picker_filters_picks_closes_and_keeps_the_app_usable() {
         .map(|f| (*f).into())
         .collect();
     let searches = Rc::new(RefCell::new(Vec::<String>::new()));
-    let (sr, all_c, ww) = (Rc::clone(&searches), all.clone(), w.as_weak());
+    let (sr, all_c, ww) = (Rc::clone(&searches), all, w.as_weak());
     s.on_text_font_search(move |q| {
         let st = ww.upgrade().unwrap();
         let st = st.global::<EditorState>();

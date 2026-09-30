@@ -27,18 +27,10 @@ fn fixture(name: &str) -> PathBuf {
 fn project() -> Project {
     let id = MediaId::new();
     let video = MediaRef {
-        id,
-        kind: RefKind::Video,
-        path: fixture("video_hlg_hevc.mp4"),
-        fingerprint_hash: 1,
-        size: 1,
-        pixel_size: None,
         duration: Some(Ticks::SECOND),
-        captured_at_ms: None,
         hdr: true,
         name: "hlg".into(),
-        rotate: Default::default(),
-        focus: None,
+        ..MediaRef::new(id, RefKind::Video, fixture("video_hlg_hevc.mp4"))
     };
     let mut p = Project::new();
     Command::InsertClips {

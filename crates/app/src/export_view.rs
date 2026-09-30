@@ -212,18 +212,11 @@ mod tests {
         p.media.insert(
             id,
             MediaRef {
-                id,
-                kind: RefKind::Video,
-                path: "/v.mov".into(),
-                fingerprint_hash: 1,
-                size: 1,
                 pixel_size: Some((1920, 1080)),
                 duration: Some(Ticks::from_seconds(seconds)),
-                captured_at_ms: None,
                 hdr,
                 name: "v".into(),
-                rotate: Default::default(),
-                focus: None,
+                ..MediaRef::new(id, RefKind::Video, "/v.mov")
             },
         );
         p.clips.push(Clip::video(id, Ticks::from_seconds(seconds)));

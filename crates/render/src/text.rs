@@ -906,7 +906,7 @@ mod tests {
         let small = t.image(&i, (960, 540)).unwrap();
         let ratio = f64::from(big.box_height) / f64::from(small.box_height);
         assert!((ratio - 2.0).abs() < 0.15, "{ratio}");
-        let mut larger = i.clone();
+        let mut larger = i;
         larger.style.points = 128;
         assert!(t.image(&larger, (1920, 1080)).unwrap().box_height > big.box_height * 3 / 2);
     }

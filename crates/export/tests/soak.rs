@@ -41,18 +41,11 @@ fn fixture(name: &str) -> PathBuf {
 
 fn media(name: &str, kind: RefKind, seconds: Option<i64>) -> MediaRef {
     MediaRef {
-        id: MediaId::new(),
-        kind,
-        path: fixture(name),
-        fingerprint_hash: 1,
-        size: 1,
         pixel_size: Some((320, 180)),
         duration: seconds.map(Ticks::from_seconds),
-        captured_at_ms: None,
         hdr: name.contains("hlg"),
         name: name.into(),
-        rotate: Default::default(),
-        focus: None,
+        ..MediaRef::new(MediaId::new(), kind, fixture(name))
     }
 }
 
@@ -197,7 +190,7 @@ fn soak() {
     let mut h = History::new();
     let mut rng = Rng(0x5eed_c11f_f0e5);
     let renderer = best_renderer();
-    let exporter = Exporter::new(loc.ffmpeg.clone()).unwrap();
+    let exporter = Exporter::new(loc.ffmpeg).unwrap();
     let out_dir = tempfile::tempdir().unwrap();
     let csv_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/soak.csv");
     let mut csv = String::from("minute,rss_kib,threads,children,frames,edits,exports\n");

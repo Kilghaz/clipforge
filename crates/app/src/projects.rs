@@ -291,18 +291,10 @@ mod tests {
         let mut p = Project::new();
         p.name = title.into();
         let m = MediaRef {
-            id: MediaId::new(),
-            kind: RefKind::Photo,
-            path: "/p.jpg".into(),
-            fingerprint_hash: 1,
-            size: 1,
             pixel_size: Some((10, 10)),
-            duration: None,
             captured_at_ms: Some(1_000),
-            hdr: false,
             name: "p".into(),
-            rotate: Default::default(),
-            focus: None,
+            ..MediaRef::new(MediaId::new(), RefKind::Photo, "/p.jpg")
         };
         p.media.insert(m.id, m.clone());
         for _ in 0..clips {
@@ -405,10 +397,7 @@ mod tests {
         let empty = Project::new();
         let full = project("", 1);
         assert_eq!(startup(None), Startup::Browser);
-        assert_eq!(
-            startup(Some((&Some(file.clone()), &empty))),
-            Startup::Resume
-        );
+        assert_eq!(startup(Some((&Some(file), &empty))), Startup::Resume);
         assert_eq!(
             startup(Some((&Some(dir.path().join("gone.clipforge.json")), &full))),
             Startup::Browser,

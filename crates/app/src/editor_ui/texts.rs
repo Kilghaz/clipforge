@@ -622,7 +622,7 @@ impl Inner {
 
     /// Typing in the font picker: families containing the query, those
     /// starting with it first; everything when the query is empty.
-    pub(super) fn text_font_search(&mut self, query: &str) {
+    pub(super) fn text_font_search(&self, query: &str) {
         let matches = text_view::font_matches(self.measure().families(), query);
         if let Some(w) = self.state() {
             let rows: Vec<SharedString> = matches.into_iter().map(SharedString::from).collect();

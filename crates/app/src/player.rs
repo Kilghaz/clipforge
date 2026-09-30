@@ -445,18 +445,10 @@ mod tests {
         for i in 0..3 {
             let id = MediaId::new();
             media.push(MediaRef {
-                id,
-                kind: RefKind::Video,
-                path: format!("/v{i}").into(),
-                fingerprint_hash: 1,
-                size: 1,
                 pixel_size: Some((16, 9)),
                 duration: Some(Ticks::from_seconds(10)),
-                captured_at_ms: None,
-                hdr: false,
                 name: "v".into(),
-                rotate: Default::default(),
-                focus: None,
+                ..MediaRef::new(id, RefKind::Video, format!("/v{i}"))
             });
             let mut c = Clip::video(id, Ticks::from_seconds(10));
             c.source = ClipSource::Video {

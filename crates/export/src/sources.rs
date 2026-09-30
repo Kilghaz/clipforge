@@ -320,22 +320,16 @@ mod tests {
         let mut p = Project::new();
         let refs: Vec<MediaRef> = (0..6)
             .map(|i| MediaRef {
-                id: clipforge_core::MediaId::new(),
-                kind: if i < 4 {
-                    RefKind::Video
-                } else {
-                    RefKind::Photo
-                },
-                path: "/v".into(),
-                fingerprint_hash: 1,
-                size: 1,
-                pixel_size: None,
                 duration: Some(Ticks::from_seconds(5)),
-                captured_at_ms: None,
-                hdr: false,
-                name: "v".into(),
-                rotate: Default::default(),
-                focus: None,
+                ..MediaRef::new(
+                    clipforge_core::MediaId::new(),
+                    if i < 4 {
+                        RefKind::Video
+                    } else {
+                        RefKind::Photo
+                    },
+                    "/v",
+                )
             })
             .collect();
         assert_eq!(reader_limit(&p), (MAX_READERS, CACHE_ENTRIES));
@@ -470,18 +464,8 @@ mod tests {
 
     fn media_ref(path: PathBuf) -> MediaRef {
         MediaRef {
-            id: MediaId::new(),
-            kind: RefKind::Photo,
             name: path.file_name().unwrap().to_string_lossy().into_owned(),
-            path,
-            fingerprint_hash: 1,
-            size: 1,
-            pixel_size: None,
-            duration: None,
-            captured_at_ms: None,
-            hdr: false,
-            rotate: Default::default(),
-            focus: None,
+            ..MediaRef::new(MediaId::new(), RefKind::Photo, path)
         }
     }
 
