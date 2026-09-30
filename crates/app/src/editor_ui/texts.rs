@@ -714,6 +714,17 @@ impl Inner {
         });
     }
 
+    /// The animation length sliders: every text keeps its own animation.
+    pub(super) fn text_enter_duration(&mut self, secs: f32) {
+        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.0)));
+        self.edit_texts(|t| t.enter.duration = duration);
+    }
+
+    pub(super) fn text_exit_duration(&mut self, secs: f32) {
+        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.0)));
+        self.edit_texts(|t| t.exit.duration = duration);
+    }
+
     // ----- display ----------------------------------------------------------
 
     /// Texts as shown: the project's, with a drag in progress applied.

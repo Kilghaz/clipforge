@@ -235,6 +235,8 @@ export global EditorState {
     callback duration-changed(float);
     callback fit-changed(int);
     callback transition-changed(int, float);
+    /// The transition length slider: each clip keeps its own kind.
+    callback transition-duration-changed(float);
     callback motion-changed(int);
     callback shuffle-motion();
     callback rotate-selected();
@@ -321,6 +323,9 @@ export global EditorState {
     callback text-duration-changed(float);
     callback text-enter-changed(int, float);
     callback text-exit-changed(int, float);
+    /// Animation length sliders: each text keeps its own animation.
+    callback text-enter-duration-changed(float);
+    callback text-exit-duration-changed(float);
     callback title-background-changed(int);
     callback add-opening-title();
     callback add-closing-card();
@@ -1589,8 +1594,21 @@ component Inspector inherits Rectangle {
     // The music inspector covers the clip inspector while the music is
     // selected; the clip inspector stays in the tree so `T` can reach the
     // transition picker.
+    // Nothing selected: the inspector explains how to get something to edit
+    // (no implicit "all clips" mode; Ctrl+A is one key away).
+    if EditorState.selected-count == 0 && !EditorState.music-selected && EditorState.text-selected-count == 0 : EmptyState {
+        width: parent.width;
+        height: parent.height;
+        icon: Icons.image-multiple;
+        title: @tr("Nothing selected");
+        description: Shell.macos
+            ? @tr("Select clips, a text or the music on the timeline to change them here. ⌘A selects all clips.")
+            : @tr("Select clips, a text or the music on the timeline to change them here. Ctrl+A selects all clips.");
+        action-text: EditorState.clip-count > 0 ? @tr("Select all clips") : "";
+        action() => { EditorState.select-all(); }
+    }
     ScrollView {
-        visible: !EditorState.music-selected && EditorState.text-selected-count == 0;
+        visible: EditorState.selected-count > 0 && !EditorState.music-selected && EditorState.text-selected-count == 0;
         // Fades in when the inspector switches back to clips.
         opacity: self.visible ? 1 : 0;
         animate opacity { duration: Theme.motion-fast; easing: ease-out; }
@@ -1603,14 +1621,10 @@ component Inspector inherits Rectangle {
                 spacing: Theme.space-xs;
                 padding-bottom: Theme.space-m;
                 Title {
-                    text: EditorState.selected-count == 0
-                        ? (EditorState.clip-count == 0 ? @tr("New clips") : @tr("All clips"))
-                        : (EditorState.selected-count == 1 ? @tr("1 clip selected") : @tr("{} clips selected", EditorState.selected-count));
+                    text: EditorState.selected-count == 1 ? @tr("1 clip selected") : @tr("{} clips selected", EditorState.selected-count);
                 }
                 Caption {
-                    text: EditorState.selected-count == 0
-                        ? (EditorState.clip-count == 0 ? @tr("Defaults for clips you add") : @tr("Nothing selected: changes apply to all {} clips", EditorState.clip-count))
-                        : @tr("Changes apply to the selection");
+                    text: @tr("Changes apply to the selection");
                     wrap: word-wrap;
                     overflow: clip;
                 }
@@ -1771,7 +1785,7 @@ component Inspector inherits Rectangle {
                     value <=> EditorState.transition-seconds;
                     value-text: round(EditorState.transition-seconds * 10) / 10 + " s";
                     label: @tr("Transition duration");
-                    released(v) => { EditorState.transition-changed(EditorState.transition-index, v); }
+                    released(v) => { EditorState.transition-duration-changed(v); }
                 }
                 if EditorState.transition-capped && EditorState.transition-index != 0 : Caption {
                     text: @tr("Shortened where clips are too short");
@@ -1964,7 +1978,7 @@ component Inspector inherits Rectangle {
                     value <=> EditorState.text-enter-seconds;
                     value-text: round(EditorState.text-enter-seconds * 10) / 10 + " s";
                     label: @tr("Animation in duration");
-                    released(v) => { EditorState.text-enter-changed(EditorState.text-enter-index, v); }
+                    released(v) => { EditorState.text-enter-duration-changed(v); }
                 }
             }
             AccordionSection {
@@ -1986,7 +2000,7 @@ component Inspector inherits Rectangle {
                     value <=> EditorState.text-exit-seconds;
                     value-text: round(EditorState.text-exit-seconds * 10) / 10 + " s";
                     label: @tr("Animation out duration");
-                    released(v) => { EditorState.text-exit-changed(EditorState.text-exit-index, v); }
+                    released(v) => { EditorState.text-exit-duration-changed(v); }
                 }
             }
             Divider { }
@@ -2143,8 +2157,9 @@ export component EditorPage inherits Rectangle {
             if event.text == Key.LeftArrow { EditorState.step-frames(event.modifiers.shift ? -10 : -1); return accept; }
             if event.text == Key.RightArrow { EditorState.step-frames(event.modifiers.shift ? 10 : 1); return accept; }
             if event.text == Key.Home { EditorState.scrub(0); return accept; }
-            if event.text == "t" && !event.modifiers.control && !event.modifiers.meta {
-                if EditorState.music-selected { EditorState.clear-selection(); }
+            // T: the transition picker of the selected clips (not while texts
+            // or the music are selected: the clip inspector is hidden then).
+            if event.text == "t" && !event.modifiers.control && !event.modifiers.meta && EditorState.selected-count > 0 && EditorState.text-selected-count == 0 && !EditorState.music-selected {
                 inspector.focus-transition();
                 return accept;
             }

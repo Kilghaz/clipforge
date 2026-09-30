@@ -648,6 +648,24 @@ pub(crate) fn transition_capped(project: &Project, targets: &[usize], duration: 
     })
 }
 
+/// A new transition length for the clips at `targets`, each keeping its
+/// own kind (cuts have no length and are left out).
+#[must_use]
+pub(crate) fn transition_durations(
+    clips: &[Clip],
+    targets: &[usize],
+    duration: Ticks,
+) -> Vec<(usize, clipforge_core::Transition)> {
+    targets
+        .iter()
+        .filter_map(|&i| {
+            let t = clips.get(i)?.transition_in;
+            (t.kind != clipforge_core::TransitionKind::Cut && t.duration != duration)
+                .then_some((i, clipforge_core::Transition { duration, ..t }))
+        })
+        .collect()
+}
+
 /// What a timeline clip card shows besides its picture.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ClipFlags {
@@ -1408,5 +1426,23 @@ mod tests {
         let mut video = record(MediaKind::Video, clipforge_media::ColorTransfer::Sdr);
         video.organise.focus = Some(f);
         assert_eq!(media_ref_for(&video).unwrap().focus, None);
+    }
+
+    #[test]
+    fn a_new_transition_length_keeps_every_clips_own_kind() {
+        let mut clips = photos(&[3, 3, 3]);
+        clips[1].transition_in = Transition {
+            kind: TransitionKind::WipeLeft,
+            duration: Ticks::SECOND,
+        };
+        clips[2].transition_in = Transition {
+            kind: TransitionKind::Zoom,
+            duration: Ticks::SECOND,
+        };
+        let e = transition_durations(&clips, &[0, 1, 2], Ticks::from_millis(500));
+        assert_eq!(e.len(), 2, "the cut is left out");
+        assert_eq!(e[0].1.kind, TransitionKind::WipeLeft);
+        assert_eq!(e[1].1.kind, TransitionKind::Zoom);
+        assert!(e.iter().all(|(_, t)| t.duration == Ticks::from_millis(500)));
     }
 }

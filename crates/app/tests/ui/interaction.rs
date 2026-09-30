@@ -771,6 +771,8 @@ fn collage_inspector(s: &EditorState) {
         title: title.into(),
         ..Default::default()
     };
+    s.set_selected_count(1);
+    s.set_clip_count(1);
     s.set_has_collage_target(true);
     s.set_collage_cells(ModelRc::new(VecModel::from(vec![
         cell(0.0, 0.0, 0.5, 1.0, "a.jpg"),

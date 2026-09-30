@@ -391,6 +391,8 @@ impl EditorController {
         on!(on_redo, |i| i.redo());
         on!(on_duration_changed, |i, secs| i.set_duration(secs));
         on!(on_fit_changed, |i, idx| i.set_fit(idx));
+        on!(on_transition_duration_changed, |i, secs| i
+            .set_transition_duration(secs));
         on!(on_transition_changed, |i, idx, secs| i
             .set_transition(idx, secs));
         on!(on_rotate_selected, |i| i.rotate_selected());
@@ -569,6 +571,10 @@ impl EditorController {
         on!(on_text_enter_changed, |i, idx, secs| i
             .text_enter(idx, secs));
         on!(on_text_exit_changed, |i, idx, secs| i.text_exit(idx, secs));
+        on!(on_text_enter_duration_changed, |i, secs| i
+            .text_enter_duration(secs));
+        on!(on_text_exit_duration_changed, |i, secs| i
+            .text_exit_duration(secs));
         on!(on_title_background_changed, |i, idx| i
             .title_background_changed(idx));
         on!(on_add_opening_title, |i| i.add_title(false));
@@ -781,11 +787,7 @@ impl Inner {
 
     /// Indices a bulk edit applies to: the selection, or every clip.
     fn targets(&self) -> Vec<usize> {
-        if self.selection.is_empty() {
-            (0..self.project.clips.len()).collect()
-        } else {
-            self.selection.indices(&self.project.clips)
-        }
+        self.selection.indices(&self.project.clips)
     }
 
     /// Library fixes for media of the open project: refreshed references
@@ -1170,16 +1172,7 @@ impl Inner {
             return;
         }
         let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.1)));
-        // Also remember as the default for newly added photos when applied to all.
-        let mut commands = vec![Command::SetPhotoDuration { indices, duration }];
-        if self.selection.is_empty() {
-            let settings = ProjectSettings {
-                default_photo_duration: duration,
-                ..self.project.settings.clone()
-            };
-            commands.push(Command::SetSettings { settings });
-        }
-        self.apply(Command::Batch { commands });
+        self.apply(Command::SetPhotoDuration { indices, duration });
         self.preview_dirty = true;
     }
 
@@ -1189,16 +1182,7 @@ impl Inner {
         if indices.is_empty() {
             return;
         }
-        let mut commands = vec![Command::SetFit { indices, fit }];
-        if self.selection.is_empty() {
-            commands.push(Command::SetSettings {
-                settings: ProjectSettings {
-                    default_fit: fit,
-                    ..self.project.settings.clone()
-                },
-            });
-        }
-        self.apply(Command::Batch { commands });
+        self.apply(Command::SetFit { indices, fit });
         self.preview_dirty = true;
     }
 
@@ -1212,19 +1196,22 @@ impl Inner {
         if indices.is_empty() {
             return;
         }
-        let mut commands = vec![Command::SetTransition {
+        self.apply(Command::SetTransition {
             indices,
             transition,
-        }];
-        if self.selection.is_empty() {
-            commands.push(Command::SetSettings {
-                settings: ProjectSettings {
-                    default_transition: transition,
-                    ..self.project.settings.clone()
-                },
-            });
+        });
+        self.preview_dirty = true;
+    }
+
+    /// The transition length slider: every target keeps its own kind.
+    fn set_transition_duration(&mut self, secs: f32) {
+        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.1)));
+        let entries =
+            editor_view::transition_durations(&self.project.clips, &self.targets(), duration);
+        if entries.is_empty() {
+            return;
         }
-        self.apply(Command::Batch { commands });
+        self.apply(Command::SetTransitionEach { entries });
         self.preview_dirty = true;
     }
 
@@ -1232,22 +1219,10 @@ impl Inner {
         let motion = clipforge_core::Motion::from_index(usize::try_from(idx).unwrap_or(0));
         let targets = self.targets();
         let indices = editor_view::photo_targets(&self.project, &targets);
-        let mut commands = Vec::new();
-        if !indices.is_empty() {
-            commands.push(Command::SetMotion { indices, motion });
-        }
-        if self.selection.is_empty() {
-            commands.push(Command::SetSettings {
-                settings: ProjectSettings {
-                    default_motion: motion,
-                    ..self.project.settings.clone()
-                },
-            });
-        }
-        if commands.is_empty() {
+        if indices.is_empty() {
             return;
         }
-        self.apply(Command::Batch { commands });
+        self.apply(Command::SetMotion { indices, motion });
         self.preview_dirty = true;
     }
 
