@@ -657,6 +657,17 @@ pub(crate) fn transition_capped(project: &Project, targets: &[usize], duration: 
     })
 }
 
+/// Indices of the clips that show any of `ids` (collage cells too).
+#[must_use]
+pub(crate) fn clips_using(clips: &[Clip], ids: &[clipforge_core::MediaId]) -> Vec<usize> {
+    clips
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| ids.iter().any(|id| c.uses(*id)))
+        .map(|(i, _)| i)
+        .collect()
+}
+
 /// A new transition length for the clips at `targets`, each keeping its
 /// own kind (cuts have no length and are left out).
 #[must_use]
@@ -1468,5 +1479,23 @@ mod tests {
             frame * 2
         );
         assert_eq!(whole_frames(Ticks::ZERO - frame, rate), Ticks::ZERO - frame);
+    }
+
+    #[test]
+    fn show_in_timeline_finds_clips_and_collage_cells() {
+        let clips = photos(&[1, 1, 1]);
+        let wanted = clips[2].media;
+        let mut with_collage = clips.clone();
+        with_collage.push(Clip::collage(
+            clipforge_core::Collage {
+                layout: clipforge_core::CollageLayout::TwoSideBySide,
+                slots: vec![clips[0].media, wanted],
+                background: Default::default(),
+                spacing: Default::default(),
+            },
+            Ticks::SECOND,
+        ));
+        assert_eq!(clips_using(&with_collage, &[wanted]), vec![2, 3]);
+        assert!(clips_using(&with_collage, &[clipforge_core::MediaId::new()]).is_empty());
     }
 }

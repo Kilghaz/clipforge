@@ -655,6 +655,12 @@ impl EditorController {
         Rc::new(move |ids, at| run_or_defer(&inner, move |i| i.add_to_selected_collage(&ids, at)))
     }
 
+    /// Library "Show in timeline": select the clips using the items.
+    pub(crate) fn show_in_timeline_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
+        let inner = Rc::clone(&self.inner);
+        Rc::new(move |ids| run_or_defer(&inner, move |i| i.show_in_timeline(&ids)))
+    }
+
     /// Library drag over the collage canvas (highlight on / off).
     pub(crate) fn collage_hover_handle(&self) -> Rc<dyn Fn(bool)> {
         let inner = Rc::clone(&self.inner);
@@ -822,6 +828,29 @@ impl Inner {
             self.apply(Command::UpdateMedia { refs });
             self.preview_dirty = true;
         }
+    }
+
+    /// Selects every clip that shows one of `ids` (collage cells too),
+    /// moves the playhead to the first and scrolls it into view.
+    fn show_in_timeline(&mut self, ids: &[MediaId]) {
+        let hits = editor_view::clips_using(&self.project.clips, ids);
+        let Some(&first) = hits.first() else {
+            return;
+        };
+        self.leave_music();
+        self.leave_texts();
+        self.selection.clear();
+        self.selection
+            .ids
+            .extend(hits.iter().map(|&i| self.project.clips[i].id));
+        self.selection.anchor = Some(self.project.clips[first].id);
+        self.selection.focus = Some(self.project.clips[first].id);
+        if let Some(p) = clipforge_core::timeline::placements(&self.project.clips).get(first) {
+            self.playhead = p.start;
+        }
+        self.preview_dirty = true;
+        self.sync_timeline();
+        self.reveal_focused_clip();
     }
 
     /// Tells the library which media the project uses.

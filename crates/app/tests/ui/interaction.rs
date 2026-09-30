@@ -481,15 +481,13 @@ fn app_wide_shortcuts_work_from_anywhere_and_not_while_typing() {
     press_with(&w, Key::Control, "S");
     assert_eq!(saves.borrow().len(), 2);
 
-    // Duplicate belongs to the editor (focus there after Escape).
-    press_key(&w, Key::Escape);
-    let strip = only(
-        ElementHandle::find_by_accessible_label(&w, "Timeline clips"),
-        "timeline",
-    );
-    strip.mock_single_click(PointerEventButton::Left);
+    // Menu shortcuts work wherever the focus is, but only when their item
+    // is enabled: Duplicate needs a selected clip.
     press_with(&w, Key::Control, "d");
-    assert_eq!(*dups.borrow(), 1);
+    assert_eq!(*dups.borrow(), 0, "nothing selected: Duplicate is disabled");
+    e.set_selected_count(1);
+    press_with(&w, Key::Control, "d");
+    assert_eq!(*dups.borrow(), 1, "from the library's search field too");
 }
 
 fn right_click(w: &MainWindow, at: LogicalPosition) {

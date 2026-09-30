@@ -2143,14 +2143,8 @@ export component EditorPage inherits Rectangle {
                 if event.text == Key.DownArrow { EditorState.text-nudge(0, 1, event.modifiers.shift); return accept; }
                 if event.text == Key.Return { EditorState.edit-selected-text(); return accept; }
             }
-            if (event.modifiers.meta || event.modifiers.control) && (event.text == "t" || event.text == "T") { EditorState.add-text(); return accept; }
             if strip.nav-key(event) { strip.focus-strip(); return accept; }
             if (event.modifiers.meta || event.modifiers.control) && event.text == "a" { EditorState.select-all(); return accept; }
-            if (event.modifiers.meta || event.modifiers.control) && (event.text == "d" || event.text == "D") { EditorState.duplicate-selected(); return accept; }
-            if (event.modifiers.meta || event.modifiers.control) && (event.text == "g" || event.text == "G") {
-                if event.modifiers.shift { EditorState.split-collage(); } else { EditorState.make-collage(); }
-                return accept;
-            }
             if event.text == Key.Delete || event.text == Key.Backspace { EditorState.delete-selected(); return accept; }
             if event.text == Key.Space { EditorState.toggle-play(); return accept; }
             if event.text == "k" { EditorState.pause(); return accept; }

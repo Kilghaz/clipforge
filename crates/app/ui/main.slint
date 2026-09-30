@@ -65,21 +65,21 @@ export component MainWindow inherits Window {
     MenuBar {
         Menu {
             title: @tr("File");
-            MenuItem { title: @tr("New project"); activated => { EditorState.new-project(); } }
-            MenuItem { title: @tr("Open project…"); activated => { EditorState.open-project(); } }
+            // Shortcuts on menu items work window-wide and before any
+            // control (as on macOS); only combinations text fields never use
+            // get one here. Undo, Redo, Select all stay with the focused area.
+            MenuItem { title: @tr("New project"); shortcut: @keys(Control + "n"); activated => { EditorState.new-project(); } }
+            MenuItem { title: @tr("Open project…"); shortcut: @keys(Control + "o"); activated => { EditorState.open-project(); } }
             MenuItem { title: @tr("Close project"); activated => { EditorState.close-project(); } }
-            MenuItem { title: @tr("Save project"); activated => { EditorState.save-project(); } }
-            MenuItem { title: @tr("Save a copy…"); activated => { EditorState.save-project-as(); } }
+            MenuItem { title: @tr("Save project"); shortcut: @keys(Control + "s"); activated => { EditorState.save-project(); } }
+            MenuItem { title: @tr("Save a copy…"); shortcut: @keys(Control + Shift + "s"); activated => { EditorState.save-project-as(); } }
             MenuSeparator {}
-            MenuItem { title: @tr("Export video…"); enabled: EditorState.clip-count > 0; activated => { EditorState.open-export(); } }
-            MenuSeparator {}
-            MenuItem { title: @tr("Add files to library…"); activated => { LibraryState.add-files(); } }
-            MenuItem { title: @tr("Add folder to library…"); activated => { LibraryState.add-folder(); } }
+            MenuItem { title: @tr("Export video…"); shortcut: @keys(Control + "e"); enabled: EditorState.clip-count > 0; activated => { EditorState.open-export(); } }
             MenuSeparator {}
             MenuItem { title: @tr("Project settings…"); activated => { EditorState.open-project-settings(); } }
-            MenuItem { title: @tr("Settings…"); activated => { Shell.open-settings(); } }
+            MenuItem { title: @tr("Settings…"); shortcut: @keys(Control + ","); activated => { Shell.open-settings(); } }
             MenuSeparator {}
-            MenuItem { title: Shell.macos ? @tr("Quit") : @tr("Exit"); activated => { root.quit(); } }
+            MenuItem { title: Shell.macos ? @tr("Quit") : @tr("Exit"); shortcut: @keys(Control + "q"); activated => { root.quit(); } }
         }
         Menu {
             title: @tr("Edit");
@@ -87,16 +87,55 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Redo"); enabled: EditorState.can-redo; activated => { EditorState.redo(); } }
             MenuSeparator {}
             MenuItem { title: @tr("Select all clips"); enabled: EditorState.clip-count > 0; activated => { EditorState.select-all(); } }
-            MenuItem { title: @tr("Duplicate selected clips"); enabled: EditorState.selected-count > 0; activated => { EditorState.duplicate-selected(); } }
+            MenuItem { title: @tr("Duplicate selected clips"); shortcut: @keys(Control + "d"); enabled: EditorState.selected-count > 0; activated => { EditorState.duplicate-selected(); } }
             MenuItem { title: @tr("Remove selected clips"); enabled: EditorState.selected-count > 0; activated => { EditorState.delete-selected(); } }
-            MenuItem { title: @tr("Make collage from selected clips"); enabled: EditorState.can-make-collage; activated => { EditorState.make-collage(); } }
-            MenuItem { title: @tr("Split collage into clips"); enabled: EditorState.can-split-collage; activated => { EditorState.split-collage(); } }
+            MenuItem { title: @tr("Remove gaps"); enabled: EditorState.can-remove-gaps; activated => { EditorState.remove-gaps(); } }
+            MenuItem { title: @tr("Make collage from selected clips"); shortcut: @keys(Control + "g"); enabled: EditorState.can-make-collage; activated => { EditorState.make-collage(); } }
+            MenuItem { title: @tr("Split collage into clips"); shortcut: @keys(Control + Shift + "g"); enabled: EditorState.can-split-collage; activated => { EditorState.split-collage(); } }
             MenuSeparator {}
-            MenuItem { title: @tr("Add text"); activated => { EditorState.add-text(); } }
+            MenuItem { title: @tr("Add text"); shortcut: @keys(Control + "t"); activated => { EditorState.add-text(); } }
             MenuItem { title: @tr("Add collage"); activated => { EditorState.add-collage(); } }
             MenuItem { title: @tr("Add opening title"); activated => { EditorState.add-opening-title(); } }
             MenuItem { title: @tr("Add closing card"); activated => { EditorState.add-closing-card(); } }
             MenuItem { title: @tr("Add music…"); activated => { EditorState.add-music(); } }
+        }
+        // The library's item commands, also for the keyboard (the item
+        // context menu has the same ones).
+        Menu {
+            title: @tr("Library");
+            MenuItem { title: LibraryState.selected-count > 1 ? @tr("Add {} to timeline", LibraryState.selected-count) : @tr("Add to timeline"); enabled: LibraryState.selected-count > 0; activated => { LibraryState.add-selected-to-timeline(); } }
+            MenuItem { title: @tr("Add as collage"); enabled: LibraryState.menu-can-collage; activated => { LibraryState.add-selection-as-collage(); } }
+            MenuItem { title: @tr("Add to collage"); enabled: LibraryState.collage-room >= LibraryState.selected-count && LibraryState.selected-count > 0; activated => { LibraryState.add-selection-to-collage(); } }
+            MenuItem { title: @tr("Show in timeline"); enabled: LibraryState.menu-can-show-in-timeline; activated => { LibraryState.show-in-timeline(); } }
+            MenuSeparator {}
+            MenuItem { title: @tr("Focus point…"); enabled: LibraryState.menu-can-focus; activated => { LibraryState.open-focus(); } }
+            MenuItem { title: @tr("Rotate left"); enabled: LibraryState.selected-count > 0; activated => { LibraryState.rotate-selection(-1); } }
+            MenuItem { title: @tr("Rotate right"); enabled: LibraryState.selected-count > 0; activated => { LibraryState.rotate-selection(1); } }
+            Menu {
+                title: @tr("Tags");
+                for t in LibraryState.tags : MenuItem {
+                    title: t.label;
+                    checkable: true;
+                    checked: t.state == 2;
+                    enabled: LibraryState.selected-count > 0;
+                    activated => { LibraryState.toggle-tag-on-selection(t.id); }
+                }
+            }
+            Menu {
+                title: @tr("Move to folder");
+                MenuItem { title: @tr("Library (top level)"); enabled: LibraryState.selected-count > 0; activated => { LibraryState.move-selection-to(-1); } }
+                for f in LibraryState.folder-choices : MenuItem {
+                    title: f.title;
+                    enabled: LibraryState.selected-count > 0;
+                    activated => { LibraryState.move-selection-to(f.id); }
+                }
+            }
+            MenuSeparator {}
+            MenuItem { title: @tr("Show in folder"); enabled: LibraryState.selected-count == 1; activated => { LibraryState.reveal-selected(); } }
+            MenuItem { title: @tr("Remove from library"); enabled: LibraryState.selected-count > 0; activated => { LibraryState.remove-selected(); } }
+            MenuSeparator {}
+            MenuItem { title: @tr("Add files to library…"); activated => { LibraryState.add-files(); } }
+            MenuItem { title: @tr("Add folder to library…"); activated => { LibraryState.add-folder(); } }
         }
         Menu {
             title: @tr("View");
@@ -116,20 +155,19 @@ export component MainWindow inherits Window {
 
     // App-wide shortcuts, seen before any child: only modifier combinations
     // that text fields never use, so typing is unaffected.
+    // Undo / Redo wherever the focus is (library, bars): text fields handle
+    // these keys themselves first, the editor has its own handler; what
+    // nobody used reaches this scope.
     FocusScope {
-        capture-key-pressed(event) => {
+        key-pressed(event) => {
             if !(event.modifiers.meta || event.modifiers.control) || event.modifiers.alt {
                 return reject;
             }
-            if event.text == "s" || event.text == "S" {
-                if event.modifiers.shift { EditorState.save-project-as(); } else { EditorState.save-project(); }
+            if event.text == "z" || event.text == "Z" {
+                if event.modifiers.shift { EditorState.redo(); } else { EditorState.undo(); }
                 return accept;
             }
-            if event.text == "o" { EditorState.open-project(); return accept; }
-            if event.text == "n" { EditorState.new-project(); return accept; }
-            if event.text == "e" && EditorState.clip-count > 0 { EditorState.open-export(); return accept; }
-            if event.text == "," { Shell.open-settings(); return accept; }
-            if event.text == "q" { root.quit(); return accept; }
+            if !Shell.macos && (event.text == "y" || event.text == "Y") { EditorState.redo(); return accept; }
             return reject;
         }
     HorizontalLayout {

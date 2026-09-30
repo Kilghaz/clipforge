@@ -83,6 +83,17 @@ impl Inner {
         let Some(w) = self.window.upgrade() else {
             return;
         };
+        let used = self.selection.ids.iter().any(|id| self.used.contains(id));
+        w.global::<LibraryState>()
+            .set_menu_can_show_in_timeline(used);
+        // The collage and focus commands take at most six items: no record
+        // reads for a large selection (Ctrl+A on thousands).
+        if self.selection.ids.len() > clipforge_core::collage::MAX_SLOTS {
+            let s = w.global::<LibraryState>();
+            s.set_menu_can_focus(false);
+            s.set_menu_can_collage(false);
+            return;
+        }
         let ids = self.selection.ordered(&self.ids);
         let cat = self.library.catalogue();
         let records: Vec<_> = ids.iter().filter_map(|id| cat.get(*id).ok()).collect();

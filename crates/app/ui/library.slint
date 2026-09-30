@@ -112,6 +112,10 @@ export global LibraryState {
     /// Free cells of the collage selected in the editor (-1: none selected).
     in-out property <int> collage-room: -1;
     callback add-selection-to-collage();
+    /// Some selected item is used in the open project.
+    in-out property <bool> menu-can-show-in-timeline;
+    /// Selects the clips that use the selected items and shows them.
+    callback show-in-timeline();
     in-out property <[GridRow]> rows;
     in-out property <int> total-count;
     // 0 idle, 1 scanning, 2 importing, 3 import finished,
@@ -1294,6 +1298,11 @@ export component LibraryPage inherits Rectangle {
                 title: @tr("Add as collage");
                 enabled: LibraryState.menu-can-collage;
                 activated => { LibraryState.add-selection-as-collage(); }
+            }
+            MenuItem {
+                title: @tr("Show in timeline");
+                enabled: LibraryState.menu-can-show-in-timeline;
+                activated => { LibraryState.show-in-timeline(); }
             }
             MenuItem {
                 title: @tr("Add to collage");

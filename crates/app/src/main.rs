@@ -298,6 +298,7 @@ fn main() -> Result<()> {
         editor_controller.drop_insert_handle(),
     );
     library_controller.connect_media_fixed(editor_controller.media_fixed_handle());
+    library_controller.connect_show_in_timeline(editor_controller.show_in_timeline_handle());
     library_controller.connect_collage(
         editor_controller.add_as_collage_handle(),
         editor_controller.add_to_collage_handle(),

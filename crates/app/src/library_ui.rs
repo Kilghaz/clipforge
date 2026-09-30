@@ -90,6 +90,8 @@ struct Inner {
     add_to_collage: Option<CollageDropHook>,
     /// Editor hook: a library drag is over the collage canvas.
     collage_hover: Option<Rc<dyn Fn(bool)>>,
+    /// Editor hook: select and show the clips using these items.
+    show_in_timeline: Option<Rc<dyn Fn(Vec<MediaId>)>>,
     /// When the status line started showing a result (import done,
     /// download done, rescan); it goes back to the selection count after
     /// `RESULT_VISIBLE` or on the next selection change.
@@ -163,6 +165,7 @@ impl LibraryController {
             add_collage: None,
             add_to_collage: None,
             collage_hover: None,
+            show_in_timeline: None,
             focus_edit: None,
             focus_window: None,
             result_since: None,
@@ -267,6 +270,12 @@ impl LibraryController {
         });
         on!(on_add_selection_as_collage, |i| i
             .add_selection_as_collage());
+        on!(on_show_in_timeline, |i| {
+            let ids = i.selection.ordered(&i.ids);
+            if let (false, Some(hook)) = (ids.is_empty(), i.show_in_timeline.clone()) {
+                hook(ids);
+            }
+        });
         on!(on_add_selection_to_collage, |i| {
             let ids = i.selection.ordered(&i.ids);
             if let (false, Some(hook)) = (ids.is_empty(), i.add_to_collage.clone()) {
@@ -421,6 +430,11 @@ impl LibraryController {
         i.add_collage = Some(add_as);
         i.add_to_collage = Some(add_to);
         i.collage_hover = Some(hover);
+    }
+
+    /// "Show in timeline" goes to the editor.
+    pub(crate) fn connect_show_in_timeline(&self, hook: Rc<dyn Fn(Vec<MediaId>)>) {
+        self.inner.borrow_mut().show_in_timeline = Some(hook);
     }
 
     /// The editor reports which items the open project uses.

@@ -127,6 +127,8 @@ impl Inner {
             s.set_selected_count(to_i32(self.selection.ids.len()));
             s.set_selected_cloud_count(to_i32(self.selected_placeholders().len()));
         }
+        // The Library menu follows the selection (not only the right-click).
+        self.sync_menu_flags();
     }
 
     /// Selected items whose bytes are still in the cloud.
