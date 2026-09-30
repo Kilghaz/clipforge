@@ -725,6 +725,29 @@ impl Inner {
         });
     }
 
+    /// A typed start time: the selected texts move there together (the
+    /// first one to the time, the others by the same amount), each into a
+    /// free lane if its own is taken. Unreadable input puts the old value back.
+    pub(super) fn text_start_typed(&mut self, text: &str) {
+        let indices = self.selected_text_indices();
+        let (Some(start), Some(&first)) = (crate::format::parse_time(text), indices.first()) else {
+            self.sync_texts();
+            return;
+        };
+        let delta = start - self.project.texts[first].start;
+        if delta == Ticks::ZERO {
+            self.sync_texts();
+            return;
+        }
+        let entries = text_view::moved_in_time(&self.project.texts, &indices, delta);
+        if entries.is_empty() {
+            self.sync_texts();
+            return;
+        }
+        self.apply(Command::SetTexts { entries });
+        self.preview_dirty = true;
+    }
+
     /// The animation length sliders: every text keeps its own animation.
     pub(super) fn text_enter_duration(&mut self, secs: f32) {
         let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.0)));
@@ -894,6 +917,7 @@ impl Inner {
             #[allow(clippy::cast_possible_truncation)]
             {
                 s.set_text_duration(first.duration.as_seconds_f64() as f32);
+                s.set_text_start_text(crate::format::time_field(first.start).into());
                 s.set_text_enter_index(i32::try_from(first.enter.kind.index()).unwrap_or(1));
                 s.set_text_enter_seconds(first.enter.duration.as_seconds_f64() as f32);
                 s.set_text_exit_index(i32::try_from(first.exit.kind.index()).unwrap_or(1));

@@ -348,6 +348,35 @@ pub(crate) fn new_text_at(text: &str, start: Ticks, texts: &[TextItem]) -> TextI
     item
 }
 
+/// The texts at `indices` moved by `delta` in time (not before 0); a text
+/// whose lane is taken at its new time goes to the first free lane.
+#[must_use]
+pub(crate) fn moved_in_time(
+    texts: &[TextItem],
+    indices: &[usize],
+    delta: Ticks,
+) -> Vec<(usize, TextItem)> {
+    let mut all = texts.to_vec();
+    let mut out = Vec::new();
+    for &i in indices {
+        let Some(t) = all.get(i) else { continue };
+        let mut t = t.clone();
+        t.start = (t.start + delta).max(Ticks::ZERO);
+        if !lane_free(&all, t.lane, t.start, t.end(), indices) {
+            let others: Vec<TextItem> = all
+                .iter()
+                .enumerate()
+                .filter(|(k, _)| *k != i)
+                .map(|(_, o)| o.clone())
+                .collect();
+            t.lane = first_free_lane(&others, t.start, t.end());
+        }
+        all[i] = t.clone();
+        out.push((i, t));
+    }
+    out
+}
+
 /// Texts moved or resized in time by `command` lose their anchor, so the
 /// project anchors them to what they sit on now (moving a text is
 /// independent of its old clip); style and position edits keep it.
@@ -695,5 +724,20 @@ mod tests {
         };
         assert_eq!(anchor(&commands[0]), None, "moved: anchored anew");
         assert_eq!(anchor(&commands[1]), t.anchor, "restyled: kept");
+    }
+
+    #[test]
+    fn texts_moved_in_time_keep_their_lane_or_take_a_free_one() {
+        let a = TextItem::new("a", Ticks::ZERO, Ticks::SECOND);
+        let b = TextItem::new("b", Ticks::from_seconds(3), Ticks::SECOND);
+        let texts = vec![a, b];
+        // b onto a's time: its lane is taken, it moves down one.
+        let out = moved_in_time(&texts, &[1], Ticks::ZERO - Ticks::from_seconds(3));
+        assert_eq!((out[0].1.start, out[0].1.lane), (Ticks::ZERO, 1));
+        // Into free time: the lane stays; never before 0.
+        let out = moved_in_time(&texts, &[0], Ticks::from_seconds(10));
+        assert_eq!(out[0].1.lane, 0);
+        let out = moved_in_time(&texts, &[1], Ticks::ZERO - Ticks::from_seconds(99));
+        assert_eq!(out[0].1.start, Ticks::ZERO);
     }
 }

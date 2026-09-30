@@ -551,6 +551,8 @@ impl EditorController {
             .text_lane_context(idx, x, lane));
         on!(on_text_lane_add_here, |i| i.text_lane_add_here());
         on!(on_clip_context, |i, idx| i.clip_context(idx));
+        on!(on_trim_typed, |i, start, end| i.trim_typed(&start, &end));
+        on!(on_text_start_typed, |i, text| i.text_start_typed(&text));
         on!(on_strip_menu_key, |i| {
             let focus = i
                 .selection
@@ -1212,6 +1214,46 @@ impl Inner {
         }
     }
 
+    /// Typed trim points of the one selected video; anything unreadable or
+    /// out of the video puts the old values back.
+    fn trim_typed(&mut self, start: &str, end: &str) {
+        let targets = self.targets();
+        let [index] = targets.as_slice() else { return };
+        let clip = &self.project.clips[*index];
+        let clipforge_core::ClipSource::Video {
+            in_point,
+            out_point,
+        } = clip.source
+        else {
+            return;
+        };
+        let (Some(a), Some(b)) = (format::parse_time(start), format::parse_time(end)) else {
+            self.sync_inspector();
+            return;
+        };
+        if (a, b) == (in_point, out_point) {
+            self.sync_inspector();
+            return;
+        }
+        let natural = self
+            .project
+            .media
+            .get(&clip.media)
+            .and_then(|m| m.duration)
+            .unwrap_or(out_point);
+        let b = b.min(natural);
+        if b - a < editor_view::MIN_TRIM {
+            self.sync_inspector();
+            return;
+        }
+        self.apply(Command::SetTrim {
+            index: *index,
+            in_point: a,
+            out_point: b,
+        });
+        self.preview_dirty = true;
+    }
+
     fn set_duration(&mut self, secs: f32) {
         let indices: Vec<usize> = self
             .targets()
@@ -1651,6 +1693,23 @@ impl Inner {
     fn sync_inspector(&self) {
         let Some(w) = self.state() else { return };
         let s = w.global::<EditorState>();
+        // One video selected: its trim points as editable times.
+        let targets = self.targets();
+        let trim = match targets.as_slice() {
+            [i] => match self.project.clips[*i].source {
+                clipforge_core::ClipSource::Video {
+                    in_point,
+                    out_point,
+                } => Some((in_point, out_point)),
+                _ => None,
+            },
+            _ => None,
+        };
+        s.set_trim_visible(trim.is_some());
+        if let Some((a, b)) = trim {
+            s.set_trim_in_text(format::time_field(a).into());
+            s.set_trim_out_text(format::time_field(b).into());
+        }
         // Show the first target's values (or the defaults).
         let first = self
             .targets()

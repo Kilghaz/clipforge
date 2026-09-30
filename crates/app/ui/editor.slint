@@ -1,4 +1,4 @@
-import { Button, ComboBox, Switch, Slider, ProgressIndicator, ScrollView, TextEdit, SpinBox } from "std-widgets.slint";
+import { Button, ComboBox, Switch, Slider, ProgressIndicator, ScrollView, TextEdit, SpinBox, LineEdit } from "std-widgets.slint";
 // The bundled text fonts, so the inline editor shows the same letters as
 // the rendered video (docs/ux/decisions/m5b-text-track.md).
 import "../../../assets/fonts/InterVariable.ttf";
@@ -284,6 +284,15 @@ export global EditorState {
     callback clip-context(int);
     /// The Menu key on the strip: the focused clip's menu.
     callback strip-menu-key();
+    /// Exactly one video selected: its trim points as editable times.
+    in-out property <bool> trim-visible;
+    in-out property <string> trim-in-text;
+    in-out property <string> trim-out-text;
+    /// Typed trim points (start, end in the video); the app parses them.
+    callback trim-typed(string, string);
+    /// The selected texts' start on the timeline, editable.
+    in-out property <string> text-start-text;
+    callback text-start-typed(string);
     in-out property <int> menu-clip-index: -1;
     in-out property <bool> menu-can-remove-gaps;
     /// The clip selection has gaps between its clips (timeline bar button).
@@ -1581,6 +1590,7 @@ export global InspectorSections {
     in-out property <bool> duration: true;
     in-out property <bool> background: true;
     in-out property <bool> audio: true;
+    in-out property <bool> trim: true;
     in-out property <bool> framing: false;
     in-out property <bool> transition: true;
     in-out property <bool> motion: false;
@@ -1756,7 +1766,29 @@ component Inspector inherits Rectangle {
                     label: @tr("Volume");
                     released(v) => { EditorState.volume-changed(v); }
                 }
-                Caption { text: @tr("Drag the edges of a video clip to trim it."); wrap: word-wrap; overflow: clip; }
+            }
+            // Trim points by keyboard (dragging the clip's edges does the same).
+            if EditorState.trim-visible : AccordionSection {
+                expanded <=> InspectorSections.trim;
+                summary: EditorState.trim-in-text + " – " + EditorState.trim-out-text;
+                title: @tr("Trim");
+                SecondaryText { text: @tr("Start in the video"); }
+                trim-in := LineEdit {
+                    height: Theme.control-height;
+                    text <=> EditorState.trim-in-text;
+                    accessible-label: @tr("Start in the video");
+                    accepted(t) => { EditorState.trim-typed(t, trim-out.text); }
+                    changed has-focus => { if !self.has-focus { EditorState.trim-typed(self.text, trim-out.text); } }
+                }
+                SecondaryText { text: @tr("End in the video"); }
+                trim-out := LineEdit {
+                    height: Theme.control-height;
+                    text <=> EditorState.trim-out-text;
+                    accessible-label: @tr("End in the video");
+                    accepted(t) => { EditorState.trim-typed(trim-in.text, t); }
+                    changed has-focus => { if !self.has-focus { EditorState.trim-typed(trim-in.text, self.text); } }
+                }
+                Caption { text: @tr("Times like 1:02.50 or 3.5. Dragging the clip's edges trims it too."); wrap: word-wrap; overflow: clip; }
             }
             if !EditorState.only-title-target : AccordionSection {
                 expanded <=> InspectorSections.framing;
@@ -1957,6 +1989,14 @@ component Inspector inherits Rectangle {
                 expanded <=> InspectorSections.timing;
                 summary: round(EditorState.text-duration * 10) / 10 + " s";
                 title: @tr("Timing");
+                SecondaryText { text: @tr("Start"); }
+                LineEdit {
+                    height: Theme.control-height;
+                    text <=> EditorState.text-start-text;
+                    accessible-label: @tr("Text start");
+                    accepted(t) => { EditorState.text-start-typed(t); }
+                    changed has-focus => { if !self.has-focus { EditorState.text-start-typed(self.text); } }
+                }
                 SecondaryText { text: @tr("Duration"); }
                 ValueSlider {
                     minimum: 0.5;
