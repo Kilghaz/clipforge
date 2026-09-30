@@ -29,7 +29,7 @@ Gallery rows: "AccordionSection (inspector, 280 px): expanded; collapsed with it
 | hover | | hover tint on the header | ✅ | |
 | focus (keyboard) | focus visual | 2 px focus ring around the header | ✅ | gallery row 3 |
 | disabled | Spectrum `isDisabled` | none: inspector sections are shown only when they apply | ➖ not needed | |
-| animation | | none; the content appears at once | ➖ accepted: the inspector scrolls, a height animation would jump the scroll position | |
+| animation | DESIGN §2 panel motion | content height and opacity ease over `motion-panel` (220 ms); the chevrons cross-fade over `motion-fast`; none with reduce motion | ✅ | `inspector_sections_open_and_close_and_keep_their_state` (mid-way and settled) |
 
 ## Behaviour and keyboard
 
@@ -54,4 +54,5 @@ Gallery rows: "AccordionSection (inspector, 280 px): expanded; collapsed with it
 
 1. Low, the open state is kept for the session only; the app saves no UI
    layout state (library width, list mode) across restarts either.
-2. Low, no expand animation (see States).
+2. Low, the chevron cross-fades instead of turning: a rotation would not
+   show in the offscreen renderer the screenshot checks use.

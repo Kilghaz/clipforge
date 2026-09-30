@@ -1127,8 +1127,13 @@ export component LibraryPage inherits Rectangle {
                 }
         }
         // Details (collapsible inspector for the selected item).
-        if root.details-open && root.inspector.visible : Rectangle {
-            height: 244px;
+        // Slides open under the grid (panel motion).
+        Rectangle {
+            property <bool> open: root.details-open && root.inspector.visible;
+            height: self.open ? 244px : 0px;
+            animate height { duration: Theme.motion-panel; easing: ease-out; }
+            visible: self.height > 0.5px;
+            clip: true;
             background: Theme.surface-window;
             HorizontalLayout {
                 padding: Theme.space-l;

@@ -967,8 +967,16 @@ fn inspector_sections_open_and_close_and_keep_their_state() {
     header.mock_single_click(PointerEventButton::Left);
     assert!(!sections.get_transition(), "a click closes it");
     assert_eq!(header.accessible_expanded(), Some(false));
-    // Its controls take no room any more: the next section moves up.
-    assert!(motion() < below - 40.0, "{} -> {}", below, motion());
+    // The section closes with a short slide: part way after 100 ms, done
+    // after the panel duration; then its controls take no room.
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(100));
+    let mid = motion();
+    assert!(mid < below - 5.0, "moving: {below} -> {mid}");
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(300));
+    let end = motion();
+    assert!(end < mid - 5.0, "still moving after 100 ms: {mid} -> {end}");
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(300));
+    assert!((motion() - end).abs() < 0.5, "settled");
     // Rebuilding the inspector (another selection) keeps the state.
     s.set_selected_count(2);
     s.set_selected_count(1);

@@ -42,9 +42,12 @@ export global Theme {
     out property <int> weight-regular: 400;
     out property <int> weight-semibold: 600;
 
-    // Motion.
-    out property <duration> motion-fast: 120ms;
-    out property <duration> motion-panel: 220ms;
+    // Motion (DESIGN.md §2): state changes 120 ms, panels 220 ms, both
+    // ease-out; nothing moves when the system asks to reduce motion (set
+    // from `clipforge_platform::reduce_motion` at start).
+    in-out property <bool> reduce-motion;
+    out property <duration> motion-fast: self.reduce-motion ? 0ms : 120ms;
+    out property <duration> motion-panel: self.reduce-motion ? 0ms : 220ms;
 
     // Surfaces, lowest to highest layer.
     out property <brush> surface-window: Palette.background;

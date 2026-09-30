@@ -19,3 +19,8 @@ References: Spectrum Accordion (`allowsMultipleExpanded`), Fluent Expander
 - Keyboard: header is a tab stop; Enter / Space toggle; T opens the
   transition section before focusing its picker.
 - Undo: none, this is view state.
+- Motion (user request 2026-09-30, "a bit more elegant, not long"):
+  sections slide and fade over 220 ms, chevrons cross-fade over 120 ms; the
+  library panel slides in and out, the details strip slides, the inspector
+  fades between clips, texts and music. Nothing animates with the system's
+  reduce-motion setting.

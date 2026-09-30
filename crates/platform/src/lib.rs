@@ -11,10 +11,12 @@
 pub mod cloud;
 pub mod codecs;
 pub mod dirs;
+pub mod motion;
 pub mod reveal;
 pub mod window;
 
 pub use cloud::{CloudStatus, IcloudStub, cloud_status, hydrate, icloud_stub};
 pub use codecs::{HEVC_STORE_URI, hevc_playback};
 pub use dirs::AppDirs;
+pub use motion::reduce_motion;
 pub use reveal::{open_uri, reveal_in_file_manager};

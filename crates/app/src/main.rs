@@ -277,6 +277,10 @@ fn main() -> Result<()> {
             }
         });
     }
+    // Transitions follow the system's "reduce motion" setting (DESIGN.md §2).
+    window
+        .global::<ui::Theme>()
+        .set_reduce_motion(clipforge_platform::reduce_motion());
     let library_controller = library_ui::LibraryController::new(&window, Arc::clone(&library));
     if let Some(old) = damaged_library {
         let state = window.global::<ui::LibraryState>();

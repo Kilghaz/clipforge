@@ -1591,6 +1591,9 @@ component Inspector inherits Rectangle {
     // transition picker.
     ScrollView {
         visible: !EditorState.music-selected && EditorState.text-selected-count == 0;
+        // Fades in when the inspector switches back to clips.
+        opacity: self.visible ? 1 : 0;
+        animate opacity { duration: Theme.motion-fast; easing: ease-out; }
         VerticalLayout {
             padding: Theme.space-l;
             spacing: 0;
@@ -1803,6 +1806,10 @@ component Inspector inherits Rectangle {
     }
     // Texts selected: the text inspector covers the clip inspector.
     if EditorState.text-selected-count > 0 && !EditorState.music-selected : ScrollView {
+        // Fades in when a text becomes the selection.
+        opacity: 0;
+        init => { self.opacity = 1; }
+        animate opacity { duration: Theme.motion-fast; easing: ease-out; }
         VerticalLayout {
             padding: Theme.space-l;
             spacing: 0;
@@ -1992,6 +1999,9 @@ component Inspector inherits Rectangle {
         }
     }
     if EditorState.music-selected : ScrollView {
+        opacity: 0;
+        init => { self.opacity = 1; }
+        animate opacity { duration: Theme.motion-fast; easing: ease-out; }
         VerticalLayout {
             padding: Theme.space-l;
             spacing: 0;

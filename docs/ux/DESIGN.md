@@ -82,10 +82,16 @@ not belong in a desktop app.
   filled weight only for the "on" state of a toggle. Icons never carry meaning
   alone; every icon-only button has a tooltip and an accessible label. No
   emoji as icons.
-- **Motion:** 100–150 ms ease-out for state changes, 200–250 ms for panels
-  appearing. Motion communicates cause and effect (where a clip went, where
-  a panel came from); no decorative animation. Respect reduced-motion when
-  the platform exposes it.
+- **Motion:** 100–150 ms ease-out for state changes (`Theme.motion-fast`,
+  120 ms), 200–250 ms for panels appearing (`Theme.motion-panel`, 220 ms).
+  Motion communicates cause and effect (where a clip went, where a panel
+  came from); no decorative animation. Panels that open and close slide
+  and fade: inspector sections (height + fade, chevrons cross-fade), the
+  library panel (slides; a divider drag stays immediate), the library's
+  details strip, and the inspector fades when it switches between clips,
+  texts and music. Both tokens drop to 0 ms when the system asks to reduce
+  motion (`clipforge_platform::reduce_motion`, read at start: macOS
+  "Reduce motion", Windows "Animation effects" off).
 
 ## 3. Behaviour foundations
 

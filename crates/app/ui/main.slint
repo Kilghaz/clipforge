@@ -12,7 +12,7 @@ import { ProjectsWindow, ProjectCard } from "projects_window.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Title, Caption } from "components.slint";
 
-export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard, AboutWindow, ProjectSettingsWindow, FocusWindow, InspectorSections }
+export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard, AboutWindow, ProjectSettingsWindow, FocusWindow, InspectorSections, Theme }
 
 /// Strings Rust needs in the current UI language.
 export global Strings {
@@ -133,14 +133,27 @@ export component MainWindow inherits Window {
             return reject;
         }
     HorizontalLayout {
-        if Shell.library-visible : LibraryPage {
+        // The library slides in and out (panel motion). Only showing and
+        // hiding animate: `shown` eases, the width a divider drag sets
+        // follows at once.
+        library-slot := Rectangle {
             // Never squeeze the editor below ~640 px (inspector + preview).
-            width: max(280px, min(Shell.library-width, Shell.library-max-width));
+            property <length> open-width: max(280px, min(Shell.library-width, Shell.library-max-width));
+            property <float> shown: Shell.library-visible ? 1 : 0;
+            animate shown { duration: Theme.motion-panel; easing: ease-out; }
+            width: self.open-width * self.shown;
+            visible: self.shown > 0.001;
+            clip: true;
+            LibraryPage {
+                x: parent.width - parent.open-width;
+                width: parent.open-width;
+                height: parent.height;
+            }
         }
         // Divider: 1 px line with an 8 px grab area; drag to resize the
         // library panel, double-click to reset (Fluent "SplitView").
         divider := Rectangle {
-            width: Shell.library-visible ? 8px : 0px;
+            width: 8px * library-slot.shown;
             background: Theme.surface-window;
             Rectangle {
                 width: divider-touch.has-hover || divider-touch.pressed ? 3px : 1px;

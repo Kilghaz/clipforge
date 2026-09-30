@@ -405,6 +405,18 @@ Things CI cannot verify. Run before tagging a milestone.
       window; title, event date and orientation apply at once and undo in
       the editor.
 
+## Motion (2026-09-30)
+
+- [ ] Inspector sections slide open and closed (about a fifth of a second),
+      the chevron changes smoothly; nothing stutters in a long inspector.
+- [ ] View > Hide library slides the panel out, Show slides it in; dragging
+      the divider still follows the pointer without lag.
+- [ ] The library's details strip slides open and closed.
+- [ ] Selecting a text, the music, then a clip fades the inspector in.
+- [ ] macOS System Settings > Accessibility > Display > Reduce motion (or
+      Windows "Animation effects" off), then restart: everything switches
+      at once.
+
 ## Inspector accordion (2026-09-30)
 
 - [ ] Every inspector section (clip, text, music) opens and closes from its

@@ -1302,12 +1302,26 @@ export component AccordionSection inherits VerticalLayout {
         HorizontalLayout {
             padding-right: Theme.space-xs;
             spacing: Theme.space-s;
-            VerticalLayout {
-                alignment: center;
+            // Right (closed) and down (open) chevrons cross-fade, so the
+            // change reads without a jump (a rotation would not show in the
+            // offscreen renderer the visual checks use).
+            Rectangle {
+                width: Theme.icon-s;
                 Icon {
-                    source: root.expanded ? Icons.chevron-down : Icons.chevron-right;
+                    source: Icons.chevron-right;
                     size: Theme.icon-s;
+                    y: (parent.height - self.height) / 2;
                     color: Theme.text-secondary;
+                    opacity: root.expanded ? 0 : 1;
+                    animate opacity { duration: Theme.motion-fast; easing: ease-out; }
+                }
+                Icon {
+                    source: Icons.chevron-down;
+                    size: Theme.icon-s;
+                    y: (parent.height - self.height) / 2;
+                    color: Theme.text-secondary;
+                    opacity: root.expanded ? 1 : 0;
+                    animate opacity { duration: Theme.motion-fast; easing: ease-out; }
                 }
             }
             SectionLabel { text: root.title; color: Theme.text; }
@@ -1323,11 +1337,16 @@ export component AccordionSection inherits VerticalLayout {
             border-color: Theme.focus-ring;
         }
     }
-    // Hidden content leaves the tab order and takes no height.
+    // The content slides open and closed (panel motion) and fades; once
+    // closed it takes no height and leaves the tab order.
     content := Rectangle {
         height: root.expanded ? body.preferred-height : 0px;
-        visible: root.expanded;
+        animate height { duration: Theme.motion-panel; easing: ease-out; }
+        visible: self.height > 0.5px;
+        clip: true;
         body := VerticalLayout {
+            opacity: root.expanded ? 1 : 0;
+            animate opacity { duration: Theme.motion-panel; easing: ease-out; }
             width: parent.width;
             padding-top: Theme.space-xs;
             padding-bottom: Theme.space-l;
