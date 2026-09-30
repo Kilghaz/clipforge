@@ -223,6 +223,7 @@ mod tests {
                 hdr,
                 name: "v".into(),
                 rotate: Default::default(),
+                focus: None,
             },
         );
         p.clips.push(Clip::video(id, Ticks::from_seconds(seconds)));

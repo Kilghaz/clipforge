@@ -30,6 +30,7 @@ fn media(kind: RefKind, duration: Option<Ticks>) -> MediaRef {
         hdr: false,
         name: "IMG_0001.HEIC".into(),
         rotate: Default::default(),
+        focus: None,
     }
 }
 

@@ -1,0 +1,509 @@
+//! Collages: several photos or videos shown together in one clip
+//! (ADR-0015).
+//!
+//! A collage is a clip like any other (it has a duration, a transition in
+//! and a place on the timeline). Its pictures sit in the cells of a
+//! [`CollageLayout`]; which picture goes into which cell is the order of
+//! [`Collage::slots`]. Videos in a collage always play from their start
+//! and without sound, so a collage lasts at most as long as its shortest
+//! video.
+
+use serde::{Deserialize, Serialize};
+
+use crate::ids::MediaId;
+use crate::project::TitleBackground;
+
+/// Fewest and most pictures in a collage.
+pub const MIN_SLOTS: usize = 2;
+pub const MAX_SLOTS: usize = 6;
+
+/// Layout grid unit: cells are given in 1/600 of the frame (600 divides
+/// into halves, thirds, quarters, fifths and sixths).
+pub const GRID: u16 = 600;
+
+/// One cell of a layout in [`GRID`] units of the frame.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Cell {
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    pub h: u16,
+}
+
+const fn c(x: u16, y: u16, w: u16, h: u16) -> Cell {
+    Cell { x, y, w, h }
+}
+
+/// Arrangement of the cells. Serialised names are stable; new layouts are
+/// appended, never renamed.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CollageLayout {
+    TwoSideBySide,
+    TwoStacked,
+    TwoBigLeft,
+    ThreeColumns,
+    ThreeBigLeft,
+    ThreeBigTop,
+    ThreeRows,
+    FourGrid,
+    FourBigLeft,
+    FourBigTop,
+    FourColumns,
+    FiveTwoThree,
+    FiveThreeTwo,
+    FiveBigLeft,
+    SixGrid,
+    SixTall,
+    SixBigCorner,
+}
+
+impl CollageLayout {
+    /// Every layout, grouped by picture count, in picker order.
+    pub const ALL: [CollageLayout; 17] = [
+        CollageLayout::TwoSideBySide,
+        CollageLayout::TwoStacked,
+        CollageLayout::TwoBigLeft,
+        CollageLayout::ThreeColumns,
+        CollageLayout::ThreeBigLeft,
+        CollageLayout::ThreeBigTop,
+        CollageLayout::ThreeRows,
+        CollageLayout::FourGrid,
+        CollageLayout::FourBigLeft,
+        CollageLayout::FourBigTop,
+        CollageLayout::FourColumns,
+        CollageLayout::FiveTwoThree,
+        CollageLayout::FiveThreeTwo,
+        CollageLayout::FiveBigLeft,
+        CollageLayout::SixGrid,
+        CollageLayout::SixTall,
+        CollageLayout::SixBigCorner,
+    ];
+
+    /// The cells, left to right and top to bottom (slot order).
+    #[must_use]
+    pub const fn cells(self) -> &'static [Cell] {
+        match self {
+            CollageLayout::TwoSideBySide => {
+                const CELLS: &[Cell] = &[c(0, 0, 300, 600), c(300, 0, 300, 600)];
+                CELLS
+            }
+            CollageLayout::TwoStacked => {
+                const CELLS: &[Cell] = &[c(0, 0, 600, 300), c(0, 300, 600, 300)];
+                CELLS
+            }
+            CollageLayout::TwoBigLeft => {
+                const CELLS: &[Cell] = &[c(0, 0, 400, 600), c(400, 0, 200, 600)];
+                CELLS
+            }
+            CollageLayout::ThreeColumns => {
+                const CELLS: &[Cell] =
+                    &[c(0, 0, 200, 600), c(200, 0, 200, 600), c(400, 0, 200, 600)];
+                CELLS
+            }
+            CollageLayout::ThreeBigLeft => {
+                const CELLS: &[Cell] = &[
+                    c(0, 0, 300, 600),
+                    c(300, 0, 300, 300),
+                    c(300, 300, 300, 300),
+                ];
+                CELLS
+            }
+            CollageLayout::ThreeBigTop => {
+                const CELLS: &[Cell] = &[
+                    c(0, 0, 600, 300),
+                    c(0, 300, 300, 300),
+                    c(300, 300, 300, 300),
+                ];
+                CELLS
+            }
+            CollageLayout::ThreeRows => {
+                const CELLS: &[Cell] =
+                    &[c(0, 0, 600, 200), c(0, 200, 600, 200), c(0, 400, 600, 200)];
+                CELLS
+            }
+            CollageLayout::FourGrid => {
+                const CELLS: &[Cell] = &[
+                    c(0, 0, 300, 300),
+                    c(300, 0, 300, 300),
+                    c(0, 300, 300, 300),
+                    c(300, 300, 300, 300),
+                ];
+                CELLS
+            }
+            CollageLayout::FourBigLeft => {
+                const CELLS: &[Cell] = &[
+                    c(0, 0, 400, 600),
+                    c(400, 0, 200, 200),
+                    c(400, 200, 200, 200),
+                    c(400, 400, 200, 200),
+                ];
+                CELLS
+            }
+            CollageLayout::FourBigTop => {
+                const CELLS: &[Cell] = &[
+                    c(0, 0, 600, 400),
+                    c(0, 400, 200, 200),
+                    c(200, 400, 200, 200),
+                    c(400, 400, 200, 200),
+                ];
+                CELLS
+            }
+            CollageLayout::FourColumns => {
+                const CELLS: &[Cell] = &[
+                    c(0, 0, 150, 600),
+                    c(150, 0, 150, 600),
+                    c(300, 0, 150, 600),
+                    c(450, 0, 150, 600),
+                ];
+                CELLS
+            }
+            CollageLayout::FiveTwoThree => {
+                const CELLS: &[Cell] = &[
+                    c(0, 0, 300, 300),
+                    c(300, 0, 300, 300),
+                    c(0, 300, 200, 300),
+                    c(200, 300, 200, 300),
+                    c(400, 300, 200, 300),
+                ];
+                CELLS
+            }
+            CollageLayout::FiveThreeTwo => {
+                const CELLS: &[Cell] = &[
+                    c(0, 0, 200, 300),
+                    c(200, 0, 200, 300),
+                    c(400, 0, 200, 300),
+                    c(0, 300, 300, 300),
+                    c(300, 300, 300, 300),
+                ];
+                CELLS
+            }
+            CollageLayout::FiveBigLeft => {
+                const CELLS: &[Cell] = &[
+                    c(0, 0, 300, 600),
+                    c(300, 0, 150, 300),
+                    c(450, 0, 150, 300),
+                    c(300, 300, 150, 300),
+                    c(450, 300, 150, 300),
+                ];
+                CELLS
+            }
+            CollageLayout::SixGrid => {
+                const CELLS: &[Cell] = &[
+                    c(0, 0, 200, 300),
+                    c(200, 0, 200, 300),
+                    c(400, 0, 200, 300),
+                    c(0, 300, 200, 300),
+                    c(200, 300, 200, 300),
+                    c(400, 300, 200, 300),
+                ];
+                CELLS
+            }
+            CollageLayout::SixTall => {
+                const CELLS: &[Cell] = &[
+                    c(0, 0, 300, 200),
+                    c(300, 0, 300, 200),
+                    c(0, 200, 300, 200),
+                    c(300, 200, 300, 200),
+                    c(0, 400, 300, 200),
+                    c(300, 400, 300, 200),
+                ];
+                CELLS
+            }
+            CollageLayout::SixBigCorner => {
+                const CELLS: &[Cell] = &[
+                    c(0, 0, 400, 400),
+                    c(400, 0, 200, 200),
+                    c(400, 200, 200, 200),
+                    c(0, 400, 200, 200),
+                    c(200, 400, 200, 200),
+                    c(400, 400, 200, 200),
+                ];
+                CELLS
+            }
+        }
+    }
+
+    /// How many pictures the layout holds.
+    #[must_use]
+    pub const fn slot_count(self) -> usize {
+        self.cells().len()
+    }
+
+    /// The layouts for `count` pictures, in picker order (empty outside
+    /// [`MIN_SLOTS`]`..=`[`MAX_SLOTS`]).
+    #[must_use]
+    pub fn for_count(count: usize) -> Vec<CollageLayout> {
+        Self::ALL
+            .iter()
+            .copied()
+            .filter(|l| l.slot_count() == count)
+            .collect()
+    }
+
+    /// Position among the layouts of the same count (the picker index).
+    #[must_use]
+    pub fn index(self) -> usize {
+        Self::for_count(self.slot_count())
+            .iter()
+            .position(|l| *l == self)
+            .unwrap_or(0)
+    }
+}
+
+/// Space between the cells (and around them), on the collage background.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CollageSpacing {
+    None,
+    #[default]
+    Thin,
+    Wide,
+}
+
+impl CollageSpacing {
+    pub const ALL: [CollageSpacing; 3] = [
+        CollageSpacing::None,
+        CollageSpacing::Thin,
+        CollageSpacing::Wide,
+    ];
+
+    /// Gap as a fraction of the frame's shorter side.
+    #[must_use]
+    pub const fn fraction(self) -> f64 {
+        match self {
+            CollageSpacing::None => 0.0,
+            CollageSpacing::Thin => 0.012,
+            CollageSpacing::Wide => 0.03,
+        }
+    }
+
+    #[must_use]
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|s| *s == self).unwrap_or(1)
+    }
+
+    #[must_use]
+    pub fn from_index(index: usize) -> CollageSpacing {
+        Self::ALL.get(index).copied().unwrap_or_default()
+    }
+}
+
+/// What a collage clip shows.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Collage {
+    pub layout: CollageLayout,
+    /// The picture in each cell, in the layout's cell order.
+    pub slots: Vec<MediaId>,
+    #[serde(default)]
+    pub background: TitleBackground,
+    #[serde(default)]
+    pub spacing: CollageSpacing,
+}
+
+/// A cell in frame pixels (whole pixels, so every renderer cuts alike).
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct CellRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl CellRect {
+    /// Width / height.
+    #[must_use]
+    pub fn aspect(self) -> f64 {
+        if self.height > 0.0 {
+            self.width / self.height
+        } else {
+            1.0
+        }
+    }
+}
+
+impl Collage {
+    /// Whether the slots fill the layout exactly.
+    #[must_use]
+    pub fn is_complete(&self) -> bool {
+        self.slots.len() == self.layout.slot_count()
+    }
+
+    /// The cells of `layout` in a `w × h` frame with `spacing` between them
+    /// and around the edge.
+    #[must_use]
+    pub fn cell_rects(
+        layout: CollageLayout,
+        spacing: CollageSpacing,
+        w: f64,
+        h: f64,
+    ) -> Vec<CellRect> {
+        let gap = (w.min(h) * spacing.fraction()).round();
+        let grid = f64::from(GRID);
+        layout
+            .cells()
+            .iter()
+            .map(|cell| {
+                // Outer edges get a whole gap, inner edges half of one each
+                // side, so every gap is the same width.
+                let inset = |at: u16| {
+                    if at == 0 || at == GRID {
+                        gap
+                    } else {
+                        gap / 2.0
+                    }
+                };
+                let x0 = (f64::from(cell.x) / grid * w).round() + inset(cell.x);
+                let x1 = (f64::from(cell.x + cell.w) / grid * w).round() - inset(cell.x + cell.w);
+                let y0 = (f64::from(cell.y) / grid * h).round() + inset(cell.y);
+                let y1 = (f64::from(cell.y + cell.h) / grid * h).round() - inset(cell.y + cell.h);
+                CellRect {
+                    x: x0.floor(),
+                    y: y0.floor(),
+                    width: (x1.ceil() - x0.floor()).max(1.0),
+                    height: (y1.ceil() - y0.floor()).max(1.0),
+                }
+            })
+            .collect()
+    }
+
+    /// The cells of this collage in a `w × h` frame.
+    #[must_use]
+    pub fn rects(&self, w: f64, h: f64) -> Vec<CellRect> {
+        Self::cell_rects(self.layout, self.spacing, w, h)
+    }
+
+    /// The layout and slot order that crop the pictures least, for
+    /// pictures of the given aspect ratios (width / height, in the order
+    /// the user picked them) in a frame of `frame_aspect`. Ties keep the
+    /// first layout and the user's order. `None` for an unsupported count.
+    #[must_use]
+    pub fn arrange(aspects: &[f64], frame_aspect: f64) -> Option<(CollageLayout, Vec<usize>)> {
+        let n = aspects.len();
+        let layouts = CollageLayout::for_count(n);
+        let mut best: Option<(f64, CollageLayout, Vec<usize>)> = None;
+        let mut perm: Vec<usize> = (0..n).collect();
+        let mut perms = Vec::new();
+        permutations(&mut perm, 0, &mut perms);
+        for layout in layouts {
+            let cells =
+                Self::cell_rects(layout, CollageSpacing::None, frame_aspect * 1000.0, 1000.0);
+            for p in &perms {
+                let loss: f64 = cells
+                    .iter()
+                    .zip(p)
+                    .map(|(cell, &i)| crop_loss(aspects[i], cell.aspect()))
+                    .sum();
+                if best.as_ref().is_none_or(|(b, ..)| loss < *b - 1e-9) {
+                    best = Some((loss, layout, p.clone()));
+                }
+            }
+        }
+        best.map(|(_, l, p)| (l, p))
+    }
+}
+
+/// Fraction of a picture cut away when it fills a cell.
+fn crop_loss(picture: f64, cell: f64) -> f64 {
+    if !(picture > 0.0 && cell > 0.0) {
+        return 0.0;
+    }
+    1.0 - (picture / cell).min(cell / picture)
+}
+
+/// Every order of `items[k..]`, identity first.
+fn permutations(items: &mut Vec<usize>, k: usize, out: &mut Vec<Vec<usize>>) {
+    if k == items.len() {
+        out.push(items.clone());
+        return;
+    }
+    for i in k..items.len() {
+        items.swap(k, i);
+        permutations(items, k + 1, out);
+        items.swap(k, i);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_layout_tiles_the_frame_exactly_once() {
+        for layout in CollageLayout::ALL {
+            let mut covered = vec![0u8; usize::from(GRID) * usize::from(GRID) / 100];
+            let mut area = 0u32;
+            for cell in layout.cells() {
+                assert!(
+                    cell.x + cell.w <= GRID && cell.y + cell.h <= GRID,
+                    "{layout:?}"
+                );
+                area += u32::from(cell.w) * u32::from(cell.h);
+                // Sample on a 10-unit grid: no cell overlaps another.
+                for y in (cell.y..cell.y + cell.h).step_by(10) {
+                    for x in (cell.x..cell.x + cell.w).step_by(10) {
+                        let i = usize::from(y / 10) * 60 + usize::from(x / 10);
+                        covered[i] += 1;
+                    }
+                }
+            }
+            assert_eq!(area, u32::from(GRID) * u32::from(GRID), "{layout:?} area");
+            assert!(covered.iter().all(|c| *c == 1), "{layout:?} overlaps");
+        }
+    }
+
+    #[test]
+    fn each_supported_count_offers_layouts_and_indices_are_stable() {
+        for n in MIN_SLOTS..=MAX_SLOTS {
+            let ls = CollageLayout::for_count(n);
+            assert!(ls.len() >= 3, "{n}: {ls:?}");
+            for (i, l) in ls.iter().enumerate() {
+                assert_eq!(l.index(), i);
+            }
+        }
+        assert!(CollageLayout::for_count(1).is_empty());
+        assert!(CollageLayout::for_count(7).is_empty());
+        assert_eq!(
+            serde_json::to_string(&CollageLayout::FiveBigLeft).unwrap(),
+            "\"five_big_left\""
+        );
+    }
+
+    #[test]
+    fn spacing_leaves_equal_gaps_between_and_around_cells() {
+        let r = Collage::cell_rects(
+            CollageLayout::TwoSideBySide,
+            CollageSpacing::Wide,
+            1920.0,
+            1080.0,
+        );
+        let gap = (1080.0f64 * 0.03).round();
+        assert_eq!(r[0].x, gap);
+        assert_eq!(r[1].x - (r[0].x + r[0].width), gap, "{r:?}");
+        assert_eq!(1920.0 - (r[1].x + r[1].width), gap);
+        assert_eq!(r[0].y, gap);
+        let none = Collage::cell_rects(
+            CollageLayout::FourGrid,
+            CollageSpacing::None,
+            1920.0,
+            1080.0,
+        );
+        assert_eq!(none[3].x + none[3].width, 1920.0);
+        assert_eq!(none[1].x, none[0].width);
+    }
+
+    #[test]
+    fn arrange_puts_portraits_into_tall_cells() {
+        // Landscape, portrait, landscape in a 16:9 frame: "big left" with
+        // the portrait in the tall cell beats three thin columns.
+        let (layout, order) = Collage::arrange(&[1.5, 0.66, 1.5], 16.0 / 9.0).unwrap();
+        assert_eq!(layout, CollageLayout::ThreeBigLeft);
+        assert_eq!(order[0], 1, "the portrait goes left: {order:?}");
+        // Two portraits side by side keep the user's order.
+        let (layout, order) = Collage::arrange(&[0.75, 0.75], 16.0 / 9.0).unwrap();
+        assert_eq!(layout, CollageLayout::TwoSideBySide);
+        assert_eq!(order, vec![0, 1]);
+        assert!(Collage::arrange(&[1.0], 1.0).is_none());
+        assert!(Collage::arrange(&[1.0; 7], 1.0).is_none());
+    }
+}

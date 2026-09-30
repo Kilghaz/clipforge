@@ -63,6 +63,7 @@ fn media(id: MediaId, kind: RefKind) -> MediaRef {
         hdr: false,
         name: "m".into(),
         rotate: Default::default(),
+        focus: None,
     }
 }
 
@@ -659,4 +660,80 @@ fn video_textures_stay_within_their_budget() {
         );
     }
     gpu.set_video_budget(512 * 1024 * 1024);
+}
+
+/// Collage pictures: a photo, a portrait photo turned by the library fix,
+/// and a video; also plain photos with a focus and "Fill frame".
+struct CollageSources {
+    map: MapProvider,
+    video: MediaId,
+}
+
+impl SourceProvider for CollageSources {
+    fn still(&self, media: MediaId, max_edge: u32) -> Option<SourceImage> {
+        self.map.still(media, max_edge)
+    }
+    fn video_frame(&self, media: MediaId, t: Ticks, _: u32) -> Option<SourceImage> {
+        (media == self.video).then(|| gradient(640, 360, (t.as_seconds_f64() * 40.0) as u8))
+    }
+}
+
+#[test]
+fn collages_match_in_every_layout_with_focus_rotation_and_video() {
+    use clipforge_core::{Collage, CollageLayout, CollageSpacing, Focus};
+    let (a, b, v) = (MediaId::new(), MediaId::new(), MediaId::new());
+    let mut map = MapProvider::default();
+    map.images.insert(a, gradient(800, 600, 40));
+    map.images.insert(b, gradient(600, 800, 200));
+    let sources = CollageSources { map, video: v };
+    let mut ma = media(a, RefKind::Photo);
+    ma.focus = Some(Focus {
+        x: 8_000,
+        y: 3_000,
+        rx: 1_500,
+        ry: 1_000,
+    });
+    let mut mb = media(b, RefKind::Photo);
+    mb.rotate = Quarter::Cw90;
+    mb.focus = Some(Focus::at(2_000, 7_000));
+    let mv = media(v, RefKind::Video);
+    for layout in CollageLayout::ALL {
+        let slots: Vec<MediaId> = [a, b, v]
+            .iter()
+            .copied()
+            .cycle()
+            .take(layout.slot_count())
+            .collect();
+        let collage = Collage {
+            layout,
+            slots,
+            background: clipforge_core::project::TitleBackground::Blue,
+            spacing: CollageSpacing::Wide,
+        };
+        let mut second = Clip::photo(a, Ticks::from_seconds(4));
+        second.fit = Fit::Cover;
+        second.transition_in = Transition {
+            kind: TransitionKind::SlideLeft,
+            duration: Ticks::SECOND,
+        };
+        let mut p = Project::new();
+        Command::InsertClips {
+            entries: vec![
+                (0, Clip::collage(collage, Ticks::from_seconds(4))),
+                (1, second),
+            ],
+            media: vec![ma.clone(), mb.clone(), mv.clone()],
+        }
+        .apply(&mut p)
+        .unwrap();
+        for ms in [500, 2_000, 3_500, 5_000] {
+            assert_same(
+                &format!("{layout:?} at {ms} ms"),
+                &p,
+                Ticks::from_millis(ms),
+                RenderQuality::Preview,
+                &sources,
+            );
+        }
+    }
 }

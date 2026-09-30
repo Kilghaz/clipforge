@@ -548,6 +548,7 @@ pub(crate) fn media_ref_for(record: &MediaRecord) -> Option<MediaRef> {
             clipforge_media::Rotation::Cw180 => clipforge_core::project::Quarter::Cw180,
             clipforge_media::Rotation::Cw270 => clipforge_core::project::Quarter::Cw270,
         },
+        focus: None,
     })
 }
 
@@ -1014,6 +1015,7 @@ mod tests {
             hdr: false,
             name: "a".into(),
             rotate: Default::default(),
+            focus: None,
         };
         p.settings.default_motion = clipforge_core::Motion::ZoomOut;
         let c = clips_for(&p, std::slice::from_ref(&r));
@@ -1053,6 +1055,7 @@ mod tests {
             hdr: false,
             name: "p".into(),
             rotate: Default::default(),
+            focus: None,
         };
         let video = MediaRef {
             id: MediaId::new(),
@@ -1222,6 +1225,7 @@ mod tests {
             hdr: false,
             name: name.into(),
             rotate: Default::default(),
+            focus: None,
         }
     }
 
@@ -1366,6 +1370,7 @@ mod tests {
             hdr: false,
             name: "p".into(),
             rotate: Default::default(),
+            focus: None,
         };
         p.media.insert(m.id, m.clone());
         for s in [1, 2, 3] {

@@ -12,6 +12,8 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::collage::Collage;
+use crate::focus::Focus;
 use crate::ids::MediaId;
 use crate::music::Music;
 use crate::settings::Aspect;
@@ -88,6 +90,10 @@ pub struct MediaRef {
     /// what the file shows; added to every clip's own rotation.
     #[serde(default, skip_serializing_if = "is_no_turn")]
     pub rotate: Quarter,
+    /// The important part of a photo, set in the library (ADR-0015); used
+    /// when the photo is cropped (collage cells, "Fill frame").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<Focus>,
 }
 
 fn is_no_turn(q: &Quarter) -> bool {
@@ -142,6 +148,17 @@ impl Quarter {
             n -= 1;
         }
         q
+    }
+
+    /// The turn that undoes this one.
+    #[must_use]
+    pub const fn inverse(self) -> Quarter {
+        match self {
+            Quarter::None => Quarter::None,
+            Quarter::Cw90 => Quarter::Cw270,
+            Quarter::Cw180 => Quarter::Cw180,
+            Quarter::Cw270 => Quarter::Cw90,
+        }
     }
 
     #[must_use]
@@ -387,6 +404,10 @@ pub enum ClipSource {
         #[serde(default)]
         background: TitleBackground,
     },
+    /// Several photos and videos side by side for `duration` (ADR-0015).
+    /// Videos play from their start, without sound; the duration never
+    /// exceeds the shortest of them.
+    Collage { duration: Ticks, collage: Collage },
 }
 
 /// One item on the video track.
@@ -432,7 +453,9 @@ impl Clip {
     /// their in and out points instead); returns whether it applied.
     pub fn set_still_duration(&mut self, duration: Ticks) -> bool {
         match &mut self.source {
-            ClipSource::Photo { duration: d } | ClipSource::Title { duration: d, .. } => {
+            ClipSource::Photo { duration: d }
+            | ClipSource::Title { duration: d, .. }
+            | ClipSource::Collage { duration: d, .. } => {
                 *d = duration;
                 true
             }
@@ -487,6 +510,46 @@ impl Clip {
         }
     }
 
+    /// A collage clip. `media` stays [`MediaId::NONE`]; the pictures are
+    /// the collage's slots.
+    #[must_use]
+    pub fn collage(collage: Collage, duration: Ticks) -> Clip {
+        Clip {
+            media: MediaId::NONE,
+            source: ClipSource::Collage { duration, collage },
+            ..Clip::title(TitleBackground::Black, duration)
+        }
+    }
+
+    /// Every media item the clip shows: its own, or a collage's pictures.
+    #[must_use]
+    pub fn media_ids(&self) -> Vec<MediaId> {
+        match &self.source {
+            ClipSource::Collage { collage, .. } => collage.slots.clone(),
+            ClipSource::Title { .. } => Vec::new(),
+            _ => vec![self.media],
+        }
+    }
+
+    /// Whether the clip shows `id` (itself or in a collage cell).
+    #[must_use]
+    pub fn uses(&self, id: MediaId) -> bool {
+        match &self.source {
+            ClipSource::Collage { collage, .. } => collage.slots.contains(&id),
+            ClipSource::Title { .. } => false,
+            _ => self.media == id,
+        }
+    }
+
+    /// The collage this clip shows, if it is one.
+    #[must_use]
+    pub fn as_collage(&self) -> Option<&Collage> {
+        match &self.source {
+            ClipSource::Collage { collage, .. } => Some(collage),
+            _ => None,
+        }
+    }
+
     /// A video clip using the whole source.
     #[must_use]
     pub fn video(media: MediaId, natural_duration: Ticks) -> Clip {
@@ -521,7 +584,9 @@ impl Clip {
     #[must_use]
     pub fn duration(&self) -> Ticks {
         match self.source {
-            ClipSource::Photo { duration } | ClipSource::Title { duration, .. } => duration,
+            ClipSource::Photo { duration }
+            | ClipSource::Title { duration, .. }
+            | ClipSource::Collage { duration, .. } => duration,
             ClipSource::Video {
                 in_point,
                 out_point,
@@ -544,7 +609,14 @@ impl Clip {
         matches!(self.source, ClipSource::Video { .. })
     }
 
-    /// Photos and title cards: clips with a free duration.
+    #[must_use]
+    pub const fn is_collage(&self) -> bool {
+        matches!(self.source, ClipSource::Collage { .. })
+    }
+
+    /// Photos, title cards and collages: clips with a free duration (a
+    /// collage's is capped by its videos, see
+    /// [`Project::collage_limit`]).
     #[must_use]
     pub const fn is_still(&self) -> bool {
         !self.is_video()
@@ -642,8 +714,51 @@ impl Project {
     pub fn earliest_capture_ms(&self) -> Option<i64> {
         self.clips
             .iter()
-            .filter_map(|c| self.media.get(&c.media).and_then(|m| m.captured_at_ms))
+            .flat_map(Clip::media_ids)
+            .filter_map(|id| self.media.get(&id).and_then(|m| m.captured_at_ms))
             .min()
+    }
+
+    /// Longest a collage may last: its shortest video (`None` without
+    /// videos, or for other clips).
+    #[must_use]
+    pub fn collage_limit(&self, clip: &Clip) -> Option<Ticks> {
+        let collage = clip.as_collage()?;
+        self.videos_limit(&collage.slots)
+    }
+
+    /// Shortest natural length of the videos among `ids`.
+    #[must_use]
+    pub fn videos_limit(&self, ids: &[MediaId]) -> Option<Ticks> {
+        ids.iter()
+            .filter_map(|id| self.media.get(id))
+            .filter(|m| m.kind == RefKind::Video)
+            .filter_map(|m| m.duration)
+            .min()
+    }
+
+    /// Whether the clip shows moving pictures: a video, or a collage with
+    /// a video in it.
+    #[must_use]
+    pub fn clip_moves(&self, clip: &Clip) -> bool {
+        match &clip.source {
+            ClipSource::Video { .. } => true,
+            ClipSource::Collage { collage, .. } => collage
+                .slots
+                .iter()
+                .any(|id| self.media.get(id).is_some_and(|m| m.kind == RefKind::Video)),
+            _ => false,
+        }
+    }
+
+    /// The focus of `media` for a picture drawn turned by `rotate` (the
+    /// clip's own rotation plus the library fix).
+    #[must_use]
+    pub fn focus_for(&self, media: MediaId, rotate: Quarter) -> Option<Focus> {
+        self.media
+            .get(&media)
+            .and_then(|m| m.focus)
+            .map(|f| f.rotated(rotate))
     }
 
     #[must_use]
@@ -672,7 +787,8 @@ impl Project {
     pub fn has_hdr_sources(&self) -> bool {
         self.clips
             .iter()
-            .any(|c| self.media.get(&c.media).is_some_and(|m| m.hdr))
+            .flat_map(Clip::media_ids)
+            .any(|id| self.media.get(&id).is_some_and(|m| m.hdr))
     }
 
     /// Drops media references no clip or song uses any more.
@@ -680,7 +796,7 @@ impl Project {
         let used: std::collections::BTreeSet<MediaId> = self
             .clips
             .iter()
-            .map(|c| c.media)
+            .flat_map(Clip::media_ids)
             .chain(self.music.songs.iter().map(|s| s.media))
             .collect();
         self.media.retain(|id, _| used.contains(id));
@@ -691,6 +807,9 @@ impl Project {
         for (id, m) in &self.media {
             if m.duration.is_some_and(|d| !d.in_span()) {
                 return Err(format!("media {id} has an impossible duration"));
+            }
+            if m.focus.is_some_and(|f| !f.is_valid()) {
+                return Err(format!("media {id} has a focus out of range"));
             }
         }
         let settings = &self.settings;
@@ -703,7 +822,9 @@ impl Project {
         let mut total = 0i64;
         for (i, clip) in self.clips.iter().enumerate() {
             let length = match clip.source {
-                ClipSource::Photo { duration } | ClipSource::Title { duration, .. } => duration,
+                ClipSource::Photo { duration }
+                | ClipSource::Title { duration, .. }
+                | ClipSource::Collage { duration, .. } => duration,
                 ClipSource::Video {
                     in_point,
                     out_point,
@@ -724,11 +845,27 @@ impl Project {
                 .checked_add(length.flicks())
                 .and_then(|t| t.checked_add(clip.offset.unwrap_or(Ticks::ZERO).flicks().abs()))
                 .ok_or_else(|| "the show is longer than a project allows".to_owned())?;
-            if !clip.is_title() && !self.media.contains_key(&clip.media) {
-                return Err(format!("clip {i} references unknown media {}", clip.media));
+            for id in clip.media_ids() {
+                if !self.media.contains_key(&id) {
+                    return Err(format!("clip {i} references unknown media {id}"));
+                }
+            }
+            if let Some(collage) = clip.as_collage() {
+                crate::command::check_collage(self, collage)
+                    .map_err(|e| format!("clip {i}: {e}"))?;
+                if self
+                    .collage_limit(clip)
+                    .is_some_and(|limit| clip.duration() > limit)
+                {
+                    return Err(format!(
+                        "clip {i} outlasts the shortest video of its collage"
+                    ));
+                }
             }
             match clip.source {
-                ClipSource::Photo { duration } | ClipSource::Title { duration, .. }
+                ClipSource::Photo { duration }
+                | ClipSource::Title { duration, .. }
+                | ClipSource::Collage { duration, .. }
                     if duration <= Ticks::ZERO =>
                 {
                     return Err(format!("clip {i} has non-positive duration"));
@@ -746,7 +883,9 @@ impl Project {
                         return Err(format!("clip {i} out point exceeds source duration"));
                     }
                 }
-                ClipSource::Photo { .. } | ClipSource::Title { .. } => {}
+                ClipSource::Photo { .. }
+                | ClipSource::Title { .. }
+                | ClipSource::Collage { .. } => {}
             }
             if clip.transition_in.duration < Ticks::ZERO {
                 return Err(format!("clip {i} has a negative transition"));
@@ -837,6 +976,7 @@ mod tests {
                 hdr: true,
                 name: "v".into(),
                 rotate: Default::default(),
+                focus: None,
             },
         );
         assert!(!p.has_hdr_sources(), "linked but not placed");

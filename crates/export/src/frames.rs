@@ -121,7 +121,9 @@ impl FrameSource for TimelineFrames<'_> {
             let in_opening =
                 local < clipforge_core::timeline::entry_overlap(&self.project.clips, idx);
             // Photos without movement and title cards look the same all through.
-            let still = clip.is_still() && clip.motion == clipforge_core::Motion::None;
+            let still = clip.is_still()
+                && clip.motion == clipforge_core::Motion::None
+                && !self.project.clip_moves(clip);
             (still && at.outgoing.is_none() && !in_opening).then_some((idx, Ticks::ZERO))
         });
         if key.is_some() && key == self.last_key {
@@ -170,6 +172,7 @@ mod tests {
                 hdr: false,
                 name: "p".into(),
                 rotate: Default::default(),
+                focus: None,
             });
             let mut clip = Clip::photo(id, Ticks::from_seconds(*s));
             if dissolve && i > 0 {
@@ -213,6 +216,35 @@ mod tests {
             .filter(|i| matches!(frames.frame(*i), FrameRef::New(_)))
             .count();
         assert_eq!(new, 32);
+    }
+
+    #[test]
+    fn photo_collages_repeat_and_video_collages_render_every_frame() {
+        use clipforge_core::{Collage, CollageLayout, CollageSpacing};
+        let (mut p, provider) = project(&[1, 1], false);
+        let ids: Vec<MediaId> = p.clips.iter().map(|c| c.media).collect();
+        let collage = Collage {
+            layout: CollageLayout::TwoStacked,
+            slots: ids.clone(),
+            background: Default::default(),
+            spacing: CollageSpacing::Thin,
+        };
+        p.clips = vec![Clip::collage(collage.clone(), Ticks::from_seconds(2))];
+        let c = Compositor::new();
+        let mut frames = TimelineFrames::new(&p, &c, &provider, RenderQuality::Preview);
+        let new = (0..frames.len())
+            .filter(|i| matches!(frames.frame(*i), FrameRef::New(_)))
+            .count();
+        assert_eq!(new, 1, "photos only: one picture for the whole collage");
+        // The same collage with one of them as a video changes every frame.
+        let v = p.media.get_mut(&ids[1]).unwrap();
+        v.kind = RefKind::Video;
+        v.duration = Some(Ticks::from_seconds(5));
+        let mut frames = TimelineFrames::new(&p, &c, &provider, RenderQuality::Preview);
+        let new = (0..frames.len())
+            .filter(|i| matches!(frames.frame(*i), FrameRef::New(_)))
+            .count();
+        assert_eq!(new as u64, frames.len());
     }
 
     #[test]

@@ -806,6 +806,7 @@ fn render_preview(fixtures: &Path, hide_first: bool) -> Result<(slint::Image, Ve
         hdr: false,
         name: "photo_landscape.jpg".into(),
         rotate: Default::default(),
+        focus: None,
     };
     Command::InsertClips {
         entries: vec![(0, Clip::photo(id, Ticks::from_seconds(8)))],

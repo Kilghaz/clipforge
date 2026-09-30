@@ -163,6 +163,7 @@ mod tests {
             hdr: false,
             name: "a".into(),
             rotate: Default::default(),
+            focus: None,
         };
         let clips = (0..3)
             .map(|i| (i, Clip::photo(m.id, Ticks::from_seconds(2))))

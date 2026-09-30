@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::collage::Collage;
 use crate::music::Music;
 use crate::project::{
     Clip, ClipSource, Fit, MediaRef, Motion, Project, ProjectSettings, Quarter, TitleBackground,
@@ -34,6 +35,8 @@ pub enum CommandError {
     InvalidMusic(String),
     #[error("text is invalid: {0}")]
     InvalidText(String),
+    #[error("collage is invalid: {0}")]
+    InvalidCollage(&'static str),
 }
 
 /// Where a command's clips came from, for undo labels in the UI.
@@ -52,6 +55,7 @@ pub enum CommandLabel {
     Music,
     Text,
     Title,
+    Collage,
     Settings,
 }
 
@@ -168,6 +172,13 @@ pub enum Command {
     UpdateMedia {
         refs: Vec<MediaRef>,
     },
+    /// Replaces what a collage clip shows: layout, which picture sits in
+    /// which cell, background and spacing. The duration is shortened to
+    /// the shortest video if needed.
+    SetCollage {
+        index: usize,
+        collage: Collage,
+    },
     /// Replaces clips with edited versions of themselves (same ids): the
     /// result of an in-place trim or move, which changes lengths and gaps
     /// of neighbouring clips together. Rejected if the project would be
@@ -198,6 +209,7 @@ impl Command {
             | Command::RemoveTexts { .. }
             | Command::SetTexts { .. } => CommandLabel::Text,
             Command::SetTitleBackground { .. } => CommandLabel::Title,
+            Command::SetCollage { .. } => CommandLabel::Collage,
             Command::Batch { commands } => commands
                 .first()
                 .map_or(CommandLabel::Settings, Command::label),
@@ -241,10 +253,25 @@ impl Command {
                     project.media.insert(m.id, m);
                 }
                 for (_, clip) in &sorted {
-                    if !clip.is_title() && !project.media.contains_key(&clip.media) {
+                    if clip
+                        .media_ids()
+                        .iter()
+                        .any(|id| !project.media.contains_key(id))
+                    {
                         return Err(CommandError::UnknownMedia);
                     }
                     check_clip(clip)?;
+                    if let Some(collage) = clip.as_collage() {
+                        check_collage(project, collage)?;
+                        if project
+                            .collage_limit(clip)
+                            .is_some_and(|limit| clip.duration() > limit)
+                        {
+                            return Err(CommandError::InvalidCollage(
+                                "longer than its shortest video",
+                            ));
+                        }
+                    }
                 }
                 let mut indices = Vec::with_capacity(sorted.len());
                 for (i, clip) in sorted {
@@ -310,13 +337,10 @@ impl Command {
                 }
                 let before = snapshot(project, &indices);
                 for &i in &indices {
-                    match &mut project.clips[i].source {
-                        ClipSource::Photo { duration: d }
-                        | ClipSource::Title { duration: d, .. } => {
-                            *d = duration;
-                        }
-                        ClipSource::Video { .. } => {}
-                    }
+                    // A collage with videos lasts at most its shortest video.
+                    let limit = project.collage_limit(&project.clips[i]);
+                    let d = limit.map_or(duration, |l| duration.min(l));
+                    project.clips[i].set_still_duration(d);
                 }
                 Ok(Command::RestoreClips { entries: before })
             }
@@ -488,6 +512,29 @@ impl Command {
                     }
                 })
             }
+            Command::SetCollage { index, collage } => {
+                let len = project.clips.len();
+                if index >= len {
+                    return Err(CommandError::IndexOutOfRange { index, len });
+                }
+                if !project.clips[index].is_collage() {
+                    return Err(CommandError::NotApplicable {
+                        index,
+                        reason: "not a collage",
+                    });
+                }
+                check_collage(project, &collage)?;
+                let before = snapshot(project, &[index]);
+                let clip = &mut project.clips[index];
+                let duration = clip.duration();
+                clip.source = ClipSource::Collage { duration, collage };
+                if let Some(limit) = project.collage_limit(&project.clips[index])
+                    && duration > limit
+                {
+                    project.clips[index].set_still_duration(limit);
+                }
+                Ok(Command::RestoreClips { entries: before })
+            }
             Command::SetMusic { music, media } => {
                 for m in media {
                     project.media.insert(m.id, m);
@@ -591,9 +638,30 @@ fn unreachable_clip() -> Clip {
     Clip::photo(crate::ids::MediaId::new(), Ticks::SECOND)
 }
 
+/// A collage fills its layout with 2–6 known photos or videos.
+pub(crate) fn check_collage(project: &Project, collage: &Collage) -> Result<(), CommandError> {
+    if !collage.is_complete() {
+        return Err(CommandError::InvalidCollage(
+            "the pictures do not fill the layout",
+        ));
+    }
+    for id in &collage.slots {
+        match project.media.get(id).map(|m| m.kind) {
+            Some(crate::project::RefKind::Photo | crate::project::RefKind::Video) => {}
+            Some(crate::project::RefKind::Audio) => {
+                return Err(CommandError::InvalidCollage("a song cannot be a picture"));
+            }
+            None => return Err(CommandError::UnknownMedia),
+        }
+    }
+    Ok(())
+}
+
 fn check_clip(clip: &Clip) -> Result<(), CommandError> {
     match clip.source {
-        ClipSource::Photo { duration } | ClipSource::Title { duration, .. }
+        ClipSource::Photo { duration }
+        | ClipSource::Title { duration, .. }
+        | ClipSource::Collage { duration, .. }
             if duration <= Ticks::ZERO =>
         {
             Err(CommandError::NonPositiveDuration)
@@ -827,6 +895,7 @@ mod tests {
             hdr: false,
             name: "p".into(),
             rotate: Default::default(),
+            focus: None,
         }
     }
 
@@ -1349,6 +1418,166 @@ mod tests {
             .is_err()
         );
         assert_eq!(p.texts.len(), 1);
+    }
+
+    /// Two photos and a 3 s video in the media table, no clips.
+    fn collage_media(p: &mut Project) -> (MediaId, MediaId, MediaId) {
+        let a = media_ref(RefKind::Photo, None);
+        let b = media_ref(RefKind::Photo, None);
+        let v = media_ref(RefKind::Video, Some(Ticks::from_seconds(3)));
+        let ids = (a.id, b.id, v.id);
+        for m in [a, b, v] {
+            p.media.insert(m.id, m);
+        }
+        ids
+    }
+
+    fn collage_of(slots: Vec<MediaId>) -> Collage {
+        use crate::collage::{CollageLayout, CollageSpacing};
+        let layout = CollageLayout::for_count(slots.len())[0];
+        Collage {
+            layout,
+            slots,
+            background: TitleBackground::Black,
+            spacing: CollageSpacing::Thin,
+        }
+    }
+
+    #[test]
+    fn collages_insert_validate_and_prune_like_other_clips() {
+        let mut p = Project::new();
+        let (a, b, v) = collage_media(&mut p);
+        let clip = Clip::collage(collage_of(vec![a, b, v]), Ticks::from_seconds(2));
+        assert_eq!(clip.media_ids(), vec![a, b, v]);
+        assert!(clip.is_still() && clip.is_collage() && clip.uses(v));
+        let inv = Command::InsertClips {
+            entries: vec![(0, clip)],
+            media: vec![],
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert!(p.validate().is_ok(), "{:?}", p.validate());
+        assert_eq!(p.collage_limit(&p.clips[0]), Some(Ticks::from_seconds(3)));
+        assert!(p.clip_moves(&p.clips[0]));
+        p.prune_media();
+        assert_eq!(p.media.len(), 3, "collage pictures stay referenced");
+        let back = Project::from_json(&p.to_json().unwrap()).unwrap();
+        assert_eq!(back, p);
+        inv.apply(&mut p).unwrap();
+        p.prune_media();
+        assert!(p.media.is_empty());
+    }
+
+    #[test]
+    fn collages_are_rejected_when_incomplete_unknown_or_too_long() {
+        let mut p = Project::new();
+        let (a, b, v) = collage_media(&mut p);
+        let mut short = collage_of(vec![a, b]);
+        short.slots.pop();
+        let song = media_ref(RefKind::Audio, Some(Ticks::SECOND));
+        let song_id = song.id;
+        p.media.insert(song.id, song);
+        for (collage, secs) in [
+            (short, 2),
+            (collage_of(vec![a, MediaId::new()]), 2),
+            (collage_of(vec![a, song_id]), 2),
+            (collage_of(vec![a, v]), 4),
+        ] {
+            let clip = Clip::collage(collage.clone(), Ticks::from_seconds(secs));
+            assert!(
+                Command::InsertClips {
+                    entries: vec![(0, clip)],
+                    media: vec![],
+                }
+                .apply(&mut p)
+                .is_err(),
+                "{collage:?} {secs}"
+            );
+        }
+        assert!(p.clips.is_empty());
+        let _ = b;
+    }
+
+    #[test]
+    fn collage_durations_stop_at_the_shortest_video() {
+        let mut p = Project::new();
+        let (a, b, v) = collage_media(&mut p);
+        Command::InsertClips {
+            entries: vec![
+                (
+                    0,
+                    Clip::collage(collage_of(vec![a, v]), Ticks::from_seconds(2)),
+                ),
+                (
+                    1,
+                    Clip::collage(collage_of(vec![a, b]), Ticks::from_seconds(2)),
+                ),
+            ],
+            media: vec![],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let inv = Command::SetPhotoDuration {
+            indices: vec![0, 1],
+            duration: Ticks::from_seconds(10),
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert_eq!(p.clips[0].duration(), Ticks::from_seconds(3), "capped");
+        assert_eq!(
+            p.clips[1].duration(),
+            Ticks::from_seconds(10),
+            "photos only"
+        );
+        assert!(p.validate().is_ok());
+        inv.apply(&mut p).unwrap();
+        assert_eq!(p.clips[1].duration(), Ticks::from_seconds(2));
+    }
+
+    #[test]
+    fn set_collage_swaps_cells_in_one_undoable_step() {
+        let mut p = Project::new();
+        let (a, b, v) = collage_media(&mut p);
+        Command::InsertClips {
+            entries: vec![(
+                0,
+                Clip::collage(collage_of(vec![a, b]), Ticks::from_seconds(5)),
+            )],
+            media: vec![],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let before = p.clone();
+        let swapped = collage_of(vec![b, a]);
+        let inv = Command::SetCollage {
+            index: 0,
+            collage: swapped.clone(),
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert_eq!(p.clips[0].as_collage(), Some(&swapped));
+        inv.apply(&mut p).unwrap();
+        assert_eq!(p, before);
+        // Putting a 3 s video in shortens the 5 s collage.
+        Command::SetCollage {
+            index: 0,
+            collage: collage_of(vec![v, a]),
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert_eq!(p.clips[0].duration(), Ticks::from_seconds(3));
+        assert!(p.validate().is_ok());
+        // A broken collage is refused.
+        let mut broken = collage_of(vec![a, b]);
+        broken.slots.pop();
+        assert!(
+            Command::SetCollage {
+                index: 0,
+                collage: broken,
+            }
+            .apply(&mut p)
+            .is_err()
+        );
     }
 
     #[test]

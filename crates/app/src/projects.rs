@@ -302,6 +302,7 @@ mod tests {
             hdr: false,
             name: "p".into(),
             rotate: Default::default(),
+            focus: None,
         };
         p.media.insert(m.id, m.clone());
         for _ in 0..clips {
