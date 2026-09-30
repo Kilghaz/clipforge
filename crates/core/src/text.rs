@@ -225,6 +225,17 @@ impl Default for TextAnimation {
     }
 }
 
+/// The clip a text belongs to (the one under most of its time): the text
+/// starts `offset` after the clip's time origin (its start; for a video the
+/// start of its source, so trimming the front keeps captions on their
+/// frames). Clip edits move anchored texts with their clip; moving a text
+/// anchors it anew.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TextAnchor {
+    pub clip: crate::project::ClipId,
+    pub offset: Ticks,
+}
+
 /// One text on the text track.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TextItem {
@@ -249,6 +260,12 @@ pub struct TextItem {
     /// in time; upper lanes are drawn on top.
     #[serde(default)]
     pub lane: u8,
+    /// The clip the text follows; `None` over a gap or past the clips.
+    /// Commands that get a text without an anchor give it one.
+    /// Always written (`null` when free), so files from before anchors
+    /// can be told apart and migrated.
+    #[serde(default)]
+    pub anchor: Option<TextAnchor>,
 }
 
 /// Lanes on the text track at most.
@@ -318,6 +335,7 @@ impl TextItem {
             enter: TextAnimation::default(),
             exit: TextAnimation::default(),
             lane: 0,
+            anchor: None,
         }
     }
 
@@ -375,6 +393,14 @@ impl TextItem {
         }
         if !self.enter.duration.in_span() || !self.exit.duration.in_span() {
             return Err("animation out of range".to_owned());
+        }
+        if self.anchor.is_some_and(|a| {
+            a.offset
+                .flicks()
+                .checked_abs()
+                .is_none_or(|o| !Ticks::from_flicks(o).in_span())
+        }) {
+            return Err("anchor out of range".to_owned());
         }
         Ok(())
     }

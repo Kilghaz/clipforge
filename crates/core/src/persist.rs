@@ -34,6 +34,18 @@ impl Project {
             .get("texts")
             .and_then(serde_json::Value::as_array)
             .is_some_and(|a| a.iter().any(|t| t.get("lane").is_none()));
+        // Texts from before anchors were stored have no `anchor` key.
+        let unanchored: Vec<usize> = value
+            .get("texts")
+            .and_then(serde_json::Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .enumerate()
+                    .filter(|(_, t)| t.get("anchor").is_none())
+                    .map(|(i, _)| i)
+                    .collect()
+            })
+            .unwrap_or_default();
         sizes_to_points(&mut value);
         gaps_to_offsets(&mut value);
         let mut project: Project = serde_json::from_value(value)?;
@@ -53,7 +65,15 @@ impl Project {
         if needs_lanes || migrated_captions {
             crate::text::assign_lanes(&mut project.texts);
         }
-        let project = migrate(project);
+        let mut project = migrate(project);
+        // Texts from before anchors were stored follow the clip under them
+        // (captions converted above are new texts and count as such).
+        for i in 0..project.texts.len() {
+            if (migrated_captions || unanchored.contains(&i)) && project.texts[i].anchor.is_none() {
+                let t = &project.texts[i];
+                project.texts[i].anchor = project.text_anchor(t.start, t.end());
+            }
+        }
         project.validate().map_err(PersistError::Invalid)?;
         Ok(project)
     }
@@ -195,6 +215,31 @@ fn migrate(mut project: Project) -> Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn texts_from_before_anchors_follow_the_clip_under_them() {
+        let mut p = Project::new();
+        let m = crate::project::MediaRef::new(crate::MediaId::new(), crate::RefKind::Photo, "/p");
+        p.media.insert(m.id, m.clone());
+        p.clips
+            .push(crate::Clip::photo(m.id, Ticks::from_seconds(3)));
+        p.clips
+            .push(crate::Clip::photo(m.id, Ticks::from_seconds(3)));
+        p.texts.push(crate::TextItem::new(
+            "x",
+            Ticks::from_seconds(4),
+            Ticks::SECOND,
+        ));
+        // An older file: no `anchor` key at all.
+        let mut v: serde_json::Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
+        v["texts"][0].as_object_mut().unwrap().remove("anchor");
+        let back = Project::from_json(&v.to_string()).unwrap();
+        let a = back.texts[0].anchor.unwrap();
+        assert_eq!((a.clip, a.offset), (p.clips[1].id, Ticks::SECOND));
+        // A free text written by this version stays free.
+        let free = Project::from_json(&p.to_json().unwrap()).unwrap();
+        assert_eq!(free.texts[0].anchor, None);
+    }
 
     #[test]
     fn texts_without_lanes_get_the_rows_they_showed() {

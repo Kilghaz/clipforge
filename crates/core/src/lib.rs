@@ -34,7 +34,8 @@ pub use project::{
 };
 pub use settings::{Aspect, Resolution};
 pub use text::{
-    BUNDLED_FONTS, DEFAULT_FONT, TextAlign, TextAnimation, TextId, TextItem, TextMotion, TextStyle,
+    BUNDLED_FONTS, DEFAULT_FONT, TextAlign, TextAnchor, TextAnimation, TextId, TextItem,
+    TextMotion, TextStyle,
 };
 pub use time::{FrameRate, Ticks};
 

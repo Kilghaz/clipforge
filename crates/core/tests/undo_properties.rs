@@ -393,6 +393,17 @@ proptest! {
             let Some(cmd) = concrete(op, &p) else { continue };
             let inv = cmd.apply(&mut p).expect("concrete commands are valid");
             prop_assert!(p.validate().is_ok(), "invariant broken after {op:?}: {:?}", p.validate());
+            // Anchored texts sit on their clip after every step.
+            let places = clipforge_core::timeline::placements(&p.clips);
+            for t in &p.texts {
+                let Some(a) = t.anchor else { continue };
+                let Some(i) = p.index_of(a.clip) else { continue };
+                let origin = match p.clips[i].source {
+                    clipforge_core::ClipSource::Video { in_point, .. } => places[i].start - in_point,
+                    _ => places[i].start,
+                };
+                prop_assert_eq!(t.start, (origin + a.offset).max(Ticks::ZERO), "text off its clip after {:?}", op);
+            }
             inverses.push(inv);
         }
         for inv in inverses.into_iter().rev() {

@@ -348,6 +348,41 @@ pub(crate) fn new_text_at(text: &str, start: Ticks, texts: &[TextItem]) -> TextI
     item
 }
 
+/// Texts moved or resized in time by `command` lose their anchor, so the
+/// project anchors them to what they sit on now (moving a text is
+/// independent of its old clip); style and position edits keep it.
+#[must_use]
+pub(crate) fn reanchor_moved(
+    texts: &[TextItem],
+    command: clipforge_core::Command,
+) -> clipforge_core::Command {
+    use clipforge_core::Command;
+    match command {
+        Command::SetTexts { entries } => Command::SetTexts {
+            entries: entries
+                .into_iter()
+                .map(|(i, mut t)| {
+                    let moved = texts
+                        .iter()
+                        .find(|o| o.id == t.id)
+                        .is_none_or(|o| o.start != t.start || o.duration != t.duration);
+                    if moved {
+                        t.anchor = None;
+                    }
+                    (i, t)
+                })
+                .collect(),
+        },
+        Command::Batch { commands } => Command::Batch {
+            commands: commands
+                .into_iter()
+                .map(|c| reanchor_moved(texts, c))
+                .collect(),
+        },
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -623,5 +658,42 @@ mod tests {
             new_text("Hi", Ticks::ZERO, end, &[]).duration,
             NEW_TEXT_DURATION
         );
+    }
+
+    #[test]
+    fn texts_moved_in_time_lose_their_anchor_and_restyled_ones_keep_it() {
+        use clipforge_core::{ClipId, Command, TextAnchor};
+        let mut t = TextItem::new("a", Ticks::SECOND, Ticks::SECOND);
+        t.anchor = Some(TextAnchor {
+            clip: ClipId::new(),
+            offset: Ticks::ZERO,
+        });
+        let texts = vec![t.clone()];
+        let mut moved = t.clone();
+        moved.start = Ticks::from_seconds(2);
+        let mut restyled = t.clone();
+        restyled.style.bold = true;
+        let out = reanchor_moved(
+            &texts,
+            Command::Batch {
+                commands: vec![
+                    Command::SetTexts {
+                        entries: vec![(0, moved)],
+                    },
+                    Command::SetTexts {
+                        entries: vec![(0, restyled)],
+                    },
+                ],
+            },
+        );
+        let Command::Batch { commands } = out else {
+            panic!()
+        };
+        let anchor = |c: &Command| match c {
+            Command::SetTexts { entries } => entries[0].1.anchor,
+            _ => panic!(),
+        };
+        assert_eq!(anchor(&commands[0]), None, "moved: anchored anew");
+        assert_eq!(anchor(&commands[1]), t.anchor, "restyled: kept");
     }
 }

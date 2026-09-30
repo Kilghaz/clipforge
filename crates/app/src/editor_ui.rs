@@ -766,6 +766,8 @@ impl Inner {
     // ----- commands -------------------------------------------------------
 
     fn apply(&mut self, command: Command) {
+        // Texts moved in time anchor to what they sit on now.
+        let command = crate::text_view::reanchor_moved(&self.project.texts, command);
         match self.history.apply(&mut self.project, command) {
             Ok(()) => {
                 self.selection.retain_existing(&self.project.clips);

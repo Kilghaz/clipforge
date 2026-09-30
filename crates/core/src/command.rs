@@ -244,8 +244,23 @@ impl Command {
         }
     }
 
-    /// Applies the command, returning its inverse.
+    /// Applies the command, returning its inverse. Texts anchored to clips
+    /// follow their clips afterwards (in the same undo step: the inverse
+    /// puts them back).
     pub fn apply(self, project: &mut Project) -> Result<Command, CommandError> {
+        let inverse = self.apply_step(project)?;
+        let moved = project.follow_text_anchors();
+        if moved.is_empty() {
+            Ok(inverse)
+        } else {
+            Ok(Command::Batch {
+                commands: vec![inverse, Command::SetTexts { entries: moved }],
+            })
+        }
+    }
+
+    /// Applies the command alone (texts not followed yet).
+    fn apply_step(self, project: &mut Project) -> Result<Command, CommandError> {
         match self {
             Command::InsertClips { entries, media } => {
                 let mut sorted = entries;
@@ -435,7 +450,7 @@ impl Command {
                 })
             }
             Command::InsertTexts { entries } => {
-                let mut sorted = entries;
+                let mut sorted = anchored(project, entries);
                 sorted.sort_by_key(|(i, _)| *i);
                 for (_, t) in &sorted {
                     t.validate().map_err(CommandError::InvalidText)?;
@@ -473,6 +488,7 @@ impl Command {
                 Ok(Command::InsertTexts { entries: removed })
             }
             Command::SetTexts { entries } => {
+                let entries = anchored(project, entries);
                 let indices: Vec<usize> = entries.iter().map(|(i, _)| *i).collect();
                 let indices = unique_sorted(&indices, project.texts.len())?;
                 for (_, t) in &entries {
@@ -553,12 +569,12 @@ impl Command {
             Command::Batch { commands } => {
                 let mut inverses = Vec::with_capacity(commands.len());
                 for cmd in commands {
-                    match cmd.apply(project) {
+                    match cmd.apply_step(project) {
                         Ok(inv) => inverses.push(inv),
                         Err(e) => {
                             // Roll back what was applied so far.
                             for inv in inverses.into_iter().rev() {
-                                let _ = inv.apply(project);
+                                let _ = inv.apply_step(project);
                             }
                             return Err(e);
                         }
@@ -632,6 +648,20 @@ impl Command {
             }
         }
     }
+}
+
+/// Texts without an anchor get one from where they sit now (new texts, and
+/// texts moved in time: moving a text anchors it anew).
+fn anchored(project: &Project, entries: Vec<(usize, TextItem)>) -> Vec<(usize, TextItem)> {
+    entries
+        .into_iter()
+        .map(|(i, mut t)| {
+            if t.anchor.is_none() {
+                t.anchor = project.text_anchor(t.start, t.end());
+            }
+            (i, t)
+        })
+        .collect()
 }
 
 fn unreachable_clip() -> Clip {
@@ -1383,7 +1413,17 @@ mod tests {
         assert_eq!(p.texts[0].text, "Paris");
         undo_remove.apply(&mut p).unwrap();
         undo_set.apply(&mut p).unwrap();
-        assert_eq!(p.texts, vec![a.clone(), b]);
+        // The commands anchored the texts to the clips under them.
+        let unanchored: Vec<TextItem> = p
+            .texts
+            .iter()
+            .map(|t| TextItem {
+                anchor: None,
+                ..t.clone()
+            })
+            .collect();
+        assert_eq!(unanchored, vec![a.clone(), b]);
+        assert!(p.texts.iter().all(|t| t.anchor.is_some()));
         undo_insert.apply(&mut p).unwrap();
         assert_eq!(p, original);
         // Invalid items and duplicate ids are rejected without changes.
@@ -1569,6 +1609,125 @@ mod tests {
             .apply(&mut p)
             .is_err()
         );
+    }
+
+    /// Three photos of 1 s, 2 s, 3 s (starting at 0, 1 s, 3 s) and a text
+    /// over the middle of the third one.
+    fn captioned() -> Project {
+        let mut p = project_with(3);
+        let text = TextItem::new("Rome", Ticks::from_millis(3_500), Ticks::from_millis(1_000));
+        Command::InsertTexts {
+            entries: vec![(0, text)],
+        }
+        .apply(&mut p)
+        .unwrap();
+        p
+    }
+
+    #[test]
+    fn a_new_text_anchors_to_the_clip_under_most_of_it() {
+        let p = captioned();
+        let a = p.texts[0].anchor.unwrap();
+        assert_eq!(a.clip, p.clips[2].id);
+        assert_eq!(a.offset, Ticks::from_millis(500));
+        // Straddling two clips: the one it covers longer wins.
+        let span = p.text_anchor(Ticks::from_millis(800), Ticks::from_millis(2_800));
+        assert_eq!(span.unwrap().clip, p.clips[1].id);
+        assert!(
+            p.text_anchor(Ticks::from_seconds(99), Ticks::from_seconds(100))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn texts_follow_their_clip_through_edits_and_undo_restores_them() {
+        let mut p = captioned();
+        let before = p.clone();
+        // Removing the first clip moves the third one 1 s earlier.
+        let undo = Command::RemoveClips { indices: vec![0] }
+            .apply(&mut p)
+            .unwrap();
+        assert_eq!(
+            p.texts[0].start,
+            Ticks::from_millis(2_500),
+            "the caption moved along"
+        );
+        undo.apply(&mut p).unwrap();
+        assert_eq!(p, before, "one undo step puts clip and caption back");
+        // Longer photos before it, a reorder, an inserted card: always with it.
+        let mut p = before.clone();
+        Command::SetPhotoDuration {
+            indices: vec![0, 1],
+            duration: Ticks::from_seconds(4),
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert_eq!(p.texts[0].start, Ticks::from_millis(8_500));
+        Command::Reorder {
+            order: vec![2, 0, 1],
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert_eq!(p.texts[0].start, Ticks::from_millis(500));
+        Command::InsertClips {
+            entries: vec![(0, Clip::title(TitleBackground::Black, Ticks::SECOND))],
+            media: vec![],
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert_eq!(p.texts[0].start, Ticks::from_millis(1_500));
+        assert!(p.validate().is_ok());
+    }
+
+    #[test]
+    fn a_moved_text_anchors_anew_and_a_removed_clip_leaves_it_in_place() {
+        let mut p = captioned();
+        // The app clears the anchor when it moves a text in time.
+        let mut moved = p.texts[0].clone();
+        moved.start = Ticks::from_millis(1_200);
+        moved.anchor = None;
+        Command::SetTexts {
+            entries: vec![(0, moved)],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let a = p.texts[0].anchor.unwrap();
+        assert_eq!((a.clip, a.offset), (p.clips[1].id, Ticks::from_millis(200)));
+        // Its clip removed: the text stays where it is (undo brings both back).
+        let at = p.texts[0].start;
+        let undo = Command::RemoveClips { indices: vec![1] }
+            .apply(&mut p)
+            .unwrap();
+        assert_eq!(p.texts[0].start, at);
+        undo.apply(&mut p).unwrap();
+        assert_eq!(p.texts[0].anchor.unwrap().clip, p.clips[1].id);
+    }
+
+    #[test]
+    fn texts_that_meet_in_a_lane_move_to_a_free_lane_and_undo_exactly() {
+        let mut p = project_with(3);
+        // One text on clip 0 (0–1 s) and one on clip 1 (1–3 s), lane 0.
+        Command::InsertTexts {
+            entries: vec![
+                (0, TextItem::new("a", Ticks::ZERO, Ticks::from_millis(900))),
+                (
+                    1,
+                    TextItem::new("b", Ticks::SECOND, Ticks::from_millis(900)),
+                ),
+            ],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let before = p.clone();
+        // Clip 0 goes: "a" stays, "b" moves onto its time and changes lane.
+        let undo = Command::RemoveClips { indices: vec![0] }
+            .apply(&mut p)
+            .unwrap();
+        let (a, b) = (&p.texts[0], &p.texts[1]);
+        assert_eq!((a.start, b.start), (Ticks::ZERO, Ticks::ZERO));
+        assert_ne!(a.lane, b.lane, "no overlap in one lane");
+        undo.apply(&mut p).unwrap();
+        assert_eq!(p, before);
     }
 
     #[test]

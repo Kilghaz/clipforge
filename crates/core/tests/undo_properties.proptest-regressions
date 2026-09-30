@@ -8,3 +8,4 @@ cc d928a4268d2bf386e871df3b12ddef5babad0a62f4a065bc215ec2052782f965 # shrinks to
 cc 74b957be0c5a18444a2d3f33fcee71f1a70b1077b8180b1f34c7c08c88638382 # shrinks to photos = 1, ops = [InsertTitle(4, 0), Trim(4, 0, 1)]
 cc 32450a9c28a420b94167afa54ae2af3942a1a1ec140b181cc8cd6501a0aab4a2 # shrinks to photos = 0, videos = 0, ops = [Music(0, 101, false, false)]
 cc 0db7e60e442f0c8c62f6fec3d99c19c048d02a535c04333a3a65370b3ccf5bf5 # shrinks to photos = 0, ops = [Music(0, 101, false, false)]
+cc 03d73b25c8ab131984a615750c5e4edd8f7a36818811e25c2379d94170a9e466 # shrinks to photos = 2, ops = [InsertText(16, 1, 0), Move([0], 0), InsertCollage(0, 0, 1)]
