@@ -47,6 +47,10 @@ impl Inner {
             }
             self.export_window_visible = true;
             crate::window_chrome::dark_title_bar(ew.window());
+            // Owned by the main window like every tool window (DESIGN §3).
+            if let Some(main) = self.state() {
+                crate::window_chrome::keep_above_main(ew.window(), main.window());
+            }
         }
         self.export_refresh();
         if first {
@@ -79,7 +83,16 @@ impl Inner {
         let _ = slint::quit_event_loop();
     }
 
+    /// Undoes the ownership before the export window hides (macOS would
+    /// bring an attached window back with the main one).
+    pub(super) fn release_export_window(&self) {
+        if let (Some(ew), Some(main)) = (&self.export_window, self.state()) {
+            crate::window_chrome::release_from_main(ew.window(), main.window());
+        }
+    }
+
     pub(super) fn close_export(&mut self) {
+        self.release_export_window();
         if let Some(ew) = &self.export_window {
             let _ = ew.hide();
         }

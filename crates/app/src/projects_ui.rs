@@ -200,10 +200,6 @@ impl ProjectsController {
             });
         })
     }
-
-    pub(crate) fn show(&self) {
-        self.inner.borrow_mut().show();
-    }
 }
 
 impl Inner {

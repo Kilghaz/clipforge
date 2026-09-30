@@ -467,7 +467,12 @@ impl EditorController {
             let target = Rc::clone(&inner);
             pw.on_close_window(move || run_or_defer(&target, Inner::close_project_settings));
             let target = Rc::clone(&inner);
+            let weak = pw.as_weak();
             pw.window().on_close_requested(move || {
+                // A typed title is kept, as with every other way of closing.
+                if let Some(pw) = weak.upgrade() {
+                    pw.invoke_commit();
+                }
                 if let Ok(i) = target.try_borrow() {
                     i.release_project_settings();
                 }
@@ -509,6 +514,7 @@ impl EditorController {
             let closing = Rc::clone(&inner);
             ew.window().on_close_requested(move || {
                 if let Ok(mut i) = closing.try_borrow_mut() {
+                    i.release_export_window();
                     i.export_window_visible = false;
                 }
                 slint::CloseRequestResponse::HideWindow

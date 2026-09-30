@@ -312,10 +312,11 @@ fn main() -> Result<()> {
         Arc::clone(&library_for_projects),
         editor_controller.project_handles(),
     );
+    let mut browser_at_start = None;
     if let Some(pc) = &projects_controller {
         editor_controller.connect_browser(pc.show_handle());
         if editor_controller.wants_browser_at_start() {
-            pc.show();
+            browser_at_start = Some(pc.show_handle());
         }
     }
     // `clipforge <project>`: Windows "Open with", shortcuts, the command line.
@@ -332,6 +333,11 @@ fn main() -> Result<()> {
 
     window.show()?;
     window_chrome::dark_title_bar(window.window());
+    // The browser opens once the main window exists, so it can be owned by
+    // it (and does not open behind it).
+    if let Some(show) = browser_at_start {
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || show());
+    }
     slint::run_event_loop()?;
     let _ = window.hide();
     editor_controller.flush_autosave();
