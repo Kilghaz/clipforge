@@ -1,0 +1,206 @@
+//! Organising the library: folders, tags and metadata fixes (ADR-0013),
+//! removal and "Show in folder". Part of `library_ui`; works
+//! on the same `Inner` state.
+
+use clipforge_core::MediaId;
+use clipforge_library::TagId;
+use slint::{ComponentHandle, SharedString};
+use tracing::warn;
+
+use super::{Inner, folder_from_int, folder_int};
+use crate::library_view;
+use crate::ui::LibraryState;
+
+impl Inner {
+    pub(super) fn open_folder(&mut self, id: i32) {
+        self.view.folder = folder_from_int(id);
+        let before = self.selection.ids.clone();
+        self.selection.clear();
+        self.set_selection_from(&before);
+        self.refresh();
+    }
+
+    pub(super) fn new_folder(&mut self) {
+        let Some(w) = self.state() else { return };
+        let name = w
+            .global::<crate::ui::Strings>()
+            .get_new_folder()
+            .to_string();
+        let created = self.library.catalogue().create_folder(
+            self.view.folder,
+            &name,
+            clipforge_library::now_ms(),
+        );
+        match created {
+            Ok(f) => {
+                // Folders only show without a search or filter.
+                self.view.search.clear();
+                self.view.filter = library_view::KindFilter::All;
+                self.view.tags.clear();
+                self.view.unused_only = false;
+                let s = w.global::<LibraryState>();
+                s.set_search_text(SharedString::default());
+                s.set_filter_index(0);
+                s.set_renaming_folder(folder_int(f.id));
+                self.refresh();
+            }
+            Err(e) => warn!(error = %e, "cannot create folder"),
+        }
+    }
+
+    pub(super) fn rename_folder(&mut self, id: i32, name: &str) {
+        if let (Some(f), false) = (folder_from_int(id), name.trim().is_empty()) {
+            let _ = self.library.catalogue().rename_folder(f, name);
+        }
+        if let Some(w) = self.state() {
+            w.global::<LibraryState>().set_renaming_folder(-1);
+        }
+        self.refresh();
+    }
+
+    pub(super) fn delete_folder(&mut self, id: i32) {
+        if let Some(f) = folder_from_int(id) {
+            let _ = self.library.catalogue().delete_folder(f);
+        }
+        self.refresh();
+    }
+
+    /// Moves the selection into a folder (-1: the top level).
+    pub(super) fn move_selection_to(&mut self, id: i32) {
+        let ids = self.selection.ordered(&self.ids);
+        if ids.is_empty() {
+            return;
+        }
+        if let Err(e) = self
+            .library
+            .catalogue()
+            .set_folder(&ids, folder_from_int(id))
+        {
+            warn!(error = %e, "cannot move to folder");
+        }
+        self.refresh();
+    }
+
+    pub(super) fn create_tag(&mut self, label: &str, color: i32) {
+        let label = label.trim();
+        if label.is_empty() {
+            return;
+        }
+        let assign = self
+            .state()
+            .is_some_and(|w| w.global::<LibraryState>().get_tag_assign_mode());
+        let created = self.library.catalogue().create_tag(
+            label,
+            u8::try_from(color).unwrap_or(0),
+            clipforge_library::now_ms(),
+        );
+        match created {
+            Ok(tag) if assign => {
+                let ids = self.selection.ordered(&self.ids);
+                let _ = self.library.catalogue().set_tag(&ids, tag.id, true);
+            }
+            Ok(_) => {}
+            Err(e) => warn!(error = %e, "cannot create tag"),
+        }
+        self.refresh();
+    }
+
+    /// Adds the tag to every selected item, or removes it when all have it.
+    pub(super) fn toggle_tag_on_selection(&mut self, tag: TagId) {
+        let ids = self.selection.ordered(&self.ids);
+        if ids.is_empty() {
+            return;
+        }
+        let all = {
+            let cat = self.library.catalogue();
+            ids.iter()
+                .all(|id| cat.get(*id).is_ok_and(|r| r.organise.tags.contains(&tag)))
+        };
+        let _ = self.library.catalogue().set_tag(&ids, tag, !all);
+        self.refresh();
+    }
+
+    /// Right-click: the item joins the selection first (alone, unless it
+    /// is already part of it).
+    pub(super) fn cell_context(&mut self, index: usize) {
+        let Some(id) = self.ids.get(index).copied() else {
+            return;
+        };
+        if !self.selection.ids.contains(&id) {
+            let before = self.selection.ids.clone();
+            self.selection.click(&self.ids, index, false, false);
+            self.set_selection_from(&before);
+        }
+        self.sync_tags();
+        self.sync_menu_flags();
+    }
+
+    pub(super) fn rotate_selection(&mut self, turns: i32) {
+        let ids = self.selection.ordered(&self.ids);
+        if ids.is_empty() {
+            return;
+        }
+        if let Err(e) = self.library.rotate(&ids, turns) {
+            warn!(error = %e, "cannot rotate");
+        }
+        for id in &ids {
+            self.images.remove(id);
+        }
+        self.fixed(&ids);
+        self.refresh();
+    }
+
+    pub(super) fn set_captured(&mut self, ms: Option<i64>) {
+        let ids = self.selection.ordered(&self.ids);
+        if ids.is_empty() {
+            return;
+        }
+        if let Err(e) = self.library.catalogue().set_captured_override(&ids, ms) {
+            warn!(error = %e, "cannot set the capture date");
+        }
+        self.fixed(&ids);
+        self.refresh();
+    }
+
+    /// Tells the editor about items whose date or rotation changed.
+    pub(super) fn fixed(&self, ids: &[MediaId]) {
+        let Some(hook) = self.media_fixed.clone() else {
+            return;
+        };
+        let refs: Vec<clipforge_core::MediaRef> = {
+            let cat = self.library.catalogue();
+            ids.iter()
+                .filter_map(|id| cat.get(*id).ok())
+                .filter_map(|r| crate::editor_view::media_ref_for(&r))
+                .collect()
+        };
+        if !refs.is_empty() {
+            hook(refs);
+        }
+    }
+
+    pub(super) fn remove_selected(&mut self) {
+        let ids = self.selection.ordered(&self.ids);
+        if ids.is_empty() {
+            return;
+        }
+        if let Err(e) = self.library.remove(&ids) {
+            warn!(error = %e, "remove failed");
+        }
+        self.selection.clear();
+        self.refresh();
+    }
+
+    pub(super) fn reveal_selected(&self) {
+        if let Some(record) = self
+            .selection
+            .ids
+            .iter()
+            .next()
+            .and_then(|id| self.library.catalogue().get(*id).ok())
+            && let Err(e) = clipforge_platform::reveal_in_file_manager(&record.path)
+        {
+            warn!(error = %e, "reveal failed");
+        }
+    }
+}
