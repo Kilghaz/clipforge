@@ -1,9 +1,10 @@
 # FocusEditor and the Focus point dialog (spec card)
 
-Status: draft 2026-09-30 (planned, not implemented)
-Implementation: `crates/app/ui/library.slint` → `FocusEditor` (planned), dialog on `DialogFrame` / `DialogButtons` (`components.slint`)
+Status: reviewed 2026-09-30
+Implementation: `crates/app/ui/library.slint` → `FocusEditor`; dialog `if LibraryState.focus-open : DialogFrame` in `crates/app/ui/main.slint`; controller `crates/app/src/library_ui/focus.rs`; geometry `crates/app/src/library_view.rs` (`focus_pointer`, `focus_nudge`, `focus_sizes`, `focus_view`, `focus_shown`, `focus_stored`)
 Opened from: library context menu "Focus point…" (photos only)
-Gallery rows: to be added ("FocusEditor default circle, custom ellipse, handle hover, keyboard focus; Focus point dialog with / without Remove")
+Gallery rows: "FocusEditor: landscape photo with a default circle (keyboard focus ring); portrait photo with a wide ellipse near the top" (`crates/app/ui/gallery.slint`, editor only). The dialog is in the screenshot scene "focus" (`--bin screenshot`); handle hover is not shown.
+Design decisions: `docs/ux/decisions/collage-focus.md`
 
 ## References (read, not remembered)
 
@@ -24,94 +25,112 @@ mentions resize handles).
 
 ## Anatomy (editor)
 
-| Element | Reference says | Ours (planned) | Status | Evidence |
+| Element | Reference says | Ours | Status | Evidence |
 |---|---|---|---|---|
-| picture | NN/G DM: continuous representation | photo fitted (contain) in the canvas | ⏳ planned | |
-| centre point | Spectrum ColorArea: one draggable handle | crosshair at the focus centre | ⏳ planned | |
-| area | — (ours) | ellipse, semi-transparent fill + 2 px outline | ⏳ planned | |
-| outside dimming | — | darkened outside area, optional | ⏳ planned (decide on/off) | |
-| resize handles | NN/G: handles are subtle; platform resize cursor | two round handles: right edge = width, bottom edge = height | ⏳ planned | |
-| handle hit area | NN/G: ≥ 1 cm × 1 cm free space for dragging (≈ 38 px) | — size not specified | ⏳ planned (visible dot can be small; hit area should approach 24–38 px) | |
-| default area | — | circle, radius = ¼ of the shorter picture side | ⏳ planned | |
-| circle / aspect lock | — | — no "Circle" lock switch | ➖ width and height are independent by design; default is a circle | |
-| numeric alternative | NN/G DM: precise alternative to dragging; Spectrum Slider | two `ValueSlider`s "Width" and "Height" below the picture | ⏳ planned | |
-| centre numeric alternative | NN/G DM | arrow keys only, no sliders for x / y | ⏳ planned | |
+| picture | NN/G DM: continuous representation | photo fitted (contain, `image-fit: fill` in the fitted rectangle) on `surface-canvas`, `radius-m` | ✅ | gallery row |
+| centre point | Spectrum ColorArea: one draggable handle | 16 px crosshair (2 px bars) at the centre; click or drag anywhere on the photo moves it | ✅ | `FocusEditor` `move-touch` |
+| area | — (ours) | ellipse from two `Path`s: 4 px `badge-backdrop` halo with `selection-tint` fill, plus a 2 px `text` line | ✅ | gallery row |
+| outside dimming | — | none; the inside is tinted instead | ✅ | `library.slint` `Path` |
+| resize handles | NN/G: handles are subtle; platform resize cursor | two 12 px dots, right edge = width, bottom edge = height; turn accent on hover / press; `ew-resize` / `ns-resize` cursors | ✅ | `handle-touch` |
+| handle hit area | NN/G: ≥ 1 cm × 1 cm free space (≈ 38 px) | 24 × 24 px around each 12 px dot | ✅ accepted deviation | Gaps |
+| default area | — | circle, radius = ¼ of the shorter picture side | ✅ | `library_view.rs` `focus_view`; gallery row 1 |
+| circle / aspect lock | — | no lock; width and height are independent, default is a circle | ➖ independent by design | |
+| numeric alternative | NN/G DM: precise alternative; Spectrum Slider | sliders "Area width" and "Area height", 2–150 % of the shorter side, shown as diameter % | ✅ | `main.slint` dialog |
+| centre numeric alternative | NN/G DM | arrow keys only (1 %, Shift 10 %), no x / y sliders | ✅ | `FocusEditor` `keys` |
 
 ## Anatomy (dialog)
 
-| Element | Reference says | Ours (planned) | Status | Evidence |
+| Element | Reference says | Ours | Status | Evidence |
 |---|---|---|---|---|
-| title / heading | Fluent: short, relates to the buttons; Spectrum: required | "Focus point" | ⏳ planned | |
-| content | Fluent / Spectrum: required | `FocusEditor` + two sliders | ⏳ planned | |
-| primary (default) button | Fluent: accent, Enter, leftmost on Windows; Apple: trailing on macOS | "Save", accent, via `DialogButtons` (platform order) | ⏳ planned | |
-| safe button | Fluent CloseButton required, rightmost, Esc; Apple: "Cancel", leading | "Cancel" | ⏳ planned | |
-| third button | Fluent: SecondaryButton is the middle button, three-button dialogs "sparingly"; Apple: no placement rule on the fetched page | "Remove focus point" text button at the far left, only when a focus point is set | ⏳ planned (deviates from Fluent's button row; `DialogFrame` has no slot for it yet) | |
-| destructive style for Remove | Apple: destructive style when not deliberately chosen | — plain text button; the action is chosen deliberately and undoable | ➖ undo covers it (DESIGN §3) | |
-| close (X) | Spectrum: only for dismissable dialogs instead of buttons | none, button row | ➖ Fluent pattern, as `DialogFrame` | |
-| size | Spectrum S / M / L; Fluent not stated | — not specified | ⏳ planned (decide: M-like, e.g. 560 px wide) | |
+| title / heading | Fluent: short, relates to the buttons; Spectrum: required | "Focus point" | ✅ | `main.slint` |
+| content | Fluent / Spectrum: required | explanatory `BodyText` naming the photo, `FocusEditor`, two sliders, caption | ✅ | `main.slint` |
+| primary (default) button | Fluent: accent, Enter; Apple: trailing on macOS | "Save", accent, platform order via `DialogFrame` (`macos: Shell.macos`) | ✅ | `main.slint` |
+| safe button | Fluent CloseButton, Esc; Apple: "Cancel" | "Cancel" | ✅ | `main.slint` |
+| third button | Fluent: SecondaryButton in the row, sparingly; Apple: no placement rule | "Remove focus point" text `ActionButton` with delete icon in the body next to the caption, shown only if a focus existed; the button row stays Save + Cancel | ✅ accepted deviation | Gaps |
+| destructive style for Remove | Apple: destructive style when not deliberately chosen | plain button; chosen deliberately | ➖ deliberate choice; not an undo step (see Gaps) | |
+| close (X) | Spectrum: only for dismissable dialogs | none, button row | ➖ Fluent pattern, as `DialogFrame` | |
+| size | Spectrum S / M / L | width `min(760 px, window − 2 × space-xl)`; editor height `max(160, min(420, window height − 340))` px | ✅ | `main.slint` |
 
 ## States
 
-| State | Reference says | Ours (planned) | Status | Evidence |
+| State | Reference says | Ours | Status | Evidence |
 |---|---|---|---|---|
-| no focus point yet | — | default circle shown, "Remove" hidden | ⏳ planned | |
-| focus point set | — | stored ellipse shown, "Remove" visible | ⏳ planned | |
-| hover on picture / handle | NN/G: cursor change signals drag | — cursors not specified | ⏳ planned (decide: crosshair / move on picture, resize on handles) | |
-| dragging | NN/G DM: live feedback | ellipse and sliders follow live | ⏳ planned | |
-| keyboard focus on the editor | Fluent focus visual | — not specified | ⏳ planned (focus ring around the canvas) | |
-| picture loading / failed | Primer loading; DESIGN §3 errors | — not specified | ⏳ planned (decide: spinner / message, Save disabled) | |
+| no focus point yet | — | default circle shown, "Remove focus point" hidden (`focus-had`) | ✅ | `main.slint` |
+| focus point set | — | stored ellipse shown, Remove visible | ✅ | gallery row 2; `focus_shown` |
+| hover on picture / handle | NN/G: cursor change signals drag | `crosshair` on the photo, `ew-resize` / `ns-resize` on handles, handle turns accent | ✅ | `FocusEditor` |
+| dragging | NN/G DM: live feedback | ellipse follows the pointer (`pointer(kind, x, y)`); sliders track via `focus-rx-percent` / `focus-ry-percent` | ✅ | `the_focus_canvas_moves_the_point_and_its_handles_resize` |
+| keyboard focus on the editor | Fluent focus visual | 2 px `focus-ring` around the canvas; canvas takes initial focus (`FocusScope` `init`) | ✅ | gallery row 1 |
+| picture loading / failed | Primer loading; DESIGN §3 errors | empty canvas while no image (`has-image` false); no message, Save stays enabled | ❌ | Gaps |
 | slider disabled | Spectrum `isDisabled` | never | ➖ | |
 
 ## Metrics
 
-| Property | Reference | Ours (planned) | Status |
+| Property | Reference | Ours | Status |
 |---|---|---|---|
-| dialog padding / radius / spacing | DESIGN §2 via `DialogFrame` | 24 / 8 / 16 | ⏳ planned |
-| outline width | — | 2 px | ⏳ planned |
-| button height / spacing | DESIGN §2, Fluent 8 px between buttons | `ActionButton` 32, 8 px | ⏳ planned |
-| sliders | `ValueSlider` card | label on top, value right, units "%" | ⏳ planned |
+| dialog padding / radius / spacing | DESIGN §2 via `DialogFrame` | inherited from `DialogFrame` | ✅ |
+| outline width | — | 2 px line over a 4 px halo | ✅ |
+| handle | NN/G ≈ 38 px | 12 px dot, 24 px hit area | ✅ accepted deviation |
+| button height / spacing | DESIGN §2, Fluent 8 px between buttons | `ActionButton` / `DialogButtons` | ✅ |
+| sliders | `ValueSlider` card | label above, value right in %, min 2, max 150 | ✅ |
 
 ## Behaviour and keyboard
 
-| Rule | Reference | Ours (planned) | Status | Evidence (test / manual check) |
+| Rule | Reference | Ours | Status | Evidence |
 |---|---|---|---|---|
-| click or drag on the picture moves the centre | NN/G DM | yes | ⏳ planned | |
-| drag handles resize width / height | NN/G DM | right handle = width, bottom handle = height | ⏳ planned | |
-| area stays inside the picture | — | clamp centre and size | ⏳ planned (decide) | |
-| arrow keys move the centre | ColorArea-like 2D control (keyboard not on the page); Fluent: arrows = inner navigation | ±1 %, Shift ±10 % | ⏳ planned | |
-| Page Up / Page Down, Home / End | Spectrum Slider | std sliders provide Home/End; Page keys missing in std (see `value-slider.md`) | ⏳ planned | |
-| Enter saves | Fluent DefaultButton (unless the focused control handles Enter) | `accepted` → Save | ⏳ planned | |
-| Esc cancels | Fluent CloseButton; Apple | `dismissed` → Cancel, nothing stored | ⏳ planned | |
-| initial focus | Fluent: default button unless content is focusable; Spectrum explicit `autoFocus` | — not specified | ⏳ planned (decide: the editor canvas so arrows work at once) | |
-| Save is one undo step | DESIGN §3 | `SetFocusPoint` command; Remove = `ClearFocusPoint` | ⏳ planned | |
-| changes inside the dialog before Save | NN/G DM reversible | live only in the dialog; Cancel discards | ⏳ planned | |
-| modal is justified | NN/G modal: only for info critical to continue; DESIGN §3 "Dialogs are rare … prefer inline editing, inspector panels" | modal dialog from the library context menu | ⏳ planned (see summary: conflicts with DESIGN §3) | |
-| one dialog per window | Fluent | via `DialogFrame` host | ⏳ planned | |
-| entry point wording | DESIGN §3: ellipsis on actions that open a dialog | "Focus point…", photos only | ⏳ planned | |
+| click or drag on the picture moves the centre | NN/G DM | pointer down and drag call `pointer(0, x, y)` | ✅ | `focus_edits_map_pointer_positions_through_the_rotation`; interaction test |
+| drag handles resize width / height | NN/G DM | right handle = width, bottom = height | ✅ | `the_focus_canvas_moves_the_point_and_its_handles_resize` |
+| area stays inside the picture | — | centre clamped to 0–1; size up to 150 % of the shorter side, so the ellipse may reach past the photo edge | ✅ accepted deviation | Gaps |
+| arrow keys move the centre | ColorArea-like 2D control; Fluent: arrows = inner navigation | ±1 %, Shift ±10 % | ✅ | `keys`; `focus_nudge`; `keyboard.md` |
+| Page Up / Page Down, Home / End | Spectrum Slider | std `Slider`: Home/End from the style, no Page Up / Down | ❌ | Gaps |
+| Enter saves | Fluent DefaultButton | `accepted` → `focus-save`; the canvas rejects Return | ✅ | `main.slint` |
+| Esc cancels | Fluent CloseButton; Apple | `dismissed` → `focus-cancel`, nothing stored | ✅ | `main.slint`; `focus_close` |
+| initial focus | Fluent: default button unless content is focusable | the canvas, so arrows work at once | ✅ | `FocusScope` `init` |
+| Save is one undo step | DESIGN §3 | the open project follows as one `UpdateMedia` (Cmd/Ctrl+Z restores its crop); the library value itself has no undo, like the rotation fix (ADR-0013) | ➖ library fixes are not commands (ADR-0013 / ADR-0015) | `media_fixed` in `editor_ui.rs` |
+| changes inside the dialog before Save | NN/G DM reversible | live only in the dialog; Cancel discards | ✅ | `focus_close(save: false)` |
+| modal is justified | NN/G modal; DESIGN §3 "Dialogs are rare" | modal by design | ✅ accepted deviation | `docs/ux/decisions/collage-focus.md` |
+| one dialog per window | Fluent | via `DialogFrame` host | ✅ | `main.slint` |
+| entry point wording | DESIGN §3: ellipsis on actions that open a dialog | "Focus point…" in the library context menu, photos only | ✅ | `library.slint` |
 
 ## Accessibility
 
-| Rule | Reference | Ours (planned) | Status |
+| Rule | Reference | Ours | Status |
 |---|---|---|---|
-| dialog role / label | Spectrum `role="dialog"`, labelled by heading | — Slint has no dialog role | ➖ Slint limitation (as `dialog.md`) |
-| 2D control role | Spectrum ColorArea: "2D Slider" role description | accessible label "Focus point", value "x 42 %, y 30 %" | ⏳ planned |
-| slider labels | Spectrum Slider: label required | "Width", "Height" | ⏳ planned |
-| keyboard-only completion | NN/G DM accessibility | centre by arrows, size by sliders, Enter / Esc | ⏳ planned |
-| contrast of outline / handles on any photo | UI 3:1 | 2 px outline on bright and dark photos to verify (dual-tone outline may be needed) | ⏳ planned |
+| dialog role / label | Spectrum `role="dialog"` | Slint has no dialog role | ➖ Slint limitation (as `dialog.md`) |
+| 2D control role | Spectrum ColorArea: "2D Slider" | canvas role slider, label "Focus point", value "{x} % from the left, {y} % from the top" | ✅ |
+| slider labels | Spectrum Slider: label required | "Area width", "Area height" | ✅ |
+| keyboard-only completion | NN/G DM accessibility | centre by arrows, size by sliders, Enter / Esc | ✅ |
+| contrast of outline / handles on any photo | UI 3:1 | dark halo under a light line, dark-edged handles; not measured on a set of photos | ❌ |
 
 ## Wording
 
-| String | Rule | Status |
-|---|---|---|
-| "Focus point…" (menu) | sentence case, ellipsis opens dialog | ⏳ planned |
-| "Focus point" (title) | short, relates to Save | ⏳ planned |
-| "Save", "Cancel" | Fluent specific verbs; Apple "Cancel" | ⏳ planned |
-| "Remove focus point" | verb first, sentence case | ⏳ planned |
-| "Width", "Height" + "%" | no punctuation, unit with a space | ⏳ planned |
+"Focus point…" (menu), "Focus point" (title), "Save", "Cancel",
+"Remove focus point", "Area width" / "Area height" with "{n} %". All through
+`@tr()` with German entries. The dialog states the goal ("Click the most
+important part of …") and the size basis in a caption.
 
 ## Gaps
 
-To be filled after implementation.
+1. Low (accepted, ADR-0013 / ADR-0015): the library value of a focus point
+   has no undo; the open project's change is one undo step, and the dialog
+   can be reopened to change or remove the point, as with rotation fixes.
+2. Low, no loading or failure state: with no decoded image the canvas is empty
+   and Save stays enabled.
+3. Low, std `Slider` has no Page Up / Page Down (known Slint limitation,
+   see `value-slider.md`).
+4. Low, contrast of the outline and handles is not measured; the dual-tone
+   halo was judged by eye on the sample photos.
+5. Low, handle hit area is 24 px, below NN/G's ≈ 38 px. Accepted: it meets
+   DESIGN §2's 24 px minimum, and sliders and arrow keys are alternatives.
+6. Low, the ellipse can extend beyond the photo edge (size up to 150 % of the
+   shorter side); it is clipped to the canvas. Accepted: it lets the focus
+   cover a whole side of a photo.
+7. Low, "Remove focus point" sits in the body, not in the button row.
+   Accepted: keeps Save + Cancel in platform order; shown only when a focus
+   exists.
+8. Low, modal dialog despite DESIGN §3. Accepted, justified in
+   `docs/ux/decisions/collage-focus.md`.
+9. Low, the gallery row covers the editor only; handle hover and the dialog
+   with / without Remove are not shown.
 
 Status legend: ✅ matches · ❌ gap · ➖ deliberately omitted (reason given) ·
-🔒 owned by the Slint style, accepted · ⏳ planned, not built yet.
+🔒 owned by the Slint style, accepted.

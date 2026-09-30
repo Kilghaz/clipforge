@@ -570,6 +570,37 @@ pub(crate) fn media_ref_for(record: &MediaRecord) -> Option<MediaRef> {
     })
 }
 
+/// What the library owns of a media reference (ADR-0013, ADR-0015): the
+/// capture date, the rotation fix and the focus point. `Some` with the
+/// project's copy updated from `fresh` when any of them differs.
+#[must_use]
+pub(crate) fn merge_library_fixes(own: &MediaRef, fresh: &MediaRef) -> Option<MediaRef> {
+    let merged = MediaRef {
+        captured_at_ms: fresh.captured_at_ms,
+        rotate: fresh.rotate,
+        focus: fresh.focus,
+        ..own.clone()
+    };
+    (merged != *own).then_some(merged)
+}
+
+/// Brings the library's fixes into a project that was saved before they
+/// were made (a focus point set while another project was open). Returns
+/// how many references changed.
+pub(crate) fn adopt_library_fixes(
+    project: &mut Project,
+    fresh: impl Fn(clipforge_core::MediaId) -> Option<MediaRef>,
+) -> usize {
+    let mut changed = 0;
+    for r in project.media.values_mut() {
+        if let Some(merged) = fresh(r.id).and_then(|f| merge_library_fixes(r, &f)) {
+            *r = merged;
+            changed += 1;
+        }
+    }
+    changed
+}
+
 /// New clips for `refs` using the project's defaults.
 #[must_use]
 pub(crate) fn clips_for(project: &Project, refs: &[MediaRef]) -> Vec<Clip> {
@@ -1731,5 +1762,31 @@ mod tests {
         let mut video = record(MediaKind::Video, clipforge_media::ColorTransfer::Sdr);
         video.organise.focus = Some(f);
         assert_eq!(media_ref_for(&video).unwrap().focus, None);
+    }
+
+    #[test]
+    fn projects_adopt_the_library_fixes_but_keep_their_own_paths() {
+        let mut p = collage_project();
+        let id = p.clips[0].media;
+        let mut fresh = p.media[&id].clone();
+        fresh.path = "/moved/elsewhere.jpg".into();
+        fresh.focus = Some(clipforge_core::Focus::at(1_000, 1_000));
+        fresh.rotate = clipforge_core::project::Quarter::Cw90;
+        let fresh_c = fresh.clone();
+        let n = adopt_library_fixes(&mut p, |m| (m == id).then(|| fresh_c.clone()));
+        assert_eq!(n, 1);
+        let r = &p.media[&id];
+        assert_eq!(r.focus, fresh.focus);
+        assert_eq!(r.rotate, fresh.rotate);
+        assert_eq!(
+            r.path,
+            std::path::PathBuf::from("/p"),
+            "the project's path stays"
+        );
+        // Nothing new: nothing changes.
+        assert_eq!(
+            adopt_library_fixes(&mut p, |m| (m == id).then(|| fresh.clone())),
+            0
+        );
     }
 }

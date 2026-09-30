@@ -404,3 +404,30 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] File > Project settings… opens its own window above the main
       window; title, event date and orientation apply at once and undo in
       the editor.
+
+## Collages and focus points (2026-09-30)
+
+- [ ] Select three clips (one of them a portrait photo), press Cmd/Ctrl+G:
+      one collage takes the first clip's place and transition; the portrait
+      sits in the tall cell; Cmd/Ctrl+Z brings the three clips back.
+- [ ] The inspector shows the Collage section: every layout tile applies at
+      once, the name under the tiles follows; the preview updates.
+- [ ] Click a picture, then another: they swap. Drag a picture onto another:
+      the ghost follows the pointer, the target lights up, they swap. Each
+      swap is one undo step.
+- [ ] A collage with a 3 s video cannot be made longer than 3 s (slider and
+      trim handle stop); the video plays from its start, silently, in
+      preview and export; the music is not lowered under it.
+- [ ] Library: right-click 2–6 photos or videos > Add as collage appends a
+      collage; with 1 or 7 items the entry is disabled.
+- [ ] Library: right-click one photo > Focus point…: the dialog shows the
+      photo turned as the library shows it; drag the point and the two
+      handles; Save. A collage cell and "Fill frame" with that photo keep
+      the marked area in view; Cmd/Ctrl+Z in the editor restores the old
+      crop; the details panel says "Set".
+- [ ] Turn the photo in the library afterwards: the focus point turns with
+      it (reopen the dialog to check).
+- [ ] Export a project with a collage of photos and videos: the file plays,
+      cells match the preview, no video audio from the collage.
+- [ ] Windows (Fluent): the dialog button order is Save, Cancel; the German
+      layout names fit under the tiles.

@@ -26,8 +26,8 @@ non-modal dialogs. Cards: `components/collage-layout-picker.md`,
   pictures remain nothing is added and the status line says why.
 - **Layout and order:** ClipForge picks the layout and cell order that crop
   least for the pictures' shapes (portraits go into tall cells). The
-  duration is the project's photo duration, or the shortest video if that
-  is shorter.
+  duration is the project's photo duration; with videos, the length of the
+  shortest video, so they play to its end.
 - **Split into clips** (inspector button, context menu, Shift+Cmd/Ctrl+G)
   turns a collage back into one clip per picture at its place, the first
   keeping the transition. One undo step.
@@ -37,8 +37,8 @@ non-modal dialogs. Cards: `components/collage-layout-picker.md`,
 Shown when exactly one collage is selected; with several, the shared
 sections (duration, transition) still apply to all.
 
-- **Layout:** `CollageLayoutPicker` with the layouts for this number of
-  pictures; the chosen layout's name is shown as a caption under it (NN/G:
+- **Layout:** `CollageLayoutPicker` (28 px tiles, so four fit the 264 px
+  column) with the layouts for this number of pictures; the chosen layout's name is shown as a caption under it (NN/G:
   labels visible, not only in tooltips). One tab stop, arrow keys stop at
   the ends (Fluent), Home / End.
 - **Pictures:** `CollageSlots`, a small copy of the frame with each cell's
@@ -90,7 +90,8 @@ sections (duration, transition) still apply to all.
 - **Effect:** saved in the library (all projects); projects that use the
   photo follow at once as one undo step (like a rotation fix); the preview
   updates. A focus is used in collage cells and for "Fill frame".
-- **Library:** the details line of a single photo says "Focus point set".
+- **Library:** the details panel of a single photo has a "Focus point" row
+  ("Set" / "Not set (centre)") with an edit button that opens the dialog.
 
 ## Tests first
 

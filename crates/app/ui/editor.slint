@@ -1337,6 +1337,8 @@ export component CollageSlots inherits Rectangle {
     callback dropped(int, float, float);
     property <int> focused: 0;
     property <int> dragging: -1;
+    /// Escape during a drag: ignore the rest of the gesture.
+    property <bool> drag-cancelled;
     property <length> drag-x;
     property <length> drag-y;
     height: self.width / max(0.1, root.aspect);
@@ -1364,6 +1366,7 @@ export component CollageSlots inherits Rectangle {
             if event.text == Key.Home { root.focused = 0; return accept; }
             if event.text == Key.End { root.focused = root.cells.length - 1; return accept; }
             if event.text == Key.Space || event.text == Key.Return { root.activate(root.focused); return accept; }
+            if event.text == Key.Escape && root.dragging >= 0 { root.dragging = -1; root.drag-cancelled = true; return accept; }
             if event.text == Key.Escape && root.picked >= 0 { root.picked = -1; return accept; }
             return reject;
         }
@@ -1435,8 +1438,11 @@ export component CollageSlots inherits Rectangle {
                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                     keys.focus();
                     root.focused = i;
+                    root.drag-cancelled = false;
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                    if root.dragging == i {
+                    if root.drag-cancelled {
+                        root.drag-cancelled = false;
+                    } else if root.dragging == i {
                         root.dropped(i, root.drag-x / root.width, root.drag-y / root.height);
                         root.dragging = -1;
                         root.picked = -1;
@@ -1450,7 +1456,7 @@ export component CollageSlots inherits Rectangle {
                     root.drag-x = slot.x + self.mouse-x;
                     root.drag-y = slot.y + self.mouse-y;
                     // A small threshold keeps clicks from turning into drags.
-                    if root.dragging < 0 && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+                    if root.dragging < 0 && !root.drag-cancelled && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
                         root.dragging = i;
                     }
                 }

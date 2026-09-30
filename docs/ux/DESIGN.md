@@ -62,7 +62,8 @@ not belong in a desktop app.
   are at least 96 px wide in panes and 120 px in dialogs (Fluent asks 120
   everywhere; panes as narrow as 280 px cannot afford it).
 - **Corner radius:** 4 px for controls, 6 px for cards and clips, 8 px for
-  dialogs and popovers.
+  dialogs and popovers; 2 px (`radius-xs`) only inside miniature drawings
+  (collage layout tiles).
 - **Typography:** body is 14 px. Every window sets
   `default-font-size: Theme.font-body`, so std widgets (Button behind
   `ActionButton`, ComboBox, Switch, LineEdit) use the same size as our own
@@ -73,7 +74,7 @@ not belong in a desktop app.
   carrier of essential information. Numbers in
   timecodes and counters use tabular figures where the font allows.
 - **Semantic tokens** (defined once in `ui/theme.slint`, never inline):
-  `photo`, `video`, `audio`, `title` clip colours; `warning` and `danger`;
+  `photo`, `video`, `audio`, `title`, `collage` clip colours; `warning` and `danger`;
   `drop-target` highlight; `playhead`. Chosen for contrast ≥ 3:1 against the
   clip surface and distinguishable for deuteranopia (no red/green pair as the
   only difference).
@@ -195,6 +196,9 @@ All live in `crates/app/ui/components.slint` unless noted; tokens in
 | `ExportWindow` (`export_window.slint`) | NN/G non-modal dialogs, Fluent dialog anatomy | Separate non-modal window for export options, progress and result; fitted to its content, scrolls with a fixed button row, closing never cancels. |
 | `InfoBar` | Fluent "InfoBar", Spectrum "InlineAlert" | Inline app-state message with severity icon and text, optional action, close; stacks when narrow. Crash recovery. |
 | `ExportStatusButton` | NN/G visibility of system status, Spectrum "Progress bar" | Takes the Export button's place while an export runs in the background or finished unseen: percentage with a thin bar, or the result icon; click reopens the dialog. |
+| `CollageLayoutPicker` | Spectrum "ActionGroup" (single selection), Fluent radio buttons | Tiles drawing each collage layout for the current picture count at the project's shape; accent ring and accent cells when selected, hover tint, tooltip, the chosen layout's name visible below; one tab stop, arrows stop at the ends, Home / End; disabled. |
+| `CollageSlots` (`editor.slint`) | NN/G drag and drop, Fluent GridView keyboard | The collage's pictures in their cells at the frame's shape with numbers and video badges: click-click or drag to swap (ghost, drop highlight), Escape puts a picked cell down; arrows in cell order, Space / Enter pick and swap. |
+| `FocusEditor` (`library.slint`) + focus point dialog (`main.slint`) | NN/G direct manipulation, Fluent dialogs | The photo with a crosshair and an ellipse (halo + light line); press or drag moves the point, two handles size the ellipse (resize cursors, 24 px targets), arrows nudge; in a `DialogFrame` with width / height sliders, Remove focus point, Save / Cancel. |
 | Drop overlay / drag ghost | Fluent drag-and-drop visuals | Tinted zone + border while hovering; ghost shows icon and count, accent when droppable. |
 
 (Add a row whenever a custom component lands.)

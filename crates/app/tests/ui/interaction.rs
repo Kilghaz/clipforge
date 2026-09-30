@@ -820,6 +820,25 @@ fn collage_cells_swap_on_two_clicks_and_on_a_drag() {
     assert_eq!(from, 0);
     assert!(x > 0.5 && y > 0.5, "released over the third cell: {x} {y}");
     assert_eq!(swaps.borrow().len(), 1, "a drag is not also a click");
+    drop(d);
+    // Escape during a drag puts the picture back: no drop, no pick.
+    let from = centre(&first);
+    w.window()
+        .dispatch_event(WindowEvent::PointerMoved { position: from });
+    w.window().dispatch_event(WindowEvent::PointerPressed {
+        position: from,
+        button: PointerEventButton::Left,
+    });
+    let to = centre(&third);
+    w.window()
+        .dispatch_event(WindowEvent::PointerMoved { position: to });
+    press_key(&w, Key::Escape);
+    w.window().dispatch_event(WindowEvent::PointerReleased {
+        position: to,
+        button: PointerEventButton::Left,
+    });
+    assert_eq!(drops.borrow().len(), 1, "cancelled");
+    assert_eq!(s.get_collage_picked(), -1);
 }
 
 #[test]

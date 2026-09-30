@@ -252,8 +252,9 @@ impl EditorController {
             .and_then(|text| session::Session::decode(&text));
         let recovered_work = restored.is_some();
         let restored_ok = restored.is_some();
-        if let Some((s, p)) = restored {
+        if let Some((s, mut p)) = restored {
             info!(clips = p.clips.len(), crashed, "resumed the last session");
+            adopt_fixes(&mut p, &library);
             project = p;
             project_path = s.project_path;
             saved_at_ms = s.saved_at_ms;
@@ -2256,7 +2257,8 @@ impl Inner {
             .map_err(|e| e.to_string())
             .and_then(|t| Project::from_json(&t).map_err(|e| e.to_string()))
         {
-            Ok(p) => {
+            Ok(mut p) => {
+                adopt_fixes(&mut p, &self.library);
                 self.project = p;
                 self.history.clear();
                 self.selection.clear();
@@ -2653,6 +2655,18 @@ impl Inner {
 }
 
 /// Seed for the shuffle actions: the clock, so every click gives a new mix.
+/// A loaded project takes the library's current fixes (capture date,
+/// rotation, focus point) of its media.
+fn adopt_fixes(project: &mut Project, library: &Library) {
+    let cat = library.catalogue();
+    let n = editor_view::adopt_library_fixes(project, |id| {
+        cat.get(id).ok().as_ref().and_then(media_ref_for)
+    });
+    if n > 0 {
+        info!(n, "project follows library fixes made while it was closed");
+    }
+}
+
 fn shuffle_seed() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
