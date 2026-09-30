@@ -15,7 +15,9 @@ export global Theme {
     out property <length> space-xl: 24px;
     out property <length> space-xxl: 32px;
 
-    // Corner radii: controls / cards and clips / dialogs and popovers.
+    // Corner radii: controls / cards and clips / dialogs and popovers;
+    // `radius-xs` only for miniature drawings (collage layout tiles).
+    out property <length> radius-xs: 2px;
     out property <length> radius-s: 4px;
     out property <length> radius-m: 6px;
     out property <length> radius-l: 8px;
@@ -62,6 +64,8 @@ export global Theme {
     out property <color> video: #a06cf5;
     out property <color> audio: #2fae7a;
     out property <color> title-clip: #e5a23a;
+    /// Collage clips (ADR-0015).
+    out property <color> collage: #22b8c9;
     /// Text items on the text lane.
     out property <color> text-track: #c05fd6;
     /// Snap guide lines on the preview.

@@ -1148,3 +1148,115 @@ export component InfoBar inherits Rectangle {
         }
     }
 }
+
+/// One collage cell as fractions of the frame (ADR-0015), with the picture
+/// shown in it.
+export struct CollageCellView {
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    thumb: image,
+    has-thumb: bool,
+    is-video: bool,
+    /// File name, for the accessible label.
+    title: string,
+}
+
+/// One collage layout offered by the picker: its cells and the index of
+/// its name in `CollageLayoutPicker.names`.
+export struct CollageLayoutView {
+    cells: [CollageCellView],
+    kind: int,
+}
+
+/// Single choice among the collage layouts for the current number of
+/// pictures (Spectrum "ActionGroup", single selection): tiles drawing each
+/// layout, one tab stop, arrow keys that stop at the ends (Fluent radio
+/// buttons), Home / End, and the chosen layout's name visible below (NN/G:
+/// labels should not hide in tooltips).
+export component CollageLayoutPicker inherits VerticalLayout {
+    in property <[CollageLayoutView]> layouts;
+    /// Names of every layout kind (`CollageLayout::ALL` order).
+    in property <[string]> names;
+    in property <string> label;
+    in property <bool> enabled: true;
+    /// Frame width / height, so the tiles have the project's shape.
+    in property <float> aspect: 16 / 9;
+    in-out property <int> selected-index;
+    callback changed(int);
+    // Four tiles of a 16:9 project fit the 264 px inspector column.
+    property <length> tile-height: 28px;
+    property <length> tile-width: max(Theme.control-height-s, round(root.tile-height * root.aspect / 1px) * 1px);
+    spacing: Theme.space-xs;
+    alignment: start;
+    accessible-role: groupbox;
+    accessible-label: root.label;
+    forward-focus: group-focus;
+    function select(i: int) {
+        if root.enabled && i >= 0 && i < root.layouts.length && i != root.selected-index {
+            root.selected-index = i;
+            root.changed(i);
+        }
+    }
+    function name-of(i: int) -> string {
+        return i >= 0 && i < root.layouts.length && root.layouts[i].kind < root.names.length ? root.names[root.layouts[i].kind] : "";
+    }
+    group-focus := FocusScope {
+        enabled: root.enabled;
+        height: 0;
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow || event.text == Key.UpArrow { root.select(max(0, root.selected-index - 1)); return accept; }
+            if event.text == Key.RightArrow || event.text == Key.DownArrow { root.select(min(root.layouts.length - 1, root.selected-index + 1)); return accept; }
+            if event.text == Key.Home { root.select(0); return accept; }
+            if event.text == Key.End { root.select(root.layouts.length - 1); return accept; }
+            return reject;
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-s;
+        alignment: start;
+        for layout[i] in root.layouts : Rectangle {
+            property <bool> selected: i == root.selected-index;
+            // Room for the 2 px ring and its 2 px gap around the tile.
+            width: root.tile-width + 8px;
+            height: root.tile-height + 8px;
+            opacity: root.enabled ? 1 : 0.4;
+            accessible-role: button;
+            accessible-checkable: true;
+            accessible-checked: self.selected;
+            accessible-label: root.name-of(i);
+            accessible-action-default => { root.select(i); }
+            ring := Rectangle {
+                border-radius: Theme.radius-m;
+                border-width: parent.selected || tile-touch.has-hover ? 2px : 0px;
+                border-color: parent.selected ? (group-focus.has-focus ? Theme.focus-ring : Theme.selection) : Theme.hover-tint;
+            }
+            Rectangle {
+                x: 4px;
+                y: 4px;
+                width: root.tile-width;
+                height: root.tile-height;
+                border-radius: Theme.radius-s;
+                background: tile-touch.has-hover ? Theme.surface-card.brighter(0.15) : Theme.surface-card;
+                clip: true;
+                // Cells come without spacing; a 1 px inset on every side
+                // draws the gaps at any tile size.
+                for cell in layout.cells : Rectangle {
+                    x: cell.x * parent.width + 1px;
+                    y: cell.y * parent.height + 1px;
+                    width: cell.width * parent.width - 2px;
+                    height: cell.height * parent.height - 2px;
+                    border-radius: Theme.radius-xs;
+                    background: i == root.selected-index ? Theme.selection : Theme.text-secondary;
+                }
+            }
+            tile-touch := TouchArea {
+                enabled: root.enabled;
+                clicked => { root.select(i); group-focus.focus(); }
+            }
+            Tooltip { text: @markdown("\{root.name-of(i)}"); }
+        }
+    }
+    Caption { text: root.name-of(root.selected-index); }
+}

@@ -43,11 +43,11 @@ impl Summary {
             clips: project.clips.len(),
             #[allow(clippy::cast_possible_truncation)]
             length_ms: (length.as_seconds_f64() * 1000.0).round() as i64,
+            // The first picture: a clip's, or a collage's first cell.
             cover: project
                 .clips
                 .iter()
-                .find(|c| !c.is_title())
-                .map(|c| c.media),
+                .find_map(|c| c.media_ids().first().copied()),
         }
     }
 }

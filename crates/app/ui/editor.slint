@@ -10,7 +10,9 @@ import "../../../assets/fonts/Caveat.ttf";
 import { Shell } from "shell.slint";
 import { LibraryState } from "library.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup } from "components.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, CollageLayoutPicker, CollageCellView, CollageLayoutView } from "components.slint";
+
+export { CollageCellView, CollageLayoutView }
 
 /// Where the timeline strip is on screen, for cross-panel drops.
 export struct StripRect {
@@ -45,6 +47,10 @@ export struct TimelineClip {
     /// Colour card: drawn as its background colour.
     is-title: bool,
     title-bg: color,
+    /// Collage (ADR-0015): its cells in miniature on its background.
+    is-collage: bool,
+    cells: [CollageCellView],
+    collage-bg: color,
 }
 
 /// One text on the text lane (strip x scale).
@@ -329,6 +335,30 @@ export global EditorState {
     callback music-loop-changed(bool);
     callback music-duck-changed(bool);
     callback fit-to-music();
+
+    // Collages (docs/ux/decisions/collage-focus.md).
+    /// Exactly one collage is selected: the inspector shows its section.
+    in-out property <bool> has-collage-target;
+    in-out property <[CollageLayoutView]> collage-layouts;
+    in-out property <int> collage-layout-index;
+    in-out property <[CollageCellView]> collage-cells;
+    in-out property <color> collage-bg;
+    in-out property <int> collage-spacing-index: 1;
+    in-out property <int> collage-background-index;
+    /// Longest the collage may last (its shortest video); empty without videos.
+    in-out property <string> collage-limit-text;
+    /// Cell picked up for a swap (-1: none).
+    in-out property <int> collage-picked: -1;
+    in-out property <bool> can-make-collage;
+    in-out property <bool> can-split-collage;
+    callback collage-layout-changed(int);
+    callback collage-swap(int, int);
+    /// A cell was dragged and released at (x, y) as fractions of the canvas.
+    callback collage-drop(int, float, float);
+    callback collage-spacing-changed(int);
+    callback collage-background-changed(int);
+    callback make-collage();
+    callback split-collage();
 }
 
 /// Timeline clip: Spectrum "Card" with a type colour, selection ring,
@@ -350,7 +380,7 @@ export component ClipView inherits Rectangle {
     clip: true;
     animate background { duration: Theme.motion-fast; }
     accessible-role: list-item;
-    accessible-label: (root.item.is-title ? @tr("Colour card") : root.item.title) + ", " + root.item.duration-text + (root.item.muted ? ", " + @tr("Muted") : "");
+    accessible-label: (root.item.is-title ? @tr("Colour card") : root.item.is-collage ? @tr("Collage, {} pictures", root.item.cells.length) : root.item.title) + ", " + root.item.duration-text + (root.item.muted ? ", " + @tr("Muted") : "");
     accessible-item-selectable: true;
     accessible-item-selected: root.item.selected;
 
@@ -373,18 +403,33 @@ export component ClipView inherits Rectangle {
         padding: 0;
         spacing: 0;
         // Type colour along the top edge (photo / video / title token).
-        Rectangle { height: 3px; background: root.item.is-title ? Theme.title-clip : (root.item.is-video ? Theme.video : Theme.photo); }
+        Rectangle { height: 3px; background: root.item.is-title ? Theme.title-clip : root.item.is-collage ? Theme.collage : (root.item.is-video ? Theme.video : Theme.photo); }
         Rectangle {
             vertical-stretch: 1;
-            background: root.item.is-title ? root.item.title-bg : Theme.surface-canvas;
+            background: root.item.is-title ? root.item.title-bg : root.item.is-collage ? root.item.collage-bg : Theme.surface-canvas;
             clip: true;
-            if root.item.has-thumb && !root.item.is-title : Image {
+            // The collage's layout in miniature, each cell with its picture.
+            for cell in root.item.is-collage ? root.item.cells : [] : Rectangle {
+                x: cell.x * parent.width;
+                y: cell.y * parent.height;
+                width: cell.width * parent.width;
+                height: cell.height * parent.height;
+                background: Theme.surface-canvas;
+                clip: true;
+                if cell.has-thumb : Image {
+                    source: cell.thumb;
+                    image-fit: cover;
+                    width: parent.width;
+                    height: parent.height;
+                }
+            }
+            if root.item.has-thumb && !root.item.is-title && !root.item.is-collage : Image {
                 source: root.item.thumb;
                 image-fit: cover;
                 width: parent.width;
                 height: parent.height;
             }
-            if !root.item.has-thumb && !root.item.is-title : Icon {
+            if !root.item.has-thumb && !root.item.is-title && !root.item.is-collage : Icon {
                 source: root.item.is-video ? Icons.video : Icons.image;
                 size: Theme.icon-l;
                 color: Theme.text-disabled;
@@ -400,7 +445,7 @@ export component ClipView inherits Rectangle {
                 padding-left: Theme.space-s;
                 padding-right: Theme.space-s;
                 spacing: Theme.space-xs;
-                Text { text: root.item.is-title ? @tr("Colour card") : root.item.title; color: Theme.text; font-size: Theme.font-caption; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                Text { text: root.item.is-title ? @tr("Colour card") : root.item.is-collage ? @tr("Collage · {} pictures", root.item.cells.length) : root.item.title; color: Theme.text; font-size: Theme.font-caption; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
                 Caption { text: root.item.duration-text; }
             }
         }
@@ -1180,6 +1225,16 @@ export component TimelineStrip inherits Rectangle {
                         enabled: EditorState.menu-can-remove-gaps;
                         activated => { EditorState.remove-gaps(); }
                     }
+                    if EditorState.menu-clip-index >= 0 : MenuSeparator { }
+                    if EditorState.menu-clip-index >= 0 && !EditorState.can-split-collage : MenuItem {
+                        title: @tr("Make collage");
+                        enabled: EditorState.can-make-collage;
+                        activated => { EditorState.make-collage(); }
+                    }
+                    if EditorState.menu-clip-index >= 0 && EditorState.can-split-collage : MenuItem {
+                        title: @tr("Split into clips");
+                        activated => { EditorState.split-collage(); }
+                    }
                 }
             }
             for clip in EditorState.clips : ClipView {
@@ -1268,6 +1323,161 @@ export component TimelineStrip inherits Rectangle {
 
 
 
+/// The pictures of a collage in their cells (a small copy of the frame):
+/// click one, then another, to swap them; or drag one onto another. One tab
+/// stop; arrows move between cells in cell order, Space / Enter picks and
+/// swaps, Escape puts a picked cell down (docs/ux/components/collage-slots.md).
+export component CollageSlots inherits Rectangle {
+    in property <[CollageCellView]> cells;
+    in property <float> aspect: 16 / 9;
+    in property <string> label;
+    in-out property <int> picked: -1;
+    callback swap(int, int);
+    /// Cell `from` dragged and released at (x, y), fractions of the canvas.
+    callback dropped(int, float, float);
+    property <int> focused: 0;
+    property <int> dragging: -1;
+    property <length> drag-x;
+    property <length> drag-y;
+    height: self.width / max(0.1, root.aspect);
+    border-radius: Theme.radius-m;
+    clip: true;
+    accessible-role: list;
+    accessible-label: root.label;
+    forward-focus: keys;
+    function activate(i: int) {
+        if root.picked < 0 {
+            root.picked = i;
+        } else if root.picked == i {
+            root.picked = -1;
+        } else {
+            root.swap(root.picked, i);
+            root.picked = -1;
+        }
+    }
+    keys := FocusScope {
+        width: 0;
+        height: 0;
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow || event.text == Key.UpArrow { root.focused = max(0, root.focused - 1); return accept; }
+            if event.text == Key.RightArrow || event.text == Key.DownArrow { root.focused = min(root.cells.length - 1, root.focused + 1); return accept; }
+            if event.text == Key.Home { root.focused = 0; return accept; }
+            if event.text == Key.End { root.focused = root.cells.length - 1; return accept; }
+            if event.text == Key.Space || event.text == Key.Return { root.activate(root.focused); return accept; }
+            if event.text == Key.Escape && root.picked >= 0 { root.picked = -1; return accept; }
+            return reject;
+        }
+    }
+    for cell[i] in root.cells : slot := Rectangle {
+        property <bool> drop-over: root.dragging >= 0 && root.dragging != i
+            && root.drag-x >= self.x && root.drag-x < self.x + self.width
+            && root.drag-y >= self.y && root.drag-y < self.y + self.height;
+        x: cell.x * root.width;
+        y: cell.y * root.height;
+        width: cell.width * root.width;
+        height: cell.height * root.height;
+        background: Theme.surface-canvas;
+        clip: true;
+        accessible-role: list-item;
+        accessible-label: @tr("Picture {0}: {1}", i + 1, cell.title);
+        accessible-item-selectable: true;
+        accessible-item-selected: root.picked == i;
+        accessible-action-default => { root.activate(i); }
+        if cell.has-thumb : Image {
+            source: cell.thumb;
+            image-fit: cover;
+            width: parent.width;
+            height: parent.height;
+            opacity: root.dragging == i ? 0.4 : 1;
+        }
+        if !cell.has-thumb : Icon {
+            source: cell.is-video ? Icons.video : Icons.image;
+            size: Theme.icon-m;
+            color: Theme.text-disabled;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+        if cell-touch.has-hover || slot.drop-over : Rectangle { background: slot.drop-over ? Theme.drop-target : Theme.hover-tint; }
+        // Cell number: which picture is where, also for the keyboard path.
+        Rectangle {
+            x: Theme.space-xs;
+            y: Theme.space-xs;
+            width: number.preferred-width + 2 * Theme.space-xs;
+            height: 16px;
+            border-radius: Theme.radius-s;
+            background: Theme.badge-backdrop;
+            number := Text { text: i + 1; color: Theme.text; font-size: Theme.font-caption; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        if cell.is-video : Rectangle {
+            x: parent.width - self.width - Theme.space-xs;
+            y: Theme.space-xs;
+            width: 16px;
+            height: 16px;
+            border-radius: Theme.radius-s;
+            background: Theme.badge-backdrop;
+            Icon { source: Icons.video; size: 12px; color: Theme.text; x: 2px; y: 2px; }
+        }
+        if root.picked == i || slot.drop-over : Rectangle {
+            border-width: 3px;
+            border-color: Theme.selection;
+        }
+        if keys.has-focus && root.focused == i : Rectangle {
+            x: 3px;
+            y: 3px;
+            width: parent.width - 6px;
+            height: parent.height - 6px;
+            border-width: 2px;
+            border-color: Theme.focus-ring;
+        }
+        cell-touch := TouchArea {
+            mouse-cursor: root.dragging >= 0 ? MouseCursor.grabbing : MouseCursor.pointer;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    keys.focus();
+                    root.focused = i;
+                } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                    if root.dragging == i {
+                        root.dropped(i, root.drag-x / root.width, root.drag-y / root.height);
+                        root.dragging = -1;
+                        root.picked = -1;
+                    } else {
+                        root.activate(i);
+                    }
+                }
+            }
+            moved => {
+                if self.pressed {
+                    root.drag-x = slot.x + self.mouse-x;
+                    root.drag-y = slot.y + self.mouse-y;
+                    // A small threshold keeps clicks from turning into drags.
+                    if root.dragging < 0 && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+                        root.dragging = i;
+                    }
+                }
+            }
+        }
+    }
+    // Drag ghost: the picture under the pointer.
+    if root.dragging >= 0 && root.dragging < root.cells.length : Rectangle {
+        x: root.drag-x - self.width / 2;
+        y: root.drag-y - self.height / 2;
+        width: 48px;
+        height: 36px;
+        border-radius: Theme.radius-s;
+        border-width: 2px;
+        border-color: Theme.selection;
+        clip: true;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: Theme.shadow;
+        Image {
+            source: root.cells[root.dragging].thumb;
+            image-fit: cover;
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+}
+
 component Inspector inherits Rectangle {
     /// Keyboard: `T` jumps to the transition picker.
     public function focus-transition() { transition-picker.focus(); }
@@ -1297,6 +1507,60 @@ component Inspector inherits Rectangle {
                     wrap: word-wrap;
                     overflow: clip;
                 }
+            }
+            if EditorState.has-collage-target : Section {
+                title: @tr("Collage");
+                SecondaryText { text: @tr("Layout"); }
+                CollageLayoutPicker {
+                    label: @tr("Collage layout");
+                    layouts: EditorState.collage-layouts;
+                    aspect: EditorState.frame-aspect;
+                    names: [
+                        @tr("Side by side"), @tr("Stacked"), @tr("Large left"),
+                        @tr("Three columns"), @tr("Large left"), @tr("Large top"), @tr("Three rows"),
+                        @tr("Grid"), @tr("Large left"), @tr("Large top"), @tr("Four columns"),
+                        @tr("Two over three"), @tr("Three over two"), @tr("Large left"),
+                        @tr("Grid, three across"), @tr("Grid, two across"), @tr("Large corner"),
+                    ];
+                    selected-index <=> EditorState.collage-layout-index;
+                    changed(i) => { EditorState.collage-layout-changed(i); }
+                }
+                SecondaryText { text: @tr("Pictures"); }
+                CollageSlots {
+                    label: @tr("Collage pictures");
+                    cells: EditorState.collage-cells;
+                    aspect: EditorState.frame-aspect;
+                    background: EditorState.collage-bg;
+                    picked <=> EditorState.collage-picked;
+                    swap(a, b) => { EditorState.collage-swap(a, b); }
+                    dropped(i, x, y) => { EditorState.collage-drop(i, x, y); }
+                }
+                Caption {
+                    text: EditorState.collage-picked >= 0 ? @tr("Click another picture to swap them, or the same one to put it back.") : @tr("Click a picture, then another, to swap them. You can also drag one onto another.");
+                    wrap: word-wrap;
+                    overflow: clip;
+                }
+                SecondaryText { text: @tr("Spacing"); }
+                ChoiceGroup {
+                    label: @tr("Spacing between pictures");
+                    options: [@tr("None"), @tr("Thin"), @tr("Wide")];
+                    selected-index <=> EditorState.collage-spacing-index;
+                    changed(i) => { EditorState.collage-spacing-changed(i); }
+                }
+                SecondaryText { text: @tr("Background"); }
+                SwatchGroup {
+                    label: @tr("Collage background");
+                    colors: Theme.title-backgrounds;
+                    names: [@tr("Black"), @tr("Charcoal"), @tr("Blue"), @tr("Red"), @tr("White")];
+                    selected-index <=> EditorState.collage-background-index;
+                    changed(i) => { EditorState.collage-background-changed(i); }
+                }
+                if EditorState.collage-limit-text != "" : Caption {
+                    text: @tr("Videos play from the start without sound. The collage lasts at most {}.", EditorState.collage-limit-text);
+                    wrap: word-wrap;
+                    overflow: clip;
+                }
+                ActionButton { text: @tr("Split into clips"); clicked => { EditorState.split-collage(); } }
             }
             if !EditorState.only-video-target : Section {
                 title: EditorState.only-title-target ? @tr("Duration") : @tr("Photo duration");
@@ -1709,6 +1973,10 @@ export component EditorPage inherits Rectangle {
             if strip.nav-key(event) { strip.focus-strip(); return accept; }
             if (event.modifiers.meta || event.modifiers.control) && event.text == "a" { EditorState.select-all(); return accept; }
             if (event.modifiers.meta || event.modifiers.control) && (event.text == "d" || event.text == "D") { EditorState.duplicate-selected(); return accept; }
+            if (event.modifiers.meta || event.modifiers.control) && (event.text == "g" || event.text == "G") {
+                if event.modifiers.shift { EditorState.split-collage(); } else { EditorState.make-collage(); }
+                return accept;
+            }
             if event.text == Key.Delete || event.text == Key.Backspace { EditorState.delete-selected(); return accept; }
             if event.text == Key.Space { EditorState.toggle-play(); return accept; }
             if event.text == "k" { EditorState.pause(); return accept; }

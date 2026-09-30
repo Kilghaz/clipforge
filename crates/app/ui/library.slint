@@ -95,6 +95,8 @@ export struct InspectorInfo {
     tags: [TagChip],
     captured-edited: bool,
     rotation-edited: bool,
+    /// A photo with a focus point (ADR-0015).
+    focus-set: bool,
     /// The capture time for the date and time pickers.
     date: Date,
     time: Time,
@@ -102,6 +104,37 @@ export struct InspectorInfo {
 
 /// All library screen state, owned and driven by Rust.
 export global LibraryState {
+    // Focus point dialog (docs/ux/decisions/collage-focus.md).
+    in-out property <bool> focus-open;
+    in-out property <image> focus-image;
+    in-out property <bool> focus-has-image;
+    /// Width / height of the photo as shown.
+    in-out property <float> focus-aspect: 1.5;
+    /// Centre and ellipse size as fractions of the shown photo.
+    in-out property <float> focus-x: 0.5;
+    in-out property <float> focus-y: 0.5;
+    in-out property <float> focus-w: 0.3;
+    in-out property <float> focus-h: 0.3;
+    /// Ellipse radii in percent of the shorter side (the sliders).
+    in-out property <float> focus-rx-percent: 25;
+    in-out property <float> focus-ry-percent: 25;
+    /// The photo had a focus point when the dialog opened.
+    in-out property <bool> focus-had;
+    in-out property <string> focus-name;
+    /// Context menu: exactly one photo selected / 2–6 photos or videos.
+    in-out property <bool> menu-can-focus;
+    in-out property <bool> menu-can-collage;
+    callback open-focus();
+    /// Pointer on the focus canvas: 0 moves the centre, 1 the width
+    /// handle, 2 the height handle; position as fractions of the photo.
+    callback focus-pointer(int, float, float);
+    /// Arrow keys: move the centre by fractions of the photo.
+    callback focus-nudge(float, float);
+    callback focus-size(float, float);
+    callback focus-save();
+    callback focus-cancel();
+    callback focus-remove();
+    callback add-selection-as-collage();
     in-out property <[GridRow]> rows;
     in-out property <int> total-count;
     // 0 idle, 1 scanning, 2 importing, 3 import finished,
@@ -1141,7 +1174,27 @@ export component LibraryPage inherits Rectangle {
                     BodyText { text: root.inspector.title; font-weight: Theme.weight-semibold; }
                     InfoRow { label: @tr("Type"); value: root.inspector.kind == 0 ? @tr("Photo") : root.inspector.kind == 1 ? @tr("Video") : root.inspector.kind == 2 ? @tr("Audio") : @tr("Unknown"); }
                     InfoRow { label: @tr("Dimensions"); value: root.inspector.dimensions; }
-                    InfoRow { label: @tr("Duration"); value: root.inspector.duration; }
+                    if root.inspector.kind != 0 : InfoRow { label: @tr("Duration"); value: root.inspector.duration; }
+                    // Photos: the focus point takes the (empty) duration's row.
+                    if root.inspector.kind == 0 : HorizontalLayout {
+                        spacing: Theme.space-s;
+                        Caption { text: @tr("Focus point"); width: 80px; vertical-alignment: center; }
+                        Text {
+                            text: root.inspector.focus-set ? @tr("Set") : @tr("Not set (centre)");
+                            color: Theme.text;
+                            font-size: Theme.font-caption;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        IconButton {
+                            width: 24px; height: 24px;
+                            icon: Icons.edit;
+                            quiet: true;
+                            tooltip: @tr("Set the focus point");
+                            clicked => { LibraryState.open-focus(); }
+                        }
+                    }
                     HorizontalLayout {
                         spacing: Theme.space-s;
                         Caption { text: @tr("Captured"); width: 80px; vertical-alignment: center; }
@@ -1255,7 +1308,17 @@ export component LibraryPage inherits Rectangle {
                 title: LibraryState.selected-count > 1 ? @tr("Add {} to timeline", LibraryState.selected-count) : @tr("Add to timeline");
                 activated => { LibraryState.add-selected-to-timeline(); }
             }
+            MenuItem {
+                title: @tr("Add as collage");
+                enabled: LibraryState.menu-can-collage;
+                activated => { LibraryState.add-selection-as-collage(); }
+            }
             MenuSeparator { }
+            MenuItem {
+                title: @tr("Focus point…");
+                enabled: LibraryState.menu-can-focus;
+                activated => { LibraryState.open-focus(); }
+            }
             Menu {
                 title: @tr("Tags");
                 for t in LibraryState.tags : MenuItem {
@@ -1359,5 +1422,129 @@ export component LibraryPage inherits Rectangle {
                 wrap: word-wrap;
             }
         }
+    }
+}
+
+
+/// The focus point of a photo over the photo itself
+/// (docs/ux/components/focus-editor.md): a crosshair and an ellipse. Press
+/// or drag on the photo to move the centre; the round handles on the right
+/// and bottom of the ellipse change its width and height. Arrow keys move
+/// the centre (Shift: further). All geometry is reported to the app as
+/// fractions of the photo; the app answers with the new values.
+export component FocusEditor inherits Rectangle {
+    in property <image> source;
+    in property <bool> has-image;
+    /// Width / height of the photo.
+    in property <float> aspect: 1.5;
+    /// Centre and ellipse size as fractions of the photo.
+    in property <float> fx: 0.5;
+    in property <float> fy: 0.5;
+    in property <float> fw: 0.3;
+    in property <float> fh: 0.3;
+    in property <string> label;
+    callback pointer(int, float, float);
+    callback nudge(float, float);
+    property <length> pic-w: min(root.width, root.height * root.aspect);
+    property <length> pic-h: self.pic-w / max(0.1, root.aspect);
+    property <length> pic-x: (root.width - self.pic-w) / 2;
+    property <length> pic-y: (root.height - self.pic-h) / 2;
+    property <length> cx: self.pic-x + root.fx * self.pic-w;
+    property <length> cy: self.pic-y + root.fy * self.pic-h;
+    property <length> ew: root.fw * self.pic-w;
+    property <length> eh: root.fh * self.pic-h;
+    background: Theme.surface-canvas;
+    border-radius: Theme.radius-m;
+    clip: true;
+    forward-focus: keys;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: @tr("{0} % from the left, {1} % from the top", round(root.fx * 100), round(root.fy * 100));
+    function to-x(x: length) -> float { return (x - root.pic-x) / max(1px, root.pic-w); }
+    function to-y(y: length) -> float { return (y - root.pic-y) / max(1px, root.pic-h); }
+    keys := FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow { root.nudge(event.modifiers.shift ? -0.1 : -0.01, 0); return accept; }
+            if event.text == Key.RightArrow { root.nudge(event.modifiers.shift ? 0.1 : 0.01, 0); return accept; }
+            if event.text == Key.UpArrow { root.nudge(0, event.modifiers.shift ? -0.1 : -0.01); return accept; }
+            if event.text == Key.DownArrow { root.nudge(0, event.modifiers.shift ? 0.1 : 0.01); return accept; }
+            return reject;
+        }
+    }
+    if root.has-image : Image {
+        x: root.pic-x;
+        y: root.pic-y;
+        width: root.pic-w;
+        height: root.pic-h;
+        source: root.source;
+        image-fit: fill;
+    }
+    move-touch := TouchArea {
+        x: root.pic-x;
+        y: root.pic-y;
+        width: root.pic-w;
+        height: root.pic-h;
+        mouse-cursor: MouseCursor.crosshair;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                keys.focus();
+                root.pointer(0, root.to-x(self.x + self.mouse-x), root.to-y(self.y + self.mouse-y));
+            }
+        }
+        moved => {
+            if self.pressed { root.pointer(0, root.to-x(self.x + self.mouse-x), root.to-y(self.y + self.mouse-y)); }
+        }
+    }
+    // The marked area: a tinted ellipse with an outline that reads on light
+    // and dark photos (dark halo under the light line). The path is drawn
+    // in pixels: a scaled viewbox would keep the circle's aspect.
+    for halo[k] in [true, false] : Path {
+        x: root.cx - root.ew / 2;
+        y: root.cy - root.eh / 2;
+        width: root.ew;
+        height: root.eh;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        commands: "M 0 \{self.height / 2px} A \{self.width / 2px} \{self.height / 2px} 0 1 1 \{self.width / 1px} \{self.height / 2px} A \{self.width / 2px} \{self.height / 2px} 0 1 1 0 \{self.height / 2px} Z";
+        fill: halo ? Theme.selection-tint : transparent;
+        stroke: halo ? Theme.badge-backdrop : Theme.text;
+        stroke-width: halo ? 4px : 2px;
+    }
+    // Crosshair at the centre.
+    Rectangle { x: root.cx - 8px; y: root.cy - 1px; width: 16px; height: 2px; background: Theme.text; }
+    Rectangle { x: root.cx - 1px; y: root.cy - 8px; width: 2px; height: 16px; background: Theme.text; }
+    // Size handles: 12 px dots in a 24 px hit area.
+    for handle[k] in [1, 2] : Rectangle {
+        x: (handle == 1 ? root.cx + root.ew / 2 : root.cx) - 12px;
+        y: (handle == 1 ? root.cy : root.cy + root.eh / 2) - 12px;
+        width: 24px;
+        height: 24px;
+        Rectangle {
+            x: 6px;
+            y: 6px;
+            width: 12px;
+            height: 12px;
+            border-radius: self.width / 2;
+            background: handle-touch.has-hover || handle-touch.pressed ? Theme.accent : Theme.text;
+            border-width: 1px;
+            border-color: Theme.badge-backdrop;
+        }
+        handle-touch := TouchArea {
+            mouse-cursor: handle == 1 ? MouseCursor.ew-resize : MouseCursor.ns-resize;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down { keys.focus(); }
+            }
+            moved => {
+                if self.pressed {
+                    root.pointer(handle, root.to-x(parent.x + self.mouse-x), root.to-y(parent.y + self.mouse-y));
+                }
+            }
+        }
+    }
+    if keys.has-focus : Rectangle {
+        border-radius: Theme.radius-m;
+        border-width: 2px;
+        border-color: Theme.focus-ring;
     }
 }

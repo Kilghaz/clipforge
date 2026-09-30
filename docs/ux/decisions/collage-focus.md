@@ -1,0 +1,109 @@
+# Collages and focus points — behaviour decisions
+
+The user wants to show several photos or videos at once as one element of
+the slideshow, choose how they are laid out and which picture goes where,
+and mark the important part of a photo so that cropping never cuts it
+(ADR-0015).
+
+References (read for the spec cards, URLs there): Spectrum ActionGroup and
+ColorSwatchPicker (layout picker), Fluent radio buttons and GridView
+keyboard, NN/G icon usability, NN/G drag and drop, NN/G direct
+manipulation, Fluent dialogs, Spectrum Dialog and Slider, NN/G modal vs
+non-modal dialogs. Cards: `components/collage-layout-picker.md`,
+`components/collage-slots.md`, `components/focus-editor.md`.
+
+## Making a collage
+
+- **From the timeline:** select 2–6 photo or video clips and choose "Make
+  collage" in the clip context menu or the Edit menu (Cmd/Ctrl+G). The
+  collage takes the place of the first selected clip and keeps its
+  transition and placement; the other selected clips go away. One undo
+  step. The item is disabled for fewer than 2, more than 6, or when a colour
+  card or a collage is selected.
+- **From the library:** select 2–6 photos or videos, context menu "Add as
+  collage". The collage is appended like "Add to timeline". Cloud files and
+  audio are skipped with the usual status message; if fewer than two
+  pictures remain nothing is added and the status line says why.
+- **Layout and order:** ClipForge picks the layout and cell order that crop
+  least for the pictures' shapes (portraits go into tall cells). The
+  duration is the project's photo duration, or the shortest video if that
+  is shorter.
+- **Split into clips** (inspector button, context menu, Shift+Cmd/Ctrl+G)
+  turns a collage back into one clip per picture at its place, the first
+  keeping the transition. One undo step.
+
+## Editing a collage (inspector)
+
+Shown when exactly one collage is selected; with several, the shared
+sections (duration, transition) still apply to all.
+
+- **Layout:** `CollageLayoutPicker` with the layouts for this number of
+  pictures; the chosen layout's name is shown as a caption under it (NN/G:
+  labels visible, not only in tooltips). One tab stop, arrow keys stop at
+  the ends (Fluent), Home / End.
+- **Pictures:** `CollageSlots`, a small copy of the frame with each cell's
+  thumbnail and number. Click a cell to pick it (accent ring, caption "Click
+  another picture to swap"), click another to swap them; click it again or
+  Escape to put it down. Dragging a cell onto another swaps too, with a
+  ghost of the picture under the pointer and a drop highlight. Keyboard:
+  ← ↑ go to the previous cell, → ↓ to the next (cell order is reading
+  order, which stays unambiguous in uneven layouts), Home / End, Space or
+  Enter picks and then swaps. Every swap is one `SetCollage`.
+- **Spacing:** `ChoiceGroup` None / Thin / Wide. **Background:**
+  `SwatchGroup` with the title card colours.
+- **Videos:** caption "Videos play from the start without sound. The
+  collage lasts at most {duration}." The duration slider stops there (the
+  command clamps; the slider shows the clamped value).
+- Framing, motion and audio sections hide for collage-only selections
+  (they do not apply).
+
+## Timeline
+
+- A collage clip shows its layout in miniature with each cell's thumbnail,
+  a type stripe in the new `collage` token and the footer "Collage · 4
+  pictures". Accessible name "Collage, 4 pictures, 4.0 s".
+- Trimming a collage changes its duration like a photo's and stops at the
+  shortest video.
+
+## Focus point (library)
+
+- **Where:** library context menu "Focus point…", enabled when exactly one
+  photo is selected (videos are not supported: a moving subject has no
+  single point). A dialog, because the edit needs a large picture that
+  neither the library panel nor the inspector can give, and because the
+  user asked for one; it is modal and short-lived (NN/G: modal for a
+  self-contained task).
+- **Dialog:** title "Focus point", one sentence of help, the photo fitted in
+  a canvas (turned as the library shows it), the focus drawn as a crosshair
+  with an ellipse; the area outside is darkened slightly so the marked part
+  reads. Click or drag anywhere on the photo moves the centre; round
+  handles on the right and bottom edge of the ellipse change its width and
+  height (24 px hit area, resize cursors). Two sliders "Area width" and
+  "Area height" (percent of the photo's shorter side) do the same.
+  New focus points start as a circle in the middle, a quarter of the
+  shorter side in radius.
+- **Keyboard:** the canvas has focus when the dialog opens; arrow keys move
+  the centre 1 % (Shift: 10 %), Enter saves, Escape cancels.
+- **Buttons:** Save (primary) and Cancel in the platform order. "Remove
+  focus point" is a text button in the body under the sliders (only when
+  one is set), so the Fluent button row keeps two buttons.
+- **Effect:** saved in the library (all projects); projects that use the
+  photo follow at once as one undo step (like a rotation fix); the preview
+  updates. A focus is used in collage cells and for "Fill frame".
+- **Library:** the details line of a single photo says "Focus point set".
+
+## Tests first
+
+- `editor_view::tests::a_collage_is_made_from_two_to_six_pictures_in_one_step`
+- `editor_view::tests::a_collage_splits_back_into_clips`
+- `editor_view::tests::collage_cells_swap_and_layouts_change_in_place`
+- `editor_view::tests::trimming_a_collage_stops_at_its_shortest_video`
+- `editor_view::tests::media_refs_carry_the_focus`
+- `library_view::tests::focus_edits_map_pointer_positions_through_the_rotation`
+- `ui::interaction` rows for the slot swap and the focus drag.
+
+## Scenes
+
+`populated` gains a collage clip; `collage` (inspector with a selected
+collage), `focus` (the dialog) and the gallery rows for the three new
+components.

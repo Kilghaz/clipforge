@@ -7,7 +7,9 @@
 //!
 //! Scenes: `empty`, `populated`, the export window (`export` with Advanced
 //! open, `export-running`, `export-done`, `export-small` scrolling),
-//! `export-background` (toolbar progress), `settings`, `narrow` (900 × 560)
+//! `export-background` (toolbar progress), `settings`, `narrow` (900 × 560),
+//! `collage` / `narrow-collage` (a selected collage), `focus` (the focus
+//! point dialog)
 //! and `gallery` (every component in every state, at 2× scale). Default is
 //! all of them, written to `target/screenshots/<scene>.png`.
 
@@ -77,6 +79,9 @@ const SCENES: &[&str] = &[
     "about",
     "project-settings",
     "library-list",
+    "collage",
+    "narrow-collage",
+    "focus",
     "gallery",
 ];
 
@@ -119,7 +124,7 @@ fn main() -> Result<()> {
         let path = out.join(format!("{scene}.png"));
         if scene == "gallery" {
             // 2× so 1 px details (borders, centring) are visible.
-            let (w, h, scale) = (1480, 2400, 2.0);
+            let (w, h, scale) = (1480, 5500, 2.0);
             window.dispatch_event(WindowEvent::ScaleFactorChanged {
                 scale_factor: scale,
             });
@@ -438,6 +443,9 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             focused: false,
             is_title,
             title_bg: slint::Color::from_rgb_u8(22, 44, 84),
+            is_collage: false,
+            cells: ModelRc::default(),
+            collage_bg: slint::Color::default(),
         });
         x += width - 40.0 + 4.0;
     }
@@ -747,6 +755,26 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             editor.set_selected_count(0);
             editor.set_music_fade_out(3.0);
         }
+        "collage" | "narrow-collage" => populate_collage(app, fixtures)?,
+        "focus" => {
+            let library = app.global::<LibraryState>();
+            library.set_focus_open(true);
+            library.set_focus_image(landscape.clone());
+            library.set_focus_has_image(true);
+            let size = landscape.size();
+            #[allow(clippy::cast_precision_loss)]
+            let aspect = size.width as f32 / size.height.max(1) as f32;
+            library.set_focus_aspect(aspect);
+            library.set_focus_x(0.62);
+            library.set_focus_y(0.42);
+            // Radii 18 % / 30 % of the shorter side (the height here).
+            library.set_focus_w(2.0 * 0.18 / aspect);
+            library.set_focus_h(0.6);
+            library.set_focus_rx_percent(18.0);
+            library.set_focus_ry_percent(30.0);
+            library.set_focus_had(true);
+            library.set_focus_name("IMG_4022.jpg".into());
+        }
         "title" => {
             // The opening colour card is selected: background, duration.
             editor.set_only_title_target(true);
@@ -758,6 +786,144 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
         _ => {}
     }
     Ok(())
+}
+
+/// A selected three-picture collage: timeline card, inspector section and a
+/// preview rendered by the real compositor (the portrait has a focus).
+fn populate_collage(app: &MainWindow, fixtures: &Path) -> Result<()> {
+    use clipforge_core::{Collage, CollageLayout, CollageSpacing};
+    use ui::{CollageCellView, CollageLayoutView};
+    let editor = app.global::<EditorState>();
+    let landscape = load(fixtures, "photo_landscape.jpg")?;
+    let portrait = load(fixtures, "photo_portrait.png")?;
+    let square = load(fixtures, "photo_square.tif")?;
+    let thumbs = [portrait, landscape, square];
+    let aspect = 16.0 / 9.0;
+    let fractions = |layout: CollageLayout, spacing: CollageSpacing| {
+        Collage::cell_rects(layout, spacing, 1000.0 * aspect, 1000.0)
+            .into_iter()
+            .map(|c| {
+                #[allow(clippy::cast_possible_truncation)]
+                CollageCellView {
+                    x: (c.x / (1000.0 * aspect)) as f32,
+                    y: (c.y / 1000.0) as f32,
+                    width: (c.width / (1000.0 * aspect)) as f32,
+                    height: (c.height / 1000.0) as f32,
+                    ..Default::default()
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let names = ["IMG_4022.jpg", "IMG_4023.jpg", "Clip 4.mov"];
+    let cells: Vec<CollageCellView> = fractions(CollageLayout::ThreeBigLeft, CollageSpacing::Thin)
+        .into_iter()
+        .zip(thumbs.iter().zip(names))
+        .enumerate()
+        .map(|(i, (c, (t, n)))| CollageCellView {
+            thumb: t.clone(),
+            has_thumb: true,
+            is_video: i == 2,
+            title: n.into(),
+            ..c
+        })
+        .collect();
+    // The timeline card of clip 1 becomes the collage.
+    let clips = editor.get_clips();
+    if let Some(mut row) = clips.row_data(1) {
+        row.is_collage = true;
+        row.moving = false;
+        row.cells = ModelRc::new(VecModel::from(cells.clone()));
+        row.collage_bg = slint::Color::from_rgb_u8(0, 0, 0);
+        row.duration_text = "0:06".into();
+        clips.set_row_data(1, row);
+    }
+    let layouts: Vec<CollageLayoutView> = CollageLayout::for_count(3)
+        .into_iter()
+        .map(|l| CollageLayoutView {
+            cells: ModelRc::new(VecModel::from(fractions(l, CollageSpacing::None))),
+            kind: i32::try_from(CollageLayout::ALL.iter().position(|k| *k == l).unwrap_or(0))
+                .unwrap_or(0),
+        })
+        .collect();
+    editor.set_has_collage_target(true);
+    editor.set_collage_layouts(ModelRc::new(VecModel::from(layouts)));
+    editor.set_collage_layout_index(1);
+    editor.set_collage_cells(ModelRc::new(VecModel::from(cells)));
+    editor.set_collage_bg(slint::Color::from_rgb_u8(0, 0, 0));
+    editor.set_collage_spacing_index(1);
+    editor.set_collage_background_index(0);
+    editor.set_collage_limit_text("0:06".into());
+    editor.set_can_split_collage(true);
+    editor.set_only_title_target(true);
+    editor.set_has_photo_target(false);
+    editor.set_duration_seconds(6.0);
+    editor.set_preview(render_collage(fixtures)?);
+    editor.set_preview_texts(ModelRc::default());
+    Ok(())
+}
+
+/// The collage of `populate_collage` rendered by the CPU compositor.
+fn render_collage(fixtures: &Path) -> Result<slint::Image> {
+    use clipforge_core::{
+        Clip, Collage, CollageLayout, CollageSpacing, Command, Focus, MediaId, MediaRef, Project,
+        RefKind, Ticks,
+    };
+    use clipforge_render::source::MapProvider;
+    use clipforge_render::{Compositor, RenderQuality, SourceImage};
+    let mut provider = MapProvider::default();
+    let mut refs = Vec::new();
+    for (name, focus) in [
+        ("photo_portrait.png", Some(Focus::at(5_000, 3_000))),
+        ("photo_landscape.jpg", None),
+        ("photo_square.tif", None),
+    ] {
+        let img = image::open(fixtures.join(name))?.to_rgba8();
+        let (w, h) = img.dimensions();
+        let id = MediaId::new();
+        provider.images.insert(
+            id,
+            SourceImage {
+                width: w,
+                height: h,
+                rgba: std::sync::Arc::new(img.into_raw()),
+            },
+        );
+        refs.push(MediaRef {
+            id,
+            kind: RefKind::Photo,
+            path: "/fixture".into(),
+            fingerprint_hash: 1,
+            size: 1,
+            pixel_size: Some((w, h)),
+            duration: None,
+            captured_at_ms: None,
+            hdr: false,
+            name: name.into(),
+            rotate: Default::default(),
+            focus,
+        });
+    }
+    let collage = Collage {
+        layout: CollageLayout::ThreeBigLeft,
+        slots: refs.iter().map(|r| r.id).collect(),
+        background: clipforge_core::project::TitleBackground::Black,
+        spacing: CollageSpacing::Thin,
+    };
+    let mut project = Project::new();
+    Command::InsertClips {
+        entries: vec![(0, Clip::collage(collage, Ticks::from_seconds(6)))],
+        media: refs,
+    }
+    .apply(&mut project)
+    .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let frame =
+        Compositor::new().render(&project, Ticks::SECOND, RenderQuality::Preview, &provider);
+    let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+        &frame.rgba,
+        frame.width,
+        frame.height,
+    );
+    Ok(slint::Image::from_rgba8(buffer))
 }
 
 fn save_png(path: &Path, w: u32, h: u32, pixels: &[Rgb8Pixel]) -> Result<()> {

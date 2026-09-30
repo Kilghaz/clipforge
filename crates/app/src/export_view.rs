@@ -175,7 +175,7 @@ pub(crate) fn media_in_use(project: &Project) -> Vec<&std::path::Path> {
     let ids: std::collections::BTreeSet<_> = project
         .clips
         .iter()
-        .map(|c| c.media)
+        .flat_map(clipforge_core::Clip::media_ids)
         .chain(project.music.songs.iter().map(|s| s.media))
         .collect();
     ids.iter()
@@ -342,6 +342,33 @@ mod tests {
         );
         let paths = media_in_use(&p);
         assert_eq!(paths, [std::path::Path::new("/v.mov")]);
+        // Pictures inside a collage count as well.
+        let photo = MediaId::new();
+        p.media.insert(
+            photo,
+            MediaRef {
+                path: "/in-collage.jpg".into(),
+                id: photo,
+                kind: clipforge_core::RefKind::Photo,
+                duration: None,
+                ..p.media.values().next().unwrap().clone()
+            },
+        );
+        let video = p.clips[0].media;
+        p.clips.push(clipforge_core::Clip::collage(
+            clipforge_core::Collage {
+                layout: clipforge_core::CollageLayout::TwoSideBySide,
+                slots: vec![photo, video],
+                background: Default::default(),
+                spacing: Default::default(),
+            },
+            Ticks::SECOND,
+        ));
+        let paths = media_in_use(&p);
+        assert!(
+            paths.contains(&std::path::Path::new("/in-collage.jpg")),
+            "{paths:?}"
+        );
     }
 
     #[test]

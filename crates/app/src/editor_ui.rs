@@ -34,6 +34,7 @@ use crate::reentry::run_or_defer;
 use crate::session;
 use crate::ui::{EditorState, ExportState, ExportWindow, MainWindow, TimelineClip};
 
+mod collage;
 mod music_titles;
 mod texts;
 
@@ -217,6 +218,8 @@ struct Inner {
     editing_text: Option<clipforge_core::TextId>,
     /// Keyboard focus on the text lane.
     text_focus: Option<clipforge_core::TextId>,
+    /// The collage the inspector shows (a new one drops a picked cell).
+    collage_shown: Option<clipforge_core::ClipId>,
     /// Lays texts out for hit boxes on the preview; created on first use
     /// (the font catalogue loads in the background at start-up).
     text_measure: std::cell::OnceCell<clipforge_render::text::TextRenderer>,
@@ -356,6 +359,7 @@ impl EditorController {
             drag_from: None,
             shifted: None,
             transition_drag: None,
+            collage_shown: None,
             trim: None,
             export: None,
             last_export: None,
@@ -609,6 +613,16 @@ impl EditorController {
         on!(on_music_loop_changed, |i, on| i.music_loop(on));
         on!(on_music_duck_changed, |i, on| i.music_duck(on));
         on!(on_fit_to_music, |i| i.fit_to_music());
+        on!(on_collage_layout_changed, |i, idx| i
+            .collage_layout_changed(idx));
+        on!(on_collage_swap, |i, a, b| i.collage_swap(a, b));
+        on!(on_collage_drop, |i, from, x, y| i.collage_drop(from, x, y));
+        on!(on_collage_spacing_changed, |i, idx| i
+            .collage_spacing_changed(idx));
+        on!(on_collage_background_changed, |i, idx| i
+            .collage_background_changed(idx));
+        on!(on_make_collage, |i| i.make_collage());
+        on!(on_split_collage, |i| i.split_collage());
 
         let timer = Timer::default();
         {
@@ -633,6 +647,12 @@ impl EditorController {
     pub(crate) fn add_media_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
         let inner = Rc::clone(&self.inner);
         Rc::new(move |ids| run_or_defer(&inner, move |i| i.add_media(&ids)))
+    }
+
+    /// Library "Add as collage".
+    pub(crate) fn add_collage_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
+        let inner = Rc::clone(&self.inner);
+        Rc::new(move |ids| run_or_defer(&inner, move |i| i.add_collage(&ids)))
     }
 
     /// Drag hover from the library: `Some(x)` in strip content pixels shows
@@ -810,7 +830,7 @@ impl Inner {
             .project
             .clips
             .iter()
-            .map(|c| c.media)
+            .flat_map(clipforge_core::Clip::media_ids)
             .chain(self.project.music.songs.iter().map(|s| s.media))
             .collect();
         hook(used);
@@ -1373,6 +1393,10 @@ impl Inner {
             .clips
             .iter()
             .map(|c| {
+                if c.is_collage() {
+                    // A collage stops at its shortest video.
+                    return self.project.collage_limit(c);
+                }
                 c.is_video()
                     .then(|| self.project.media.get(&c.media).and_then(|m| m.duration))
                     .flatten()
@@ -1854,7 +1878,7 @@ impl Inner {
             },
             bytes,
         );
-        if self.project.clips.iter().any(|c| c.media == id) {
+        if self.project.clips.iter().any(|c| c.uses(id)) {
             self.preview_dirty = true;
         }
     }
@@ -1881,10 +1905,24 @@ impl Inner {
         let overlays = self.display_overlays(&clips, &boxes);
         let thumbs: Vec<Option<slint::Image>> = clips
             .iter()
-            .map(|c| (!c.is_title()).then(|| self.strip_thumb(c.media)).flatten())
+            .map(|c| {
+                (!c.is_title() && !c.is_collage())
+                    .then(|| self.strip_thumb(c.media))
+                    .flatten()
+            })
+            .collect();
+        let cells: Vec<Vec<crate::ui::CollageCellView>> = clips
+            .iter()
+            .map(|c| {
+                c.as_collage()
+                    .map(|col| self.collage_cells(col))
+                    .unwrap_or_default()
+            })
             .collect();
         let mut rows = Vec::with_capacity(clips.len());
-        for (i, ((clip, b), thumb)) in clips.iter().zip(&boxes).zip(thumbs).enumerate() {
+        for (i, (((clip, b), thumb), cells)) in
+            clips.iter().zip(&boxes).zip(thumbs).zip(cells).enumerate()
+        {
             rows.push(TimelineClip {
                 index: i32::try_from(i).unwrap_or(0),
                 id: SharedString::from(clip.id.to_string()),
@@ -1915,6 +1953,9 @@ impl Inner {
                     }
                     _ => slint::Color::default(),
                 },
+                is_collage: clip.is_collage(),
+                cells: ModelRc::new(VecModel::from(cells)),
+                collage_bg: collage::collage_bg(clip),
             });
         }
         // Reuse the model in place to avoid flicker.
@@ -1931,6 +1972,7 @@ impl Inner {
             s.set_clip_count(i32::try_from(self.project.clips.len()).unwrap_or(0));
         }
         self.sync_inspector();
+        self.sync_collage();
         self.sync_transport();
         self.sync_music();
         self.sync_texts();

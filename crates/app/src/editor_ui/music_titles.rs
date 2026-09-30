@@ -375,7 +375,13 @@ impl Inner {
             .filter(|c| c.is_title())
             .collect();
         s.set_has_title_target(!titles.is_empty());
-        s.set_only_title_target(!titles.is_empty() && titles.len() == all.len());
+        // "Title" here means "a card without framing": colour cards and
+        // collages (Duration instead of Photo duration, no Framing).
+        let cards = all
+            .iter()
+            .filter(|&&i| self.project.clips[i].is_title() || self.project.clips[i].is_collage())
+            .count();
+        s.set_only_title_target(cards > 0 && cards == all.len());
         if let Some(clipforge_core::ClipSource::Title { background, .. }) =
             titles.first().map(|c| &c.source)
         {

@@ -1287,3 +1287,142 @@ msgstr "Projekteinstellungen…"
 
 msgid "Project settings"
 msgstr "Projekteinstellungen"
+
+# Collages and focus points (docs/ux/decisions/collage-focus.md)
+msgid "Focus point"
+msgstr "Fokuspunkt"
+
+msgid "Set"
+msgstr "Gesetzt"
+
+msgid "Not set (centre)"
+msgstr "Nicht gesetzt (Mitte)"
+
+msgid "Set the focus point"
+msgstr "Fokuspunkt setzen"
+
+msgid "Add as collage"
+msgstr "Als Collage hinzufügen"
+
+msgid "Focus point…"
+msgstr "Fokuspunkt…"
+
+msgid "{0} % from the left, {1} % from the top"
+msgstr "{0} % von links, {1} % von oben"
+
+msgid "Collage, {} pictures"
+msgstr "Collage, {} Bilder"
+
+msgid "Collage · {} pictures"
+msgstr "Collage · {} Bilder"
+
+msgid "Make collage"
+msgstr "Collage erstellen"
+
+msgid "Split into clips"
+msgstr "In Clips aufteilen"
+
+msgid "Picture {0}: {1}"
+msgstr "Bild {0}: {1}"
+
+msgid "Collage"
+msgstr "Collage"
+
+msgid "Layout"
+msgstr "Anordnung"
+
+msgid "Collage layout"
+msgstr "Anordnung der Collage"
+
+msgid "Side by side"
+msgstr "Nebeneinander"
+
+msgid "Stacked"
+msgstr "Übereinander"
+
+msgid "Large left"
+msgstr "Groß links"
+
+msgid "Three columns"
+msgstr "Drei Spalten"
+
+msgid "Large top"
+msgstr "Groß oben"
+
+msgid "Three rows"
+msgstr "Drei Zeilen"
+
+msgid "Grid"
+msgstr "Raster"
+
+msgid "Four columns"
+msgstr "Vier Spalten"
+
+msgid "Two over three"
+msgstr "Zwei über drei"
+
+msgid "Three over two"
+msgstr "Drei über zwei"
+
+msgid "Grid, three across"
+msgstr "Raster, drei nebeneinander"
+
+msgid "Grid, two across"
+msgstr "Raster, zwei nebeneinander"
+
+msgid "Large corner"
+msgstr "Groß in der Ecke"
+
+msgid "Pictures"
+msgstr "Bilder"
+
+msgid "Collage pictures"
+msgstr "Bilder der Collage"
+
+msgid "Click another picture to swap them, or the same one to put it back."
+msgstr "Auf ein anderes Bild klicken, um beide zu tauschen, oder erneut auf dasselbe, um es abzulegen."
+
+msgid "Click a picture, then another, to swap them. You can also drag one onto another."
+msgstr "Erst ein Bild, dann ein anderes anklicken, um sie zu tauschen. Oder ein Bild auf ein anderes ziehen."
+
+msgid "Spacing"
+msgstr "Abstand"
+
+msgid "Spacing between pictures"
+msgstr "Abstand zwischen den Bildern"
+
+msgid "Thin"
+msgstr "Schmal"
+
+msgid "Wide"
+msgstr "Breit"
+
+msgid "Collage background"
+msgstr "Hintergrund der Collage"
+
+msgid "Videos play from the start without sound. The collage lasts at most {}."
+msgstr "Videos laufen von Anfang an und ohne Ton. Die Collage dauert höchstens {}."
+
+msgid "A collage needs 2 to 6 photos or videos."
+msgstr "Eine Collage braucht 2 bis 6 Fotos oder Videos."
+
+msgid "Make collage from selected clips"
+msgstr "Collage aus ausgewählten Clips erstellen"
+
+msgid "Split collage into clips"
+msgstr "Collage in Clips aufteilen"
+
+msgid "Click the most important part of \"{}\". The marked area stays visible when the photo is cropped, for example in a collage."
+msgstr "Den wichtigsten Teil von „{}“ anklicken. Der markierte Bereich bleibt sichtbar, wenn das Foto zugeschnitten wird, zum Beispiel in einer Collage."
+
+msgid "Area width"
+msgstr "Breite des Bereichs"
+
+msgid "Area height"
+msgstr "Höhe des Bereichs"
+
+msgid "Sizes are shares of the photo's shorter side. Arrow keys move the point."
+msgstr "Größen beziehen sich auf die kürzere Seite des Fotos. Pfeiltasten verschieben den Punkt."
+
+msgid "Remove focus point"
+msgstr "Fokuspunkt entfernen"
