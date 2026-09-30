@@ -44,6 +44,9 @@ pub(super) struct TextDrag {
     start: (f32, f32),
     originals: Vec<(usize, TextItem)>,
     current: Vec<(usize, TextItem)>,
+    /// The pointer has moved past the drag threshold (a click with a
+    /// little jitter changes nothing).
+    live: bool,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -266,6 +269,7 @@ impl Inner {
             start: (x, lane as f32),
             current: originals.clone(),
             originals,
+            live: false,
         });
         if let Some(t) = self.project.texts.get(index)
             && !t.visible_at(self.playhead)
@@ -283,6 +287,12 @@ impl Inner {
         let DragKind::Lane(gesture) = drag.kind else {
             return;
         };
+        #[allow(clippy::cast_possible_truncation)]
+        let same_lane = lane == drag.start.1 as i32;
+        if !drag.live && same_lane && (x - drag.start.0).abs() < editor_view::DRAG_THRESHOLD {
+            return;
+        }
+        drag.live = true;
         let boxes = layout(&self.project.clips, self.pps);
         let clips = &self.project.clips;
         let dt = editor_view::time_at_x(clips, &boxes, x)
@@ -342,6 +352,7 @@ impl Inner {
             start: (nx, ny),
             current: originals.clone(),
             originals,
+            live: false,
         });
         self.sync_all();
     }

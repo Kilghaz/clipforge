@@ -137,6 +137,12 @@ impl Inner {
 
     pub(super) fn new_project(&mut self) {
         self.save_managed();
+        self.discard_project();
+    }
+
+    /// Starts an empty project without saving the open one (its file was
+    /// just deleted in the browser: saving would bring it back).
+    pub(super) fn discard_project(&mut self) {
         self.project = Project::new();
         self.history.clear();
         self.selection.clear();

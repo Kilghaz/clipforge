@@ -90,6 +90,10 @@ struct Inner {
     add_to_collage: Option<CollageDropHook>,
     /// Editor hook: a library drag is over the collage canvas.
     collage_hover: Option<Rc<dyn Fn(bool)>>,
+    /// When the status line started showing a result (import done,
+    /// download done, rescan); it goes back to the selection count after
+    /// `RESULT_VISIBLE` or on the next selection change.
+    result_since: Option<Instant>,
     /// The focus point window is open for this photo.
     focus_edit: Option<focus::FocusEdit>,
     /// The focus point window (created hidden at start).
@@ -105,6 +109,9 @@ struct Marquee {
     base: std::collections::HashSet<MediaId>,
     additive: bool,
 }
+
+/// How long an import or download result stays in the status line.
+const RESULT_VISIBLE: Duration = Duration::from_secs(8);
 
 /// Callback that adds library items to the selected collage, before the
 /// cell at a canvas point (fractions) or at the end.
@@ -158,6 +165,7 @@ impl LibraryController {
             collage_hover: None,
             focus_edit: None,
             focus_window: None,
+            result_since: None,
         }));
         let focus_window = focus::create_window(&inner);
         inner.borrow_mut().focus_window = focus_window;
@@ -357,6 +365,7 @@ impl LibraryController {
                     return;
                 };
                 i.poll_width();
+                i.expire_result();
                 i.pump_events();
                 if i.dirty && i.last_refresh.elapsed() >= REFRESH_INTERVAL {
                     i.refresh();
@@ -801,6 +810,27 @@ impl Inner {
         }
     }
 
+    /// Result messages (status kinds 3, 5, 6, 7) give way to the selection
+    /// count after a while.
+    fn expire_result(&mut self) {
+        if self
+            .result_since
+            .is_some_and(|t| t.elapsed() >= RESULT_VISIBLE)
+        {
+            self.clear_result();
+        }
+    }
+
+    pub(super) fn clear_result(&mut self) {
+        self.result_since = None;
+        if let Some(w) = self.state() {
+            let s = w.global::<LibraryState>();
+            if s.get_status_kind() >= 3 && s.get_status_kind() != 4 {
+                s.set_status_kind(0);
+            }
+        }
+    }
+
     fn pump_events(&mut self) {
         let events: Vec<LibraryEvent> = self.library.events().try_iter().collect();
         if events.is_empty() {
@@ -829,6 +859,7 @@ impl Inner {
                     debug!(added, missing, found, "rescan finished");
                     if added + missing > 0 {
                         s.set_status_kind(7);
+                        self.result_since = Some(Instant::now());
                         s.set_rescan_added(to_i32(added));
                         s.set_rescan_missing(to_i32(missing));
                     }
@@ -841,6 +872,7 @@ impl Inner {
                 } => {
                     debug!(added, existing, failed, "import finished");
                     s.set_status_kind(3);
+                    self.result_since = Some(Instant::now());
                     s.set_import_added(to_i32(added));
                     s.set_import_existing(to_i32(existing));
                     self.dirty = true;
@@ -881,6 +913,7 @@ impl Inner {
                     cancelled,
                 } => {
                     s.set_status_kind(if cancelled { 6 } else { 5 });
+                    self.result_since = Some(Instant::now());
                     s.set_download_files_done(to_i32(downloaded));
                     s.set_download_failed(to_i32(failed));
                     self.download = None;

@@ -187,7 +187,6 @@ export global EditorState {
 
     // Project
     in-out property <string> project-title;
-    in-out property <bool> dirty;
     in-out property <bool> can-undo;
     in-out property <bool> can-redo;
     in-out property <int> aspect-index;
@@ -2181,7 +2180,7 @@ export component EditorPage inherits Rectangle {
                             clicked => { Shell.library-visible = !Shell.library-visible; }
                         }
                         BodyText {
-                            text: EditorState.project-title + (EditorState.dirty ? " •" : "");
+                            text: EditorState.project-title;
                             horizontal-stretch: 1;
                             horizontal-alignment: center;
                             min-width: 0;

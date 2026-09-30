@@ -159,6 +159,8 @@ struct Inner {
     drag: Option<(usize, bool)>,
     /// Pointer x of the first move of a clip drag.
     drag_from: Option<f32>,
+    /// The clip drag passed the threshold (`DRAG_THRESHOLD`).
+    drag_live: bool,
     /// A single clip moved within its free space (in place), shown live.
     shifted: Option<Vec<clipforge_core::Clip>>,
     /// Transition line drag in progress.
@@ -260,7 +262,9 @@ impl EditorController {
         if crashed {
             let report = session::latest_crash_report(&dirs.data, saved_at_ms);
             state.set_recovered_visible(true);
-            state.set_recovered_work(recovered_work);
+            // Only when a project actually came back (an empty session makes
+            // the browser show instead).
+            state.set_recovered_work(recovered_work && !startup_browser);
             state.set_crash_report_available(report.is_some());
             if let Some(path) = report {
                 state.on_show_crash_report(move || {
@@ -328,6 +332,7 @@ impl EditorController {
             status_since: None,
             drag: None,
             drag_from: None,
+            drag_live: false,
             shifted: None,
             transition_drag: None,
             collage_shown: None,
@@ -719,8 +724,7 @@ impl EditorController {
             deleted: Rc::new(move |path| {
                 run_or_defer(&forget, move |i| {
                     if i.project_path.as_deref() == Some(path.as_path()) {
-                        i.project_path = None;
-                        i.new_project();
+                        i.discard_project();
                     }
                 });
             }),
@@ -1666,8 +1670,6 @@ impl Inner {
         };
         s.set_project_title(title.into());
         self.sync_project_settings();
-        // Saved automatically (ADR-0014): no "unsaved" dot.
-        s.set_dirty(false);
         s.set_can_undo(self.history.can_undo());
         s.set_can_redo(self.history.can_redo());
         self.export_refresh();

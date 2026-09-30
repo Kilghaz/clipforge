@@ -13,6 +13,20 @@ use clipforge_core::{Clip, ClipId, Command, MediaRef, Project, RefKind, Ticks};
 use clipforge_library::{MediaRecord, ProbeState};
 use clipforge_media::MediaKind;
 
+/// Pixels the pointer must move before a press on a clip or text becomes
+/// a drag (a click with a little jitter must not move anything).
+pub(crate) const DRAG_THRESHOLD: f32 = 4.0;
+
+/// `dt` rounded to whole frames of `rate` (moves never create sub-frame
+/// gaps or overlaps).
+#[must_use]
+pub(crate) fn whole_frames(dt: Ticks, rate: clipforge_core::FrameRate) -> Ticks {
+    let frame = rate.frame_duration().flicks().max(1);
+    let n = (dt.flicks() as f64 / frame as f64).round();
+    #[allow(clippy::cast_possible_truncation)]
+    Ticks::from_flicks(n as i64 * frame)
+}
+
 /// Default zoom.
 pub(crate) const DEFAULT_PIXELS_PER_SECOND: f32 = 40.0;
 
@@ -1444,5 +1458,20 @@ mod tests {
         assert_eq!(e[0].1.kind, TransitionKind::WipeLeft);
         assert_eq!(e[1].1.kind, TransitionKind::Zoom);
         assert!(e.iter().all(|(_, t)| t.duration == Ticks::from_millis(500)));
+    }
+
+    #[test]
+    fn moves_snap_to_whole_frames() {
+        let rate = clipforge_core::FrameRate::default();
+        let frame = rate.frame_duration();
+        assert_eq!(
+            whole_frames(Ticks::from_flicks(frame.flicks() / 3), rate),
+            Ticks::ZERO
+        );
+        assert_eq!(
+            whole_frames(frame + Ticks::from_flicks(frame.flicks() * 2 / 3), rate),
+            frame * 2
+        );
+        assert_eq!(whole_frames(Ticks::ZERO - frame, rate), Ticks::ZERO - frame);
     }
 }
