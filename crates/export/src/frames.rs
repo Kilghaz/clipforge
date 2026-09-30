@@ -160,20 +160,7 @@ mod tests {
             provider
                 .images
                 .insert(id, SourceImage::solid(16, 9, [i as u8 * 40, 0, 0]));
-            media.push(MediaRef {
-                id,
-                kind: RefKind::Photo,
-                path: "/p".into(),
-                fingerprint_hash: 1,
-                size: 1,
-                pixel_size: None,
-                duration: None,
-                captured_at_ms: None,
-                hdr: false,
-                name: "p".into(),
-                rotate: Default::default(),
-                focus: None,
-            });
+            media.push(MediaRef::new(id, RefKind::Photo, "/p"));
             let mut clip = Clip::photo(id, Ticks::from_seconds(*s));
             if dissolve && i > 0 {
                 clip.transition_in = Transition {

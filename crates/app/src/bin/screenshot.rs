@@ -930,18 +930,10 @@ fn render_collage(fixtures: &Path) -> Result<slint::Image> {
             },
         );
         refs.push(MediaRef {
-            id,
-            kind: RefKind::Photo,
-            path: "/fixture".into(),
-            fingerprint_hash: 1,
-            size: 1,
             pixel_size: Some((w, h)),
-            duration: None,
-            captured_at_ms: None,
-            hdr: false,
             name: name.into(),
-            rotate: Default::default(),
             focus,
+            ..MediaRef::new(id, RefKind::Photo, "/fixture")
         });
     }
     let collage = Collage {
@@ -1002,18 +994,9 @@ fn render_preview(fixtures: &Path, hide_first: bool) -> Result<(slint::Image, Ve
     );
     let mut project = Project::new();
     let media = MediaRef {
-        id,
-        kind: RefKind::Photo,
-        path: "/fixture".into(),
-        fingerprint_hash: 1,
-        size: 1,
         pixel_size: Some((w, h)),
-        duration: None,
-        captured_at_ms: None,
-        hdr: false,
         name: "photo_landscape.jpg".into(),
-        rotate: Default::default(),
-        focus: None,
+        ..MediaRef::new(id, RefKind::Photo, "/fixture")
     };
     Command::InsertClips {
         entries: vec![(0, Clip::photo(id, Ticks::from_seconds(8)))],

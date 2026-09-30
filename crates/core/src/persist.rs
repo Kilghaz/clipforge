@@ -229,18 +229,9 @@ mod tests {
         p.media.insert(
             id,
             crate::project::MediaRef {
-                id,
-                kind: crate::project::RefKind::Video,
-                path: "/v.mov".into(),
-                fingerprint_hash: 1,
-                size: 1,
-                pixel_size: None,
                 duration: Some(Ticks::SECOND),
-                captured_at_ms: None,
-                hdr: false,
                 name: "v".into(),
-                rotate: Default::default(),
-                focus: None,
+                ..MediaRef::new(id, crate::project::RefKind::Video, "/v.mov")
             },
         );
         let mut clip = crate::Clip::video(id, Ticks::SECOND);
@@ -285,18 +276,11 @@ mod tests {
         let mut p = Project::new();
         p.name = "Holiday".into();
         let m = MediaRef {
-            id: MediaId::new(),
-            kind: RefKind::Photo,
-            path: "/photos/a.jpg".into(),
             fingerprint_hash: 42,
             size: 1234,
             pixel_size: Some((4032, 3024)),
-            duration: None,
             captured_at_ms: Some(1_700_000_000_000),
-            hdr: false,
-            name: "a.jpg".into(),
-            rotate: Default::default(),
-            focus: None,
+            ..MediaRef::new(MediaId::new(), RefKind::Photo, "/photos/a.jpg")
         };
         let unused = MediaRef {
             id: MediaId::new(),

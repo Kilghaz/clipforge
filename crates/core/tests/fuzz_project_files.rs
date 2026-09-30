@@ -17,18 +17,12 @@ use serde_json::Value;
 
 fn media(kind: RefKind, duration: Option<Ticks>) -> MediaRef {
     MediaRef {
-        id: MediaId::new(),
-        kind,
-        path: "/m/file".into(),
         fingerprint_hash: 7,
         size: 7,
         pixel_size: Some((1600, 900)),
         duration,
         captured_at_ms: Some(1_700_000_000_000),
-        hdr: false,
-        name: "file".into(),
-        rotate: Default::default(),
-        focus: None,
+        ..MediaRef::new(MediaId::new(), kind, "/m/file")
     }
 }
 

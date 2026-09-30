@@ -52,18 +52,8 @@ fn gradient(w: u32, h: u32, tint: u8) -> SourceImage {
 
 fn media(id: MediaId, kind: RefKind) -> MediaRef {
     MediaRef {
-        id,
-        kind,
-        path: "/m".into(),
-        fingerprint_hash: 1,
-        size: 1,
-        pixel_size: None,
         duration: (kind == RefKind::Video).then(|| Ticks::from_seconds(10)),
-        captured_at_ms: None,
-        hdr: false,
-        name: "m".into(),
-        rotate: Default::default(),
-        focus: None,
+        ..MediaRef::new(id, kind, "/m")
     }
 }
 

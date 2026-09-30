@@ -399,20 +399,7 @@ mod tests {
     use clipforge_core::{Command, Resolution};
 
     fn media_ref(id: MediaId) -> MediaRef {
-        MediaRef {
-            id,
-            kind: RefKind::Photo,
-            path: "/p".into(),
-            fingerprint_hash: 1,
-            size: 1,
-            pixel_size: None,
-            duration: None,
-            captured_at_ms: None,
-            hdr: false,
-            name: "p".into(),
-            rotate: Default::default(),
-            focus: None,
-        }
+        MediaRef::new(id, RefKind::Photo, "/p")
     }
 
     /// Two 3-second photos: red 4:3 and blue 16:9.

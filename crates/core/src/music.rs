@@ -336,18 +336,8 @@ mod tests {
 
     fn media(kind: RefKind, secs: Option<i64>) -> MediaRef {
         MediaRef {
-            id: MediaId::new(),
-            kind,
-            path: "/m".into(),
-            fingerprint_hash: 1,
-            size: 1,
-            pixel_size: None,
             duration: secs.map(Ticks::from_seconds),
-            captured_at_ms: None,
-            hdr: false,
-            name: "m".into(),
-            rotate: Default::default(),
-            focus: None,
+            ..MediaRef::new(MediaId::new(), kind, "/m")
         }
     }
 

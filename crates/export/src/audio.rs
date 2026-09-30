@@ -379,18 +379,9 @@ mod tests {
         for (i, s) in secs.iter().enumerate() {
             let id = MediaId::new();
             media.push(MediaRef {
-                id,
-                kind: RefKind::Video,
-                path: "/v".into(),
-                fingerprint_hash: 1,
-                size: 1,
                 pixel_size: Some((16, 9)),
                 duration: Some(Ticks::from_seconds(*s)),
-                captured_at_ms: None,
-                hdr: false,
-                name: "v".into(),
-                rotate: Default::default(),
-                focus: None,
+                ..MediaRef::new(id, RefKind::Video, "/v")
             });
             let mut c = Clip::video(id, Ticks::from_seconds(*s));
             if i > 0 && dissolve_ms > 0 {
@@ -493,18 +484,8 @@ mod tests {
 
     fn audio_ref(secs: i64) -> MediaRef {
         MediaRef {
-            id: MediaId::new(),
-            kind: RefKind::Audio,
-            path: "/a".into(),
-            fingerprint_hash: 1,
-            size: 1,
-            pixel_size: None,
             duration: Some(Ticks::from_seconds(secs)),
-            captured_at_ms: None,
-            hdr: false,
-            name: "a".into(),
-            rotate: Default::default(),
-            focus: None,
+            ..MediaRef::new(MediaId::new(), RefKind::Audio, "/a")
         }
     }
 

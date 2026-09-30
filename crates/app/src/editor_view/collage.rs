@@ -311,18 +311,9 @@ mod tests {
 
     fn pic(kind: RefKind, size: (u32, u32), secs: Option<i64>) -> MediaRef {
         MediaRef {
-            id: MediaId::new(),
-            kind,
-            path: "/p".into(),
-            fingerprint_hash: 1,
-            size: 1,
             pixel_size: Some(size),
             duration: secs.map(Ticks::from_seconds),
-            captured_at_ms: None,
-            hdr: false,
-            name: "p".into(),
-            rotate: Default::default(),
-            focus: None,
+            ..MediaRef::new(MediaId::new(), kind, "/p")
         }
     }
 

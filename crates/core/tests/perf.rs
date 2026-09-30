@@ -19,18 +19,16 @@ use clipforge_core::{
 
 fn media(kind: RefKind, duration: Option<Ticks>) -> MediaRef {
     MediaRef {
-        id: MediaId::new(),
-        kind,
-        path: "/Users/someone/Pictures/2024/Summer/IMG_0001.HEIC".into(),
         fingerprint_hash: 7,
         size: 7,
         pixel_size: Some((4032, 3024)),
         duration,
         captured_at_ms: Some(1_720_000_000_000),
-        hdr: false,
-        name: "IMG_0001.HEIC".into(),
-        rotate: Default::default(),
-        focus: None,
+        ..MediaRef::new(
+            MediaId::new(),
+            kind,
+            "/Users/someone/Pictures/2024/Summer/IMG_0001.HEIC",
+        )
     }
 }
 

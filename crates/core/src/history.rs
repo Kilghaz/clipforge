@@ -151,20 +151,7 @@ mod tests {
 
     fn seeded() -> Project {
         let mut p = Project::new();
-        let m = MediaRef {
-            id: MediaId::new(),
-            kind: RefKind::Photo,
-            path: "/a".into(),
-            fingerprint_hash: 1,
-            size: 1,
-            pixel_size: None,
-            duration: None,
-            captured_at_ms: None,
-            hdr: false,
-            name: "a".into(),
-            rotate: Default::default(),
-            focus: None,
-        };
+        let m = MediaRef::new(MediaId::new(), RefKind::Photo, "/a");
         let clips = (0..3)
             .map(|i| (i, Clip::photo(m.id, Ticks::from_seconds(2))))
             .collect();

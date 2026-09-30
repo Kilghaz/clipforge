@@ -1053,18 +1053,8 @@ mod tests {
         p.settings.default_photo_duration = Ticks::from_seconds(7);
         p.settings.default_fit = clipforge_core::Fit::Cover;
         let r = MediaRef {
-            id: MediaId::new(),
-            kind: RefKind::Photo,
-            path: "/a".into(),
-            fingerprint_hash: 1,
-            size: 1,
             pixel_size: Some((10, 10)),
-            duration: None,
-            captured_at_ms: None,
-            hdr: false,
-            name: "a".into(),
-            rotate: Default::default(),
-            focus: None,
+            ..MediaRef::new(MediaId::new(), RefKind::Photo, "/a")
         };
         p.settings.default_motion = clipforge_core::Motion::ZoomOut;
         let c = clips_for(&p, std::slice::from_ref(&r));
@@ -1093,18 +1083,8 @@ mod tests {
     fn mixed_project() -> Project {
         let mut p = Project::new();
         let photo = MediaRef {
-            id: MediaId::new(),
-            kind: RefKind::Photo,
-            path: "/p".into(),
-            fingerprint_hash: 1,
-            size: 1,
             pixel_size: Some((10, 10)),
-            duration: None,
-            captured_at_ms: None,
-            hdr: false,
-            name: "p".into(),
-            rotate: Default::default(),
-            focus: None,
+            ..MediaRef::new(MediaId::new(), RefKind::Photo, "/p")
         };
         let video = MediaRef {
             id: MediaId::new(),
@@ -1263,18 +1243,9 @@ mod tests {
 
     fn audio(secs: i64, name: &str) -> MediaRef {
         MediaRef {
-            id: MediaId::new(),
-            kind: RefKind::Audio,
-            path: "/a".into(),
-            fingerprint_hash: 1,
-            size: 1,
-            pixel_size: None,
             duration: Some(Ticks::from_seconds(secs)),
-            captured_at_ms: None,
-            hdr: false,
             name: name.into(),
-            rotate: Default::default(),
-            focus: None,
+            ..MediaRef::new(MediaId::new(), RefKind::Audio, "/a")
         }
     }
 
@@ -1408,18 +1379,9 @@ mod tests {
     fn a_reorder_is_one_step_and_attaches_the_moved_clips() {
         let mut p = Project::new();
         let m = MediaRef {
-            id: MediaId::new(),
-            kind: RefKind::Photo,
-            path: "/p.jpg".into(),
-            fingerprint_hash: 1,
-            size: 1,
             pixel_size: Some((10, 10)),
-            duration: None,
-            captured_at_ms: None,
-            hdr: false,
             name: "p".into(),
-            rotate: Default::default(),
-            focus: None,
+            ..MediaRef::new(MediaId::new(), RefKind::Photo, "/p.jpg")
         };
         p.media.insert(m.id, m.clone());
         for s in [1, 2, 3] {

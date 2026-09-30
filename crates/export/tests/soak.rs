@@ -41,18 +41,11 @@ fn fixture(name: &str) -> PathBuf {
 
 fn media(name: &str, kind: RefKind, seconds: Option<i64>) -> MediaRef {
     MediaRef {
-        id: MediaId::new(),
-        kind,
-        path: fixture(name),
-        fingerprint_hash: 1,
-        size: 1,
         pixel_size: Some((320, 180)),
         duration: seconds.map(Ticks::from_seconds),
-        captured_at_ms: None,
         hdr: name.contains("hlg"),
         name: name.into(),
-        rotate: Default::default(),
-        focus: None,
+        ..MediaRef::new(MediaId::new(), kind, fixture(name))
     }
 }
 

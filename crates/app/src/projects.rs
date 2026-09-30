@@ -291,18 +291,10 @@ mod tests {
         let mut p = Project::new();
         p.name = title.into();
         let m = MediaRef {
-            id: MediaId::new(),
-            kind: RefKind::Photo,
-            path: "/p.jpg".into(),
-            fingerprint_hash: 1,
-            size: 1,
             pixel_size: Some((10, 10)),
-            duration: None,
             captured_at_ms: Some(1_000),
-            hdr: false,
             name: "p".into(),
-            rotate: Default::default(),
-            focus: None,
+            ..MediaRef::new(MediaId::new(), RefKind::Photo, "/p.jpg")
         };
         p.media.insert(m.id, m.clone());
         for _ in 0..clips {

@@ -96,6 +96,34 @@ pub struct MediaRef {
     pub focus: Option<Focus>,
 }
 
+impl MediaRef {
+    /// A reference with only the essentials: nothing probed yet (no size,
+    /// duration or date), no fixes, and the file name as its name. Callers
+    /// fill in what they know with struct update syntax.
+    #[must_use]
+    pub fn new(id: MediaId, kind: RefKind, path: impl Into<PathBuf>) -> MediaRef {
+        let path = path.into();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        MediaRef {
+            id,
+            kind,
+            path,
+            fingerprint_hash: 0,
+            size: 0,
+            pixel_size: None,
+            duration: None,
+            captured_at_ms: None,
+            hdr: false,
+            name,
+            rotate: Quarter::None,
+            focus: None,
+        }
+    }
+}
+
 fn is_no_turn(q: &Quarter) -> bool {
     *q == Quarter::None
 }
@@ -950,6 +978,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_new_media_ref_is_named_after_its_file_and_knows_nothing_else() {
+        let id = MediaId::new();
+        let r = MediaRef::new(id, RefKind::Video, "/trips/rome.mov");
+        assert_eq!(
+            (r.id, r.kind, r.name.as_str()),
+            (id, RefKind::Video, "rome.mov")
+        );
+        assert_eq!((r.duration, r.pixel_size, r.focus), (None, None, None));
+        assert!(!r.hdr && r.rotate == Quarter::None);
+        assert_eq!(MediaRef::new(id, RefKind::Photo, "/").name, "");
+    }
+
+    #[test]
     fn a_duplicate_has_its_own_id_and_everything_else_the_same() {
         let mut c = Clip::photo(MediaId::new(), Ticks::from_seconds(3));
         c.motion = Motion::ZoomIn;
@@ -965,18 +1006,10 @@ mod tests {
         p.media.insert(
             id,
             MediaRef {
-                id,
-                kind: RefKind::Video,
-                path: "/v.mov".into(),
-                fingerprint_hash: 1,
-                size: 1,
-                pixel_size: None,
                 duration: Some(Ticks::SECOND),
-                captured_at_ms: None,
                 hdr: true,
                 name: "v".into(),
-                rotate: Default::default(),
-                focus: None,
+                ..MediaRef::new(id, RefKind::Video, "/v.mov")
             },
         );
         assert!(!p.has_hdr_sources(), "linked but not placed");

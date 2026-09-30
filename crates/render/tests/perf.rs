@@ -41,18 +41,8 @@ pub fn scene(edge: u32) -> (Project, MapProvider) {
             },
         );
         media.push(MediaRef {
-            id,
-            kind: RefKind::Photo,
-            path: "/p".into(),
-            fingerprint_hash: 1,
-            size: 1,
             pixel_size: Some((w, h)),
-            duration: None,
-            captured_at_ms: None,
-            hdr: false,
-            name: "p".into(),
-            rotate: Default::default(),
-            focus: None,
+            ..MediaRef::new(id, RefKind::Photo, "/p")
         });
         let mut c = Clip::photo(id, Ticks::from_seconds(4));
         c.motion = if i == 0 {
