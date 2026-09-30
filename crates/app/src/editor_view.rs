@@ -519,11 +519,6 @@ impl Selection {
             .map(|(i, _)| i)
             .collect()
     }
-
-    #[must_use]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.ids.is_empty()
-    }
 }
 
 /// The library's quarter turn as the project's.
@@ -1076,7 +1071,7 @@ mod tests {
         s.retain_existing(fewer);
         assert_eq!(s.indices(fewer), [0, 1]);
         s.clear();
-        assert!(s.is_empty());
+        assert!(s.ids.is_empty());
     }
 
     #[test]
