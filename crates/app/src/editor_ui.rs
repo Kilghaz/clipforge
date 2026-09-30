@@ -519,13 +519,16 @@ impl EditorController {
         {
             let closing = Rc::clone(&inner);
             window.window().on_close_requested(move || {
-                if let Ok(mut i) = closing.try_borrow_mut() {
-                    i.close_export();
-                }
-                let _ = slint::quit_event_loop();
-                slint::CloseRequestResponse::HideWindow
+                // Quits unless an export runs; then the question decides.
+                run_or_defer(&closing, Inner::request_quit);
+                slint::CloseRequestResponse::KeepWindowShown
             });
         }
+        {
+            let quitting = Rc::clone(&inner);
+            window.on_quit(move || run_or_defer(&quitting, Inner::request_quit));
+        }
+        on!(on_quit_cancel_export, |i| i.quit_cancel_export());
         on!(on_add_text, |i| i.add_text());
         on!(on_text_lane_focus_entered, |i| i.text_lane_focus_entered());
         on!(on_text_lane_navigate, |i, forward| i

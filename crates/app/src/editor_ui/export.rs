@@ -54,6 +54,31 @@ impl Inner {
         }
     }
 
+    /// Every way of quitting (window close, File > Exit, Cmd/Ctrl+Q): a
+    /// running export asks first instead of running on without a window.
+    pub(super) fn request_quit(&mut self) {
+        if self.export.is_some() {
+            if let Some(w) = self.state() {
+                w.global::<EditorState>().set_quit_confirm_open(true);
+            }
+            return;
+        }
+        self.close_export();
+        let _ = slint::quit_event_loop();
+    }
+
+    /// "Cancel export and quit" in the quit question.
+    pub(super) fn quit_cancel_export(&mut self) {
+        if let Some(run) = self.export.take() {
+            run.token.cancel();
+        }
+        if let Some(w) = self.state() {
+            w.global::<EditorState>().set_quit_confirm_open(false);
+        }
+        self.close_export();
+        let _ = slint::quit_event_loop();
+    }
+
     pub(super) fn close_export(&mut self) {
         if let Some(ew) = &self.export_window {
             let _ = ew.hide();

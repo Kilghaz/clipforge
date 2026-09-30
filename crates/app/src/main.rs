@@ -206,9 +206,6 @@ fn main() -> Result<()> {
             }
         });
     }
-    window.on_quit(|| {
-        let _ = slint::quit_event_loop();
-    });
     let workers =
         std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1).max(2));
     // Reading the installed fonts takes a moment; do it while the window

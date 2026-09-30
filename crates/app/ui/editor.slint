@@ -361,6 +361,9 @@ export global EditorState {
     callback collage-drop(int, float, float);
     callback collage-spacing-changed(int);
     callback collage-background-changed(int);
+    /// Quitting while an export runs: the question is open.
+    in-out property <bool> quit-confirm-open;
+    callback quit-cancel-export();
     callback make-collage();
     callback split-collage();
     /// "Add collage": an empty collage after the clip under the playhead.

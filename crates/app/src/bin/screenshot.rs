@@ -82,6 +82,7 @@ const SCENES: &[&str] = &[
     "collage",
     "narrow-collage",
     "collage-empty",
+    "quit-export",
     "focus",
     "gallery",
 ];
@@ -802,6 +803,12 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             editor.set_music_fade_out(3.0);
         }
         "collage" | "narrow-collage" => populate_collage(app, fixtures)?,
+        // Quitting while an export runs in the background.
+        "quit-export" => {
+            editor.set_export_status(1);
+            editor.set_export_progress(0.42);
+            editor.set_quit_confirm_open(true);
+        }
         "collage-empty" => {
             // A new empty collage, a library drag over its canvas.
             populate_collage(app, fixtures)?;

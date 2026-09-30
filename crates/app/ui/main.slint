@@ -10,7 +10,7 @@ import { AboutWindow } from "about_window.slint";
 import { ProjectSettingsWindow } from "project_settings_window.slint";
 import { ProjectsWindow, ProjectCard } from "projects_window.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, Title, Caption } from "components.slint";
+import { Icon, Title, Caption, BodyText, DialogFrame } from "components.slint";
 
 export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard, AboutWindow, ProjectSettingsWindow, FocusWindow, InspectorSections, Theme }
 
@@ -180,6 +180,26 @@ export component MainWindow inherits Window {
             horizontal-stretch: 1;
         }
     }
+    }
+
+    // Quitting while an export runs (Fluent: the safe choice is the
+    // default; Escape keeps exporting).
+    if EditorState.quit-confirm-open : DialogFrame {
+        width: root.width;
+        height: root.height;
+        title: @tr("An export is still running");
+        dialog-width: 440px;
+        macos: Shell.macos;
+        primary-text: @tr("Keep exporting");
+        secondary-text: @tr("Cancel export and quit");
+        primary => { EditorState.quit-confirm-open = false; }
+        accepted => { EditorState.quit-confirm-open = false; }
+        dismissed => { EditorState.quit-confirm-open = false; }
+        secondary => { EditorState.quit-cancel-export(); }
+        BodyText {
+            text: @tr("Quitting stops the export and deletes the unfinished video.");
+            wrap: word-wrap;
+        }
     }
 
     // Drag ghost: what is being dragged and whether the drop will land.
