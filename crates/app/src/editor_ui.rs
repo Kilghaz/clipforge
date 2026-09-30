@@ -551,6 +551,14 @@ impl EditorController {
             .text_lane_context(idx, x, lane));
         on!(on_text_lane_add_here, |i| i.text_lane_add_here());
         on!(on_clip_context, |i, idx| i.clip_context(idx));
+        on!(on_strip_menu_key, |i| {
+            let focus = i
+                .selection
+                .focus_index(&i.project.clips)
+                .and_then(|f| i32::try_from(f).ok())
+                .unwrap_or(-1);
+            i.clip_context(focus);
+        });
         on!(on_remove_gaps, |i| i.remove_gaps());
         on!(on_text_lane_shift, |i, delta| i.text_lane_shift(delta));
         on!(on_text_released, |i| i.text_released());

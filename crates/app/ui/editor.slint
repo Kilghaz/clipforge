@@ -282,6 +282,8 @@ export global EditorState {
     callback text-lane-context(int, float, int);
     // Right-click on the clip track (clip index or -1).
     callback clip-context(int);
+    /// The Menu key on the strip: the focused clip's menu.
+    callback strip-menu-key();
     in-out property <int> menu-clip-index: -1;
     in-out property <bool> menu-can-remove-gaps;
     /// The clip selection has gaps between its clips (timeline bar button).
@@ -1114,6 +1116,12 @@ export component TimelineStrip inherits Rectangle {
         key-pressed(event) => {
             if root.nav-key(event) { return accept; }
             if event.text == Key.Return { EditorState.focus-visible = true; EditorState.toggle-focused-clip(); return accept; }
+            // Menu key / Shift+F10: the clip menu at the focused clip (Fluent).
+            if event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10) {
+                EditorState.strip-menu-key();
+                strip-menu.show({ x: EditorState.focus-clip-x * 1px + Theme.space-l, y: root.clip-top + Theme.space-xl });
+                return accept;
+            }
             return reject;
         }
         flick := Flickable {

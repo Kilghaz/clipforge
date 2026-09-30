@@ -270,6 +270,13 @@ impl LibraryController {
         });
         on!(on_add_selection_as_collage, |i| i
             .add_selection_as_collage());
+        on!(on_grid_menu_key, |i| {
+            if let Some(f) = i.selection.focus {
+                i.cell_context(f);
+            } else {
+                i.sync_menu_flags();
+            }
+        });
         on!(on_show_in_timeline, |i| {
             let ids = i.selection.ordered(&i.ids);
             if let (false, Some(hook)) = (ids.is_empty(), i.show_in_timeline.clone()) {

@@ -162,6 +162,15 @@ export component ProjectsWindow inherits Window {
             if event.text == Key.UpArrow { root.move(-root.columns); return accept; }
             if event.text == Key.Return && root.selected >= 0 { root.open(root.selected); return accept; }
             if event.text == Key.F2 && root.selected >= 0 { root.renaming = root.selected; return accept; }
+            if (event.modifiers.meta || event.modifiers.control) && (event.text == "d" || event.text == "D") && root.selected >= 0 { root.duplicate(root.selected); return accept; }
+            // Menu key / Shift+F10: the card menu at the selected card (Fluent).
+            if (event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10)) && root.selected >= 0 {
+                card-menu.show({
+                    x: Theme.space-l + mod(root.selected, root.columns) * (root.card-w + root.gap) + root.card-w / 2 + flick.content-x,
+                    y: Theme.space-l + floor(root.selected / root.columns) * (root.card-h + root.gap) + root.card-h / 2 + flick.content-y,
+                });
+                return accept;
+            }
             if (event.text == Key.Delete || event.text == Key.Backspace) && root.selected >= 0 { root.confirm-delete = root.selected; return accept; }
             return reject;
         }

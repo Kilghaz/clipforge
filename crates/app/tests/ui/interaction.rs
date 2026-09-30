@@ -985,3 +985,36 @@ fn inspector_sections_open_and_close_and_keep_their_state() {
     header.mock_single_click(PointerEventButton::Left);
     assert!(sections.get_transition());
 }
+
+#[test]
+fn the_menu_key_opens_context_menus_on_the_strip_and_in_the_library() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let strip_menus = Rc::new(RefCell::new(0));
+    let c = Rc::clone(&strip_menus);
+    s.on_strip_menu_key(move || *c.borrow_mut() += 1);
+    only(
+        ElementHandle::find_by_accessible_label(&w, "Clip 0, 5.0 s"),
+        "clip",
+    )
+    .mock_single_click(PointerEventButton::Left);
+    press_key(&w, Key::Menu);
+    assert_eq!(*strip_menus.borrow(), 1, "Menu key on the strip");
+    press_key(&w, Key::Escape); // closes the menu
+    press_with(&w, Key::Shift, &SharedString::from(Key::F10));
+    assert_eq!(*strip_menus.borrow(), 2, "Shift+F10 on the strip");
+
+    let l = w.global::<ui::LibraryState>();
+    let grid_menus = Rc::new(RefCell::new(0));
+    let g = Rc::clone(&grid_menus);
+    l.on_grid_menu_key(move || *g.borrow_mut() += 1);
+    let grid = only(
+        ElementHandle::find_by_accessible_label(&w, "Library items"),
+        "library grid",
+    );
+    press_key(&w, Key::Escape);
+    grid.mock_single_click(PointerEventButton::Left);
+    press_key(&w, Key::Menu);
+    assert_eq!(*grid_menus.borrow(), 1, "Menu key in the library");
+}
