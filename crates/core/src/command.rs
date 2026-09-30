@@ -881,7 +881,6 @@ mod tests {
     }
     use crate::ids::MediaId;
     use crate::project::{RefKind, TransitionKind};
-    use std::path::PathBuf;
 
     fn media_ref(kind: RefKind, duration: Option<Ticks>) -> MediaRef {
         MediaRef {
