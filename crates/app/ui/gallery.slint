@@ -463,7 +463,7 @@ export component GalleryWindow inherits Window {
             }
         }
         layouts-row := Row {
-            title: "CollageLayoutPicker: three layouts with the name below; selected, disabled, portrait project. CollageSlots: three cells (video badge, missing picture), two cells with the second picked. Collage ClipView";
+            title: "CollageLayoutPicker: three layouts with the name below; selected, disabled, portrait project. CollageSlots: three cells (video badge, missing picture, remove buttons), empty, one picture with a library drag over it, two cells with the second picked. Collage ClipView";
             property <[CollageCellView]> side: [{ x: 0, y: 0, width: 0.5, height: 1 }, { x: 0.5, y: 0, width: 0.5, height: 1 }];
             property <[CollageCellView]> stacked: [{ x: 0, y: 0, width: 1, height: 0.5 }, { x: 0, y: 0.5, width: 1, height: 0.5 }];
             property <[CollageCellView]> big: [{ x: 0, y: 0, width: 0.667, height: 1 }, { x: 0.667, y: 0, width: 0.333, height: 1 }];
@@ -473,6 +473,7 @@ export component GalleryWindow inherits Window {
                 VerticalLayout {
                     padding: Theme.space-l;
                     spacing: Theme.space-l;
+                    alignment: start;
                     CollageLayoutPicker { label: "Layout"; names: ["Side by side", "Stacked", "Large left"]; layouts: [{ cells: layouts-row.side, kind: 0 }, { cells: layouts-row.stacked, kind: 1 }, { cells: layouts-row.big, kind: 2 }]; selected-index: 0; }
                     CollageLayoutPicker { label: "Layout"; names: ["Side by side", "Stacked", "Large left"]; layouts: [{ cells: layouts-row.side, kind: 0 }, { cells: layouts-row.stacked, kind: 1 }, { cells: layouts-row.big, kind: 2 }]; selected-index: 2; enabled: false; }
                     CollageLayoutPicker { label: "Layout"; aspect: 9 / 16; names: ["Side by side", "Stacked", "Large left"]; layouts: [{ cells: layouts-row.side, kind: 0 }, { cells: layouts-row.stacked, kind: 1 }, { cells: layouts-row.big, kind: 2 }]; selected-index: 1; }
@@ -492,6 +493,13 @@ export component GalleryWindow inherits Window {
                             { x: 0.506, y: 0.021, width: 0.482, height: 0.468, thumb: root.sample, has-thumb: true, is-video: true, title: "Clip 2.mov" },
                             { x: 0.506, y: 0.511, width: 0.482, height: 0.468, has-thumb: false, title: "IMG_4023.jpg" },
                         ];
+                    }
+                    CollageSlots { label: "Pictures (empty)"; background: Theme.title-bg-black; cells: []; }
+                    CollageSlots {
+                        label: "Pictures (library drag over it)";
+                        background: Theme.title-bg-black;
+                        drop-hover: true;
+                        cells: [{ x: 0, y: 0, width: 1, height: 1, thumb: root.sample, has-thumb: true, title: "IMG_4021.jpg" }];
                     }
                     CollageSlots {
                         label: "Pictures (second picked)";

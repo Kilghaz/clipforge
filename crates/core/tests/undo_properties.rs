@@ -102,7 +102,7 @@ fn op() -> impl Strategy<Value = Op> {
         (idx, 0u8..5).prop_map(|(i, g)| Op::Gaps(i, g)),
         (0u8..8, 0u8..5).prop_map(|(i, g)| Op::Stretch(i, g)),
         any::<u8>().prop_map(Op::Info),
-        (0u8..8, 2u8..7, 1u8..12).prop_map(|(i, n, d)| Op::InsertCollage(i, n, d)),
+        (0u8..8, 0u8..7, 1u8..12).prop_map(|(i, n, d)| Op::InsertCollage(i, n, d)),
         (0u8..8, any::<u8>(), 0u8..3).prop_map(|(i, s, sp)| Op::EditCollage(i, s, sp)),
     ]
 }
@@ -160,7 +160,7 @@ fn concrete(op: &Op, p: &Project) -> Option<Command> {
             let mut collage = p.clips.get(index)?.as_collage()?.clone();
             // Rotate the slots, pick another layout of the same count.
             let n = collage.slots.len();
-            collage.slots.rotate_left(usize::from(*seed) % n);
+            collage.slots.rotate_left(usize::from(*seed) % n.max(1));
             let layouts = clipforge_core::CollageLayout::for_count(n);
             collage.layout = layouts[usize::from(*seed) % layouts.len()];
             collage.spacing = clipforge_core::CollageSpacing::from_index(usize::from(*spacing));

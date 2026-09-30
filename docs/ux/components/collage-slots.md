@@ -33,6 +33,9 @@ Gallery rows: two `CollageSlots` (3 pictures with a video badge and a missing th
 | "replace" message on a filled target | Spectrum DropZone `replaceMessage` | every cell is filled; swap is the only operation, the caption says "swap" | ➖ swap is a symmetric move | |
 | operation | Spectrum / Fluent: move, copy, link | swap only | ✅ | `collage_cells_swap_and_layouts_change_in_place` |
 | settle animation | NN/G: ~100 ms move towards the new location | none, cells re-render at once | ❌ | Gaps |
+| remove button per cell | NN/G: no hidden actions | 24 px × (quiet `IconButton` on the badge backdrop), top right, always visible; tooltip "Remove from collage", accessible "Remove picture {n} from the collage" | ✅ | gallery row, `collage_cells_swap_on_two_clicks_and_on_a_drag` |
+| drop target for library items | Spectrum DropZone: highlight while an acceptable drag is over it | `drop-hover`: accent 2 px border + drop tint over the canvas; the drag ghost turns accent | ✅ | gallery row, scene `collage-empty` |
+| empty state | Primer empty states | 1 px border, collage icon, "Drop photos or videos here", the caption names the context menu path | ✅ | scene `collage-empty`, gallery row |
 
 ## States
 
@@ -58,6 +61,7 @@ Gallery rows: two `CollageSlots` (3 pictures with a video badge and a missing th
 | badge | DESIGN §2 caption 11 px | caption-size number, 16 px high pill | ✅ |
 | ghost | NN/G: visible grabbed item | 48 × 36 px | ✅ |
 | drag threshold | Fluent: press-and-pan | 4 px before a press becomes a drag | ✅ |
+| Delete removes the focused cell | Fluent list keyboard | Delete / Backspace → `removed(i)` | ✅ | keyboard.md |
 
 ## Behaviour and keyboard
 

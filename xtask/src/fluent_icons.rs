@@ -48,6 +48,7 @@ const ICONS: &[(&str, &str, bool)] = &[
     ("Grid", "grid", false),
     ("Image", "image", false),
     ("Image Multiple", "image_multiple", false),
+    ("Layout Cell Four", "layout_cell_four", false),
     ("Info", "info", false),
     ("List", "list", false),
     ("Music Note 2", "music_note_2", false),

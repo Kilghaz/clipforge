@@ -1382,9 +1382,6 @@ msgstr "Bilder der Collage"
 msgid "Click another picture to swap them, or the same one to put it back."
 msgstr "Auf ein anderes Bild klicken, um beide zu tauschen, oder erneut auf dasselbe, um es abzulegen."
 
-msgid "Click a picture, then another, to swap them. You can also drag one onto another."
-msgstr "Erst ein Bild, dann ein anderes anklicken, um sie zu tauschen. Oder ein Bild auf ein anderes ziehen."
-
 msgid "Spacing"
 msgstr "Abstand"
 
@@ -1426,3 +1423,39 @@ msgstr "Größen beziehen sich auf die kürzere Seite des Fotos. Pfeiltasten ver
 
 msgid "Remove focus point"
 msgstr "Fokuspunkt entfernen"
+
+msgid "Add to collage"
+msgstr "Zur Collage hinzufügen"
+
+msgid "Collage, empty"
+msgstr "Collage, leer"
+
+msgid "Collage, 1 picture"
+msgstr "Collage, 1 Bild"
+
+msgid "Collage · empty"
+msgstr "Collage · leer"
+
+msgid "Collage · 1 picture"
+msgstr "Collage · 1 Bild"
+
+msgid "Remove from collage"
+msgstr "Aus der Collage entfernen"
+
+msgid "Remove picture {} from the collage"
+msgstr "Bild {} aus der Collage entfernen"
+
+msgid "Drop photos or videos here"
+msgstr "Fotos oder Videos hier ablegen"
+
+msgid "Drag photos or videos from the library onto the frame above, or right-click them there and choose Add to collage."
+msgstr "Fotos oder Videos aus der Mediathek auf den Rahmen oben ziehen oder dort per Rechtsklick „Zur Collage hinzufügen“ wählen."
+
+msgid "Click a picture, then another, to swap them, or drag one onto another. Drop more from the library to add them."
+msgstr "Erst ein Bild, dann ein anderes anklicken oder eines auf ein anderes ziehen, um sie zu tauschen. Weitere aus der Mediathek hier ablegen."
+
+msgid "Add collage"
+msgstr "Collage hinzufügen"
+
+msgid "{} items left out: a collage holds up to 6 photos or videos, each once."
+msgstr "{} Elemente ausgelassen: Eine Collage fasst bis zu 6 Fotos oder Videos, jedes einmal."

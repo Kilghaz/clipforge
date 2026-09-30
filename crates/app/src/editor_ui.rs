@@ -624,6 +624,8 @@ impl EditorController {
             .collage_background_changed(idx));
         on!(on_make_collage, |i| i.make_collage());
         on!(on_split_collage, |i| i.split_collage());
+        on!(on_add_collage, |i| i.add_empty_collage());
+        on!(on_collage_remove, |i, cell| i.collage_remove(cell));
 
         let timer = Timer::default();
         {
@@ -651,9 +653,22 @@ impl EditorController {
     }
 
     /// Library "Add as collage".
-    pub(crate) fn add_collage_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
+    pub(crate) fn add_as_collage_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
         let inner = Rc::clone(&self.inner);
-        Rc::new(move |ids| run_or_defer(&inner, move |i| i.add_collage(&ids)))
+        Rc::new(move |ids| run_or_defer(&inner, move |i| i.add_as_collage(&ids)))
+    }
+
+    /// Library "Add to collage" (no point) and drops on the inspector's
+    /// collage canvas (a point as fractions of the canvas).
+    pub(crate) fn add_to_collage_handle(&self) -> crate::library_ui::CollageDropHook {
+        let inner = Rc::clone(&self.inner);
+        Rc::new(move |ids, at| run_or_defer(&inner, move |i| i.add_to_selected_collage(&ids, at)))
+    }
+
+    /// Library drag over the collage canvas (highlight on / off).
+    pub(crate) fn collage_hover_handle(&self) -> Rc<dyn Fn(bool)> {
+        let inner = Rc::clone(&self.inner);
+        Rc::new(move |over| run_or_defer(&inner, move |i| i.collage_drop_hover(over)))
     }
 
     /// Drag hover from the library: `Some(x)` in strip content pixels shows

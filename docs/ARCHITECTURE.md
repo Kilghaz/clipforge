@@ -142,7 +142,10 @@ render: Collage::rects(w, h) ─► per cell: source (photo or video frame at lo
 MediaRef.focus ◄─ library media.focus_* (schema v3) via the fix hook (UpdateMedia)
    focus::crop_window: cell-shaped window centred on the focus, slid inside the picture,
    grown until the ellipse fits (background beside the picture); also "Fill frame"
-app: CollageLayoutPicker, CollageSlots (inspector), FocusEditor dialog (library)
+app: CollageLayoutPicker, CollageSlots (inspector, library drop target via
+     EditorState.collage-drop-rect), FocusWindow (library; kept above the main window)
+0–6 pictures (ADR-0016): Add collage = empty collage; add / remove keep the order and
+     re-pick the layout (Collage::best_layout); layouts One and Empty
 ```
 
 A project that is opened (or resumed) takes the library's current fixes

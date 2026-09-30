@@ -87,6 +87,12 @@ impl Inner {
             None => (Vec::new(), Vec::new()),
         };
         let Some(w) = self.state() else { return };
+        // The library's "Add to collage" needs a selected collage with room.
+        w.global::<crate::ui::LibraryState>()
+            .set_collage_room(collage.as_ref().map_or(-1, |c| {
+                i32::try_from(clipforge_core::collage::MAX_SLOTS.saturating_sub(c.slots.len()))
+                    .unwrap_or(0)
+            }));
         let s = w.global::<EditorState>();
         s.set_can_make_collage(can_make);
         s.set_can_split_collage(selected.is_some());
@@ -209,9 +215,82 @@ impl Inner {
         self.sync_timeline();
     }
 
+    /// "Add collage" (timeline bar, Edit menu): an empty collage after the
+    /// clip under the playhead, selected, to fill from the library.
+    pub(super) fn add_empty_collage(&mut self) {
+        self.leave_music();
+        self.leave_texts();
+        let at = editor_view::collage_insert_index(&self.project.clips, self.playhead);
+        let clip = editor_view::empty_collage(&self.project);
+        let id = clip.id;
+        self.apply(Command::InsertClips {
+            entries: vec![(at, clip)],
+            media: Vec::new(),
+        });
+        self.select_only(id);
+        if let Some(p) = clipforge_core::timeline::placements(&self.project.clips).get(at) {
+            self.playhead = p.start;
+        }
+    }
+
+    /// The remove button (or Delete) on a cell of the selected collage.
+    pub(super) fn collage_remove(&mut self, cell: i32) {
+        let Ok(cell) = usize::try_from(cell) else {
+            return;
+        };
+        let project = self.project.clone();
+        self.edit_collage(|c| editor_view::remove_cell(&project, c, cell));
+    }
+
+    /// Library items into the selected collage: before the cell at
+    /// (`fx`, `fy`) of the inspector canvas, or at the end without a point
+    /// (context menu "Add to collage").
+    pub(super) fn add_to_selected_collage(&mut self, ids: &[MediaId], at: Option<(f32, f32)>) {
+        let Some(index) = self.selected_collage() else {
+            return;
+        };
+        let refs: Vec<clipforge_core::MediaRef> = {
+            let cat = self.library.catalogue();
+            ids.iter()
+                .filter_map(|id| cat.get(*id).ok())
+                .filter_map(|r| media_ref_for(&r))
+                .collect()
+        };
+        let unreadable = ids.len() - refs.len();
+        let cell = at.and_then(|(fx, fy)| {
+            let c = self.project.clips[index].as_collage()?;
+            let cells = editor_view::cell_fractions(
+                c.layout,
+                c.spacing,
+                self.project.settings.aspect.ratio(),
+            );
+            editor_view::cell_at(&cells, f64::from(fx), f64::from(fy))
+        });
+        let (command, skipped) = editor_view::add_to_collage(&self.project, index, &refs, cell);
+        if let Some(command) = command {
+            self.apply(command);
+            self.preview_dirty = true;
+        }
+        let left_out = skipped + unreadable;
+        if left_out > 0 {
+            let n = i32::try_from(left_out).unwrap_or(i32::MAX);
+            self.status_text(|s: &Strings<'_>| {
+                s.set_count(n);
+                s.get_collage_left_out()
+            });
+        }
+    }
+
+    /// Library drag over the inspector's collage canvas: highlight it.
+    pub(super) fn collage_drop_hover(&self, over: bool) {
+        if let Some(w) = self.state() {
+            w.global::<EditorState>().set_collage_drop_hover(over);
+        }
+    }
+
     /// Library "Add as collage": the items (photos and videos) become one
     /// collage at the end of the timeline.
-    pub(super) fn add_collage(&mut self, ids: &[MediaId]) {
+    pub(super) fn add_as_collage(&mut self, ids: &[MediaId]) {
         let refs: Vec<clipforge_core::MediaRef> = {
             let cat = self.library.catalogue();
             ids.iter()

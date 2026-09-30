@@ -304,7 +304,11 @@ fn main() -> Result<()> {
         editor_controller.drop_insert_handle(),
     );
     library_controller.connect_media_fixed(editor_controller.media_fixed_handle());
-    library_controller.connect_add_collage(editor_controller.add_collage_handle());
+    library_controller.connect_collage(
+        editor_controller.add_as_collage_handle(),
+        editor_controller.add_to_collage_handle(),
+        editor_controller.collage_hover_handle(),
+    );
     editor_controller.connect_used(library_controller.used_handle());
     // The project browser (ADR-0014): File > Open, Close project, and at
     // startup when there is nothing to reopen.

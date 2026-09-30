@@ -108,6 +108,7 @@ not belong in a desktop app.
   A dialog is used for irreversible confirmations. Export and Settings have
   their own non-modal windows (`ui/export_window.slint`,
   `ui/settings_window.slint`) so the editor stays usable next to them;
+  the focus point editor has its own window too (`ui/focus_window.slint`);
   Settings and Projects are owned by the main window (they stay above it,
   not above other apps; `clipforge_platform::window::keep_above`). Button order follows the platform: Windows `[OK] [Cancel]`,
   macOS `[Cancel] [OK]`; the primary action is named after the verb
@@ -197,8 +198,8 @@ All live in `crates/app/ui/components.slint` unless noted; tokens in
 | `InfoBar` | Fluent "InfoBar", Spectrum "InlineAlert" | Inline app-state message with severity icon and text, optional action, close; stacks when narrow. Crash recovery. |
 | `ExportStatusButton` | NN/G visibility of system status, Spectrum "Progress bar" | Takes the Export button's place while an export runs in the background or finished unseen: percentage with a thin bar, or the result icon; click reopens the dialog. |
 | `CollageLayoutPicker` | Spectrum "ActionGroup" (single selection), Fluent radio buttons | Tiles drawing each collage layout for the current picture count at the project's shape; accent ring and accent cells when selected, hover tint, tooltip, the chosen layout's name visible below; one tab stop, arrows stop at the ends, Home / End; disabled. |
-| `CollageSlots` (`editor.slint`) | NN/G drag and drop, Fluent GridView keyboard | The collage's pictures in their cells at the frame's shape with numbers and video badges: click-click or drag to swap (ghost, drop highlight), Escape puts a picked cell down; arrows in cell order, Space / Enter pick and swap. |
-| `FocusEditor` (`library.slint`) + focus point dialog (`main.slint`) | NN/G direct manipulation, Fluent dialogs | The photo with a crosshair and an ellipse (halo + light line); press or drag moves the point, two handles size the ellipse (resize cursors, 24 px targets), arrows nudge; in a `DialogFrame` with width / height sliders, Remove focus point, Save / Cancel. |
+| `CollageSlots` (`editor.slint`) | NN/G drag and drop, Fluent GridView keyboard | The collage's pictures in their cells at the frame's shape with numbers, video badges and a remove button each: click-click or drag to swap (ghost, drop highlight), Escape puts a picked cell down or cancels a drag; arrows in cell order, Space / Enter pick and swap, Delete removes; drop target for library items (highlight), empty state "Drop photos or videos here". |
+| `FocusEditor` (`library.slint`) + `FocusWindow` (`focus_window.slint`) | NN/G direct manipulation, Fluent dialogs | The photo with a crosshair and an ellipse (halo + light line); press or drag moves the point, two handles size the ellipse (resize cursors, 24 px targets), arrows nudge; in its own window above the main window, sized to its content, with width / height sliders, Remove focus point, Save / Cancel. |
 | Drop overlay / drag ghost | Fluent drag-and-drop visuals | Tinted zone + border while hovering; ghost shows icon and count, accent when droppable. |
 
 (Add a row whenever a custom component lands.)

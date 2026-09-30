@@ -32,6 +32,16 @@ non-modal dialogs. Cards: `components/collage-layout-picker.md`,
   turns a collage back into one clip per picture at its place, the first
   keeping the transition. One undo step.
 
+- **Add collage** (timeline bar next to Add text, Edit menu): an empty
+  collage after the clip under the playhead, selected, so the inspector
+  shows the drop target (ADR-0016).
+- **Filling from the library:** drag photos or videos onto the Pictures
+  canvas in the inspector (the canvas and the drag ghost light up); they go
+  before the cell under the pointer. Or right-click them in the library and
+  choose "Add to collage" (enabled while one collage with room is selected;
+  appends). The layout follows the new count; the order stays. More than
+  six, doubles and audio are left out with a status line.
+
 ## Editing a collage (inspector)
 
 Shown when exactly one collage is selected; with several, the shared
@@ -49,6 +59,10 @@ sections (duration, transition) still apply to all.
   ← ↑ go to the previous cell, → ↓ to the next (cell order is reading
   order, which stays unambiguous in uneven layouts), Home / End, Space or
   Enter picks and then swaps. Every swap is one `SetCollage`.
+- **Removing:** every cell has a remove button (×, tooltip "Remove from
+  collage"), always visible; Delete / Backspace removes the focused cell. The
+  layout follows the smaller count; an emptied collage shows "Drop photos or
+  videos here". One undo step each.
 - **Spacing:** `ChoiceGroup` None / Thin / Wide. **Background:**
   `SwatchGroup` with the title card colours.
 - **Videos:** caption "Videos play from the start without sound. The
@@ -69,10 +83,10 @@ sections (duration, transition) still apply to all.
 
 - **Where:** library context menu "Focus point…", enabled when exactly one
   photo is selected (videos are not supported: a moving subject has no
-  single point). A dialog, because the edit needs a large picture that
-  neither the library panel nor the inspector can give, and because the
-  user asked for one; it is modal and short-lived (NN/G: modal for a
-  self-contained task).
+  single point). Its own window (user request 2026-09-30: the first version
+  was an overlay dialog that could scroll), owned by the main window and
+  kept above it like Project settings; sized to its content so nothing
+  scrolls; the title bar's close button cancels.
 - **Dialog:** title "Focus point", one sentence of help, the photo fitted in
   a canvas (turned as the library shows it), the focus drawn as a crosshair
   with an ellipse; the area outside is darkened slightly so the marked part

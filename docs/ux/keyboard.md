@@ -91,7 +91,8 @@ combinations text fields do not, so typing is never affected.
 | ← → ↑ ↓, Home / End (collage layouts) | Choose the previous / next layout; stops at the ends | Collage |
 | ← ↑ / → ↓, Home / End (collage pictures) | Move the focus to the previous / next picture in cell order | Collage |
 | Space / Enter (collage pictures) | Pick the focused picture; on another picture, swap the two | Collage |
-| Esc (collage pictures) | Put a picked picture down without swapping | Collage |
+| Esc (collage pictures) | Put a picked picture down without swapping; cancel a drag | Collage |
+| Delete / Backspace (collage pictures) | Remove the focused picture from the collage | Collage |
 
 ## Dialogs and windows
 
@@ -100,8 +101,8 @@ combinations text fields do not, so typing is never affected.
 | Enter | Settings window: close. Export window: Export… (Close right after a finished export) | M3, M6 |
 | Esc, Cmd/Ctrl+W (settings window) | Close the settings window (changes already apply) | M3 |
 | Esc, Cmd/Ctrl+W (export window) | Close the export window; a running export keeps going | M6 |
-| ← → ↑ ↓ (focus point dialog) | Move the focus point by 1 % of the photo; with Shift 10 % | Collage |
-| Enter / Esc (focus point dialog) | Save / cancel | Collage |
+| ← → ↑ ↓ (focus point window) | Move the focus point by 1 % of the photo; with Shift 10 % | Collage |
+| Enter / Esc, Cmd/Ctrl+W (focus point window) | Save / cancel, close (cancel) | Collage |
 
 ## Project browser
 

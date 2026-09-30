@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 use crate::ids::MediaId;
 use crate::project::TitleBackground;
 
-/// Fewest and most pictures in a collage.
+/// Fewest pictures "Make collage" combines, and most a collage holds. A
+/// collage being filled or emptied may hold fewer (one, or none: it then
+/// shows its background).
 pub const MIN_SLOTS: usize = 2;
 pub const MAX_SLOTS: usize = 6;
 
@@ -56,11 +58,15 @@ pub enum CollageLayout {
     SixGrid,
     SixTall,
     SixBigCorner,
+    /// One picture filling the frame (a collage being filled or emptied).
+    One,
+    /// No pictures yet: only the background.
+    Empty,
 }
 
 impl CollageLayout {
     /// Every layout, grouped by picture count, in picker order.
-    pub const ALL: [CollageLayout; 17] = [
+    pub const ALL: [CollageLayout; 19] = [
         CollageLayout::TwoSideBySide,
         CollageLayout::TwoStacked,
         CollageLayout::TwoBigLeft,
@@ -78,6 +84,8 @@ impl CollageLayout {
         CollageLayout::SixGrid,
         CollageLayout::SixTall,
         CollageLayout::SixBigCorner,
+        CollageLayout::One,
+        CollageLayout::Empty,
     ];
 
     /// The cells, left to right and top to bottom (slot order).
@@ -221,6 +229,11 @@ impl CollageLayout {
                 ];
                 CELLS
             }
+            CollageLayout::One => {
+                const CELLS: &[Cell] = &[c(0, 0, 600, 600)];
+                CELLS
+            }
+            CollageLayout::Empty => &[],
         }
     }
 
@@ -230,8 +243,8 @@ impl CollageLayout {
         self.cells().len()
     }
 
-    /// The layouts for `count` pictures, in picker order (empty outside
-    /// [`MIN_SLOTS`]`..=`[`MAX_SLOTS`]).
+    /// The layouts for `count` pictures, in picker order (empty above
+    /// [`MAX_SLOTS`]).
     #[must_use]
     pub fn for_count(count: usize) -> Vec<CollageLayout> {
         Self::ALL
@@ -373,6 +386,27 @@ impl Collage {
         Self::cell_rects(self.layout, self.spacing, w, h)
     }
 
+    /// The layout for pictures of these aspect ratios in this order that
+    /// crops least (the first on ties): after a picture was added or
+    /// removed, the order stays the user's. `None` above [`MAX_SLOTS`].
+    #[must_use]
+    pub fn best_layout(aspects: &[f64], frame_aspect: f64) -> Option<CollageLayout> {
+        let mut best: Option<(f64, CollageLayout)> = None;
+        for layout in CollageLayout::for_count(aspects.len()) {
+            let cells =
+                Self::cell_rects(layout, CollageSpacing::None, frame_aspect * 1000.0, 1000.0);
+            let loss: f64 = cells
+                .iter()
+                .zip(aspects)
+                .map(|(cell, a)| crop_loss(*a, cell.aspect()))
+                .sum();
+            if best.is_none_or(|(b, _)| loss < b - 1e-9) {
+                best = Some((loss, layout));
+            }
+        }
+        best.map(|(_, l)| l)
+    }
+
     /// The layout and slot order that crop the pictures least, for
     /// pictures of the given aspect ratios (width / height, in the order
     /// the user picked them) in a frame of `frame_aspect`. Ties keep the
@@ -431,6 +465,10 @@ mod tests {
     #[test]
     fn every_layout_tiles_the_frame_exactly_once() {
         for layout in CollageLayout::ALL {
+            if layout == CollageLayout::Empty {
+                assert!(layout.cells().is_empty());
+                continue;
+            }
             let mut covered = vec![0u8; usize::from(GRID) * usize::from(GRID) / 100];
             let mut area = 0u32;
             for cell in layout.cells() {
@@ -461,7 +499,8 @@ mod tests {
                 assert_eq!(l.index(), i);
             }
         }
-        assert!(CollageLayout::for_count(1).is_empty());
+        assert_eq!(CollageLayout::for_count(1), vec![CollageLayout::One]);
+        assert_eq!(CollageLayout::for_count(0), vec![CollageLayout::Empty]);
         assert!(CollageLayout::for_count(7).is_empty());
         assert_eq!(
             serde_json::to_string(&CollageLayout::FiveBigLeft).unwrap(),
@@ -503,7 +542,21 @@ mod tests {
         let (layout, order) = Collage::arrange(&[0.75, 0.75], 16.0 / 9.0).unwrap();
         assert_eq!(layout, CollageLayout::TwoSideBySide);
         assert_eq!(order, vec![0, 1]);
-        assert!(Collage::arrange(&[1.0], 1.0).is_none());
+        assert_eq!(
+            Collage::arrange(&[1.0], 1.0).map(|a| a.0),
+            Some(CollageLayout::One)
+        );
+        // The order stays the user's; only the layout is chosen.
+        assert_eq!(
+            Collage::best_layout(&[0.66, 1.5, 1.5], 16.0 / 9.0),
+            Some(CollageLayout::ThreeBigLeft)
+        );
+        assert_eq!(
+            Collage::best_layout(&[0.75, 0.75], 16.0 / 9.0),
+            Some(CollageLayout::TwoSideBySide)
+        );
+        assert_eq!(Collage::best_layout(&[], 1.0), Some(CollageLayout::Empty));
+        assert!(Collage::best_layout(&[1.0; 7], 1.0).is_none());
         assert!(Collage::arrange(&[1.0; 7], 1.0).is_none());
     }
 }

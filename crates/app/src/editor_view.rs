@@ -713,6 +713,117 @@ pub(crate) fn collage_clip(project: &Project, refs: &[MediaRef]) -> Option<Clip>
     Some(clip)
 }
 
+/// "Add collage": an empty collage (only its background) to fill by
+/// dropping photos and videos on it; the project's photo duration and
+/// transition.
+#[must_use]
+pub(crate) fn empty_collage(project: &Project) -> Clip {
+    let collage = Collage {
+        layout: CollageLayout::Empty,
+        slots: Vec::new(),
+        background: clipforge_core::project::TitleBackground::Black,
+        spacing: CollageSpacing::Thin,
+    };
+    let mut clip = Clip::collage(collage, project.settings.default_photo_duration);
+    clip.transition_in = project.settings.default_transition;
+    clip
+}
+
+/// Where "Add collage" puts it: after the clip under the playhead, or at
+/// the end.
+#[must_use]
+pub(crate) fn collage_insert_index(clips: &[Clip], playhead: Ticks) -> usize {
+    placements(clips)
+        .iter()
+        .rposition(|p| p.start <= playhead && playhead < p.end)
+        .map_or(clips.len(), |i| i + 1)
+}
+
+/// The collage's pictures replaced by `slots` (already in order), in the
+/// layout that crops least for them; the layout stays when the count does.
+/// `lookup` finds references not in the project yet (just dropped).
+fn relayout(
+    project: &Project,
+    collage: &Collage,
+    slots: Vec<clipforge_core::MediaId>,
+    lookup: &[MediaRef],
+) -> Option<Collage> {
+    let aspects: Vec<f64> = slots
+        .iter()
+        .map(|id| {
+            project
+                .media
+                .get(id)
+                .or_else(|| lookup.iter().find(|r| r.id == *id))
+                .map_or(1.5, drawn_aspect)
+        })
+        .collect();
+    let layout = if slots.len() == collage.slots.len() {
+        collage.layout
+    } else {
+        Collage::best_layout(&aspects, project.settings.aspect.ratio())?
+    };
+    Some(Collage {
+        layout,
+        slots,
+        ..collage.clone()
+    })
+}
+
+/// Photos and videos added to a collage before cell `at` (at the end with
+/// `None`): the command (media merged first, then `SetCollage`) and how
+/// many were left out (audio, pictures already in it, more than six).
+#[must_use]
+pub(crate) fn add_to_collage(
+    project: &Project,
+    index: usize,
+    refs: &[MediaRef],
+    at: Option<usize>,
+) -> (Option<Command>, usize) {
+    let Some(collage) = project.clips.get(index).and_then(Clip::as_collage) else {
+        return (None, refs.len());
+    };
+    let mut slots = collage.slots.clone();
+    let mut pos = at.unwrap_or(slots.len()).min(slots.len());
+    let mut added = Vec::new();
+    for r in refs {
+        if r.kind == RefKind::Audio || slots.contains(&r.id) || slots.len() >= MAX_SLOTS {
+            continue;
+        }
+        slots.insert(pos, r.id);
+        pos += 1;
+        added.push(r.clone());
+    }
+    let skipped = refs.len() - added.len();
+    if added.is_empty() {
+        return (None, skipped);
+    }
+    let Some(collage) = relayout(project, collage, slots, &added) else {
+        return (None, refs.len());
+    };
+    let command = Command::Batch {
+        commands: vec![
+            Command::InsertClips {
+                entries: Vec::new(),
+                media: added,
+            },
+            Command::SetCollage { index, collage },
+        ],
+    };
+    (Some(command), skipped)
+}
+
+/// The collage without the picture in cell `cell`, relaid out.
+#[must_use]
+pub(crate) fn remove_cell(project: &Project, collage: &Collage, cell: usize) -> Option<Collage> {
+    if cell >= collage.slots.len() {
+        return None;
+    }
+    let mut slots = collage.slots.clone();
+    slots.remove(cell);
+    relayout(project, collage, slots, &[])
+}
+
 /// Whether the clips at `indices` can become one collage: 2–6 photos or
 /// videos.
 #[must_use]
@@ -1788,5 +1899,85 @@ mod tests {
             adopt_library_fixes(&mut p, |m| (m == id).then(|| fresh.clone())),
             0
         );
+    }
+
+    #[test]
+    fn empty_collages_fill_by_adding_and_empty_by_removing() {
+        let mut p = collage_project();
+        let refs: Vec<MediaRef> = p.clips.iter().map(|c| p.media[&c.media].clone()).collect();
+        let at = collage_insert_index(&p.clips, Ticks::SECOND);
+        assert_eq!(at, 1, "after the clip under the playhead");
+        assert_eq!(
+            collage_insert_index(&p.clips, Ticks::from_seconds(999)),
+            p.clips.len()
+        );
+        Command::InsertClips {
+            entries: vec![(at, empty_collage(&p))],
+            media: vec![],
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert!(p.validate().is_ok(), "an empty collage is valid");
+        // Add the portrait, then the two landscapes before it.
+        let (cmd, skipped) = add_to_collage(&p, at, &refs[1..2], None);
+        cmd.unwrap().apply(&mut p).unwrap();
+        assert_eq!(skipped, 0);
+        let c = p.clips[at].as_collage().unwrap().clone();
+        assert_eq!(c.layout, CollageLayout::One);
+        let (cmd, _) = add_to_collage(&p, at, &[refs[0].clone(), refs[2].clone()], Some(0));
+        cmd.unwrap().apply(&mut p).unwrap();
+        let c = p.clips[at].as_collage().unwrap().clone();
+        assert_eq!(
+            c.slots,
+            vec![refs[0].id, refs[2].id, refs[1].id],
+            "inserted before cell 0"
+        );
+        assert_eq!(c.slots.len(), c.layout.slot_count());
+        // Doubles and audio are left out; nothing to add: no command.
+        let mut song = refs[0].clone();
+        song.id = clipforge_core::MediaId::new();
+        song.kind = RefKind::Audio;
+        let (cmd, skipped) = add_to_collage(&p, at, &[refs[0].clone(), song], None);
+        assert!(cmd.is_none());
+        assert_eq!(skipped, 2);
+        // Removing goes back down to the empty background.
+        for _ in 0..3 {
+            let c = p.clips[at].as_collage().unwrap().clone();
+            let smaller = remove_cell(&p, &c, 0).unwrap();
+            Command::SetCollage {
+                index: at,
+                collage: smaller,
+            }
+            .apply(&mut p)
+            .unwrap();
+        }
+        let c = p.clips[at].as_collage().unwrap();
+        assert_eq!((c.layout, c.slots.len()), (CollageLayout::Empty, 0));
+        assert!(remove_cell(&p, c, 0).is_none());
+        assert!(p.validate().is_ok());
+    }
+
+    #[test]
+    fn adding_a_new_library_item_merges_its_media_and_stops_at_six() {
+        let p0 = collage_project();
+        let mut p = p0.clone();
+        let refs: Vec<MediaRef> = p.clips.iter().map(|c| p.media[&c.media].clone()).collect();
+        let (cmd, _) = make_collage(&p, &[0, 1]).unwrap();
+        cmd.apply(&mut p).unwrap();
+        let fresh: Vec<MediaRef> = (0..6)
+            .map(|_| MediaRef {
+                id: clipforge_core::MediaId::new(),
+                ..refs[0].clone()
+            })
+            .collect();
+        let (cmd, skipped) = add_to_collage(&p, 0, &fresh, None);
+        cmd.unwrap().apply(&mut p).unwrap();
+        assert_eq!(skipped, 2, "two already, room for four");
+        assert_eq!(p.clips[0].as_collage().unwrap().slots.len(), 6);
+        assert!(
+            p.media.contains_key(&fresh[0].id),
+            "the new media came along"
+        );
+        assert!(p.validate().is_ok());
     }
 }

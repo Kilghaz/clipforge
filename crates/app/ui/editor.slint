@@ -359,6 +359,14 @@ export global EditorState {
     callback collage-background-changed(int);
     callback make-collage();
     callback split-collage();
+    /// "Add collage": an empty collage after the clip under the playhead.
+    callback add-collage();
+    /// Remove the picture in this cell of the selected collage.
+    callback collage-remove(int);
+    /// Where the inspector's collage canvas is on screen (library drops).
+    in-out property <StripRect> collage-drop-rect;
+    /// A library drag is over the collage canvas.
+    in-out property <bool> collage-drop-hover;
 }
 
 /// Timeline clip: Spectrum "Card" with a type colour, selection ring,
@@ -380,7 +388,7 @@ export component ClipView inherits Rectangle {
     clip: true;
     animate background { duration: Theme.motion-fast; }
     accessible-role: list-item;
-    accessible-label: (root.item.is-title ? @tr("Colour card") : root.item.is-collage ? @tr("Collage, {} pictures", root.item.cells.length) : root.item.title) + ", " + root.item.duration-text + (root.item.muted ? ", " + @tr("Muted") : "");
+    accessible-label: (root.item.is-title ? @tr("Colour card") : root.item.is-collage ? (root.item.cells.length == 0 ? @tr("Collage, empty") : root.item.cells.length == 1 ? @tr("Collage, 1 picture") : @tr("Collage, {} pictures", root.item.cells.length)) : root.item.title) + ", " + root.item.duration-text + (root.item.muted ? ", " + @tr("Muted") : "");
     accessible-item-selectable: true;
     accessible-item-selected: root.item.selected;
 
@@ -445,7 +453,7 @@ export component ClipView inherits Rectangle {
                 padding-left: Theme.space-s;
                 padding-right: Theme.space-s;
                 spacing: Theme.space-xs;
-                Text { text: root.item.is-title ? @tr("Colour card") : root.item.is-collage ? @tr("Collage · {} pictures", root.item.cells.length) : root.item.title; color: Theme.text; font-size: Theme.font-caption; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                Text { text: root.item.is-title ? @tr("Colour card") : root.item.is-collage ? (root.item.cells.length == 0 ? @tr("Collage · empty") : root.item.cells.length == 1 ? @tr("Collage · 1 picture") : @tr("Collage · {} pictures", root.item.cells.length)) : root.item.title; color: Theme.text; font-size: Theme.font-caption; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
                 Caption { text: root.item.duration-text; }
             }
         }
@@ -1332,7 +1340,23 @@ export component CollageSlots inherits Rectangle {
     in property <float> aspect: 16 / 9;
     in property <string> label;
     in-out property <int> picked: -1;
+    /// Publish the canvas's screen rectangle to `EditorState` (library
+    /// drops find it there); off in the gallery.
+    in property <bool> report-rect;
+    /// A library drag is over the canvas: highlight it as a drop target.
+    in property <bool> drop-hover;
     callback swap(int, int);
+    /// The remove button or Delete on a cell.
+    callback removed(int);
+    property <StripRect> screen-rect: {
+        x: self.absolute-position.x / 1px,
+        y: self.absolute-position.y / 1px,
+        width: self.width / 1px,
+        height: self.height / 1px,
+        scroll: 0,
+    };
+    init => { if root.report-rect { EditorState.collage-drop-rect = self.screen-rect; } }
+    changed screen-rect => { if root.report-rect { EditorState.collage-drop-rect = self.screen-rect; } }
     /// Cell `from` dragged and released at (x, y), fractions of the canvas.
     callback dropped(int, float, float);
     property <int> focused: 0;
@@ -1343,6 +1367,8 @@ export component CollageSlots inherits Rectangle {
     property <length> drag-y;
     height: self.width / max(0.1, root.aspect);
     border-radius: Theme.radius-m;
+    border-width: root.cells.length == 0 ? 1px : 0px;
+    border-color: Theme.border;
     clip: true;
     accessible-role: list;
     accessible-label: root.label;
@@ -1365,7 +1391,13 @@ export component CollageSlots inherits Rectangle {
             if event.text == Key.RightArrow || event.text == Key.DownArrow { root.focused = min(root.cells.length - 1, root.focused + 1); return accept; }
             if event.text == Key.Home { root.focused = 0; return accept; }
             if event.text == Key.End { root.focused = root.cells.length - 1; return accept; }
-            if event.text == Key.Space || event.text == Key.Return { root.activate(root.focused); return accept; }
+            if (event.text == Key.Space || event.text == Key.Return) && root.cells.length > 0 { root.activate(root.focused); return accept; }
+            if (event.text == Key.Delete || event.text == Key.Backspace) && root.focused < root.cells.length {
+                root.picked = -1;
+                root.removed(root.focused);
+                root.focused = max(0, min(root.focused, root.cells.length - 2));
+                return accept;
+            }
             if event.text == Key.Escape && root.dragging >= 0 { root.dragging = -1; root.drag-cancelled = true; return accept; }
             if event.text == Key.Escape && root.picked >= 0 { root.picked = -1; return accept; }
             return reject;
@@ -1412,7 +1444,7 @@ export component CollageSlots inherits Rectangle {
             number := Text { text: i + 1; color: Theme.text; font-size: Theme.font-caption; horizontal-alignment: center; vertical-alignment: center; }
         }
         if cell.is-video : Rectangle {
-            x: parent.width - self.width - Theme.space-xs;
+            x: Theme.space-xs + number.preferred-width + 2 * Theme.space-xs + Theme.space-xs;
             y: Theme.space-xs;
             width: 16px;
             height: 16px;
@@ -1462,6 +1494,48 @@ export component CollageSlots inherits Rectangle {
                 }
             }
         }
+    }
+    // One remove button per cell, always visible (NN/G: no hidden
+    // actions), above the cells' touch areas.
+    for cell[i] in root.cells : Rectangle {
+        x: (cell.x + cell.width) * root.width - self.width - Theme.space-xs;
+        y: cell.y * root.height + Theme.space-xs;
+        width: Theme.control-height-s;
+        height: Theme.control-height-s;
+        border-radius: Theme.radius-s;
+        background: Theme.badge-backdrop;
+        IconButton {
+            width: parent.width;
+            height: parent.height;
+            icon: Icons.dismiss;
+            quiet: true;
+            tooltip: @tr("Remove from collage");
+            accessible-label: @tr("Remove picture {} from the collage", i + 1);
+            clicked => { root.picked = -1; root.removed(i); }
+        }
+    }
+    // Empty collage: what to do next (Primer empty states).
+    if root.cells.length == 0 : VerticalLayout {
+        alignment: center;
+        spacing: Theme.space-xs;
+        padding: Theme.space-m;
+        HorizontalLayout {
+            alignment: center;
+            Icon { source: Icons.collage; size: Theme.icon-m; color: Theme.text-secondary; }
+        }
+        Text {
+            text: @tr("Drop photos or videos here");
+            color: Theme.text;
+            font-size: Theme.font-secondary;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    if root.drop-hover : Rectangle {
+        border-radius: Theme.radius-m;
+        background: Theme.drop-target;
+        border-width: 2px;
+        border-color: Theme.selection;
     }
     // Drag ghost: the picture under the pointer.
     if root.dragging >= 0 && root.dragging < root.cells.length : Rectangle {
@@ -1516,8 +1590,8 @@ component Inspector inherits Rectangle {
             }
             if EditorState.has-collage-target : Section {
                 title: @tr("Collage");
-                SecondaryText { text: @tr("Layout"); }
-                CollageLayoutPicker {
+                if EditorState.collage-layouts.length > 1 : SecondaryText { text: @tr("Layout"); }
+                if EditorState.collage-layouts.length > 1 : CollageLayoutPicker {
                     label: @tr("Collage layout");
                     layouts: EditorState.collage-layouts;
                     aspect: EditorState.frame-aspect;
@@ -1538,11 +1612,17 @@ component Inspector inherits Rectangle {
                     aspect: EditorState.frame-aspect;
                     background: EditorState.collage-bg;
                     picked <=> EditorState.collage-picked;
+                    report-rect: true;
+                    drop-hover: EditorState.collage-drop-hover;
                     swap(a, b) => { EditorState.collage-swap(a, b); }
                     dropped(i, x, y) => { EditorState.collage-drop(i, x, y); }
+                    removed(i) => { EditorState.collage-remove(i); }
                 }
                 Caption {
-                    text: EditorState.collage-picked >= 0 ? @tr("Click another picture to swap them, or the same one to put it back.") : @tr("Click a picture, then another, to swap them. You can also drag one onto another.");
+                    text: EditorState.collage-cells.length == 0
+                        ? @tr("Drag photos or videos from the library onto the frame above, or right-click them there and choose Add to collage.")
+                        : EditorState.collage-picked >= 0 ? @tr("Click another picture to swap them, or the same one to put it back.")
+                        : @tr("Click a picture, then another, to swap them, or drag one onto another. Drop more from the library to add them.");
                     wrap: word-wrap;
                     overflow: clip;
                 }
@@ -1566,7 +1646,7 @@ component Inspector inherits Rectangle {
                     wrap: word-wrap;
                     overflow: clip;
                 }
-                ActionButton { text: @tr("Split into clips"); clicked => { EditorState.split-collage(); } }
+                ActionButton { text: @tr("Split into clips"); enabled: EditorState.collage-cells.length > 0; clicked => { EditorState.split-collage(); } }
             }
             if !EditorState.only-video-target : Section {
                 title: EditorState.only-title-target ? @tr("Duration") : @tr("Photo duration");
@@ -2159,6 +2239,11 @@ export component EditorPage inherits Rectangle {
                                 icon: Icons.text-t;
                                 tooltip: Shell.macos ? @tr("Add text (⌘T)") : @tr("Add text (Ctrl+T)");
                                 clicked => { EditorState.add-text(); }
+                            }
+                            if root.editor-width >= 600px : IconButton {
+                                icon: Icons.collage;
+                                tooltip: @tr("Add collage");
+                                clicked => { EditorState.add-collage(); }
                             }
                         }
                         HorizontalLayout {

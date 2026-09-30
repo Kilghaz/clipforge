@@ -429,5 +429,16 @@ Things CI cannot verify. Run before tagging a milestone.
       it (reopen the dialog to check).
 - [ ] Export a project with a collage of photos and videos: the file plays,
       cells match the preview, no video audio from the collage.
-- [ ] Windows (Fluent): the dialog button order is Save, Cancel; the German
-      layout names fit under the tiles.
+- [ ] Windows (Fluent): the focus window's button order is Save, Cancel;
+      the German layout names fit under the tiles.
+- [ ] Focus point… opens its own window above the main window; clicking the
+      main window does not hide it; its close button cancels; nothing in it
+      scrolls.
+- [ ] Timeline bar "Add collage" (and Edit > Add collage) inserts an empty
+      collage after the clip under the playhead; drag photos from the
+      library onto its Pictures canvas: the canvas lights up, they land
+      before the cell under the pointer, the layout follows.
+- [ ] Library right-click > Add to collage appends to the selected
+      collage; disabled without a selected collage or without room.
+- [ ] The × on a cell (or Delete) removes the picture; removing the last
+      one leaves "Drop photos or videos here"; Cmd/Ctrl+Z brings it back.
