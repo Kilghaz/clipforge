@@ -74,7 +74,30 @@ const ICONS: &[(&str, &str, bool)] = &[
     ("Warning", "warning", false),
     ("Zoom In", "zoom_in", false),
     ("Zoom Out", "zoom_out", false),
+    // Added 2026-09-30 for the timeline bar.
+    ("Arrow Minimize Vertical", "arrow_minimize_vertical", false),
+    ("Flag", "flag", false),
+    ("Text Header 1", "text_header_1", false),
 ];
+
+/// Icons Fluent does not have, made from one it has: (source, new name,
+/// clockwise turn in degrees). "Remove gaps" needs arrows pressing
+/// together from left and right; Fluent only has the vertical one.
+const DERIVED: &[(&str, &str, u32)] =
+    &[("arrow_minimize_vertical", "arrow_minimize_horizontal", 90)];
+
+/// The SVG turned by `degrees` around the centre of its 20 × 20 box.
+fn turned(svg: &str, degrees: u32) -> Option<String> {
+    let start = svg.find("<svg")?;
+    let open_end = start + svg[start..].find('>')? + 1;
+    let close = svg.rfind("</svg>")?;
+    Some(format!(
+        "{}<g transform=\"rotate({degrees} 10 10)\">{}</g>{}",
+        &svg[..open_end],
+        &svg[open_end..close],
+        &svg[close..]
+    ))
+}
 
 const LICENSE: &str = "Fluent UI System Icons
 Copyright (c) 2020 Microsoft Corporation
@@ -128,8 +151,19 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         }
         std::fs::write(&target, svg)?;
     }
+    for (source, name, degrees) in DERIVED {
+        let svg = std::fs::read_to_string(out.join(format!("{source}.svg")))?;
+        let Some(svg) = turned(&svg, *degrees) else {
+            bail!("{source}.svg is not an SVG");
+        };
+        std::fs::write(out.join(format!("{name}.svg")), svg)?;
+    }
     std::fs::write(out.join("LICENSE.txt"), LICENSE)?;
-    println!("{} icons written to {}", ICONS.len(), out.display());
+    println!(
+        "{} icons written to {}",
+        ICONS.len() + DERIVED.len(),
+        out.display()
+    );
     Ok(())
 }
 
@@ -142,7 +176,11 @@ fn icon_url(folder: &str, name: &str, filled: bool) -> String {
 /// Checks that every icon in the list exists on disk (no network).
 fn verify(out: &Path) -> Result<()> {
     let mut missing = Vec::new();
-    for (_, name, _) in ICONS {
+    for name in ICONS
+        .iter()
+        .map(|(_, n, _)| n)
+        .chain(DERIVED.iter().map(|(_, n, _)| n))
+    {
         if !out.join(format!("{name}.svg")).is_file() {
             missing.push(*name);
         }
@@ -153,13 +191,31 @@ fn verify(out: &Path) -> Result<()> {
     if !missing.is_empty() {
         bail!("missing in {}: {}", out.display(), missing.join(", "));
     }
-    println!("{} icons present", ICONS.len());
+    println!("{} icons present", ICONS.len() + DERIVED.len());
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_derived_icon_is_the_source_turned() {
+        let svg = r#"<svg width="20" height="20" viewBox="0 0 20 20"><path d="M1 1"/></svg>"#;
+        assert_eq!(
+            turned(svg, 90).as_deref(),
+            Some(
+                r#"<svg width="20" height="20" viewBox="0 0 20 20"><g transform="rotate(90 10 10)"><path d="M1 1"/></g></svg>"#
+            )
+        );
+        assert!(turned("nope", 90).is_none());
+        for (source, _, _) in DERIVED {
+            assert!(
+                ICONS.iter().any(|(_, n, _)| n == source),
+                "{source} is fetched"
+            );
+        }
+    }
 
     #[test]
     fn urls_follow_the_upstream_layout() {

@@ -75,6 +75,7 @@ const SCENES: &[&str] = &[
     "library-folders",
     "projects",
     "about",
+    "project-settings",
     "library-list",
     "gallery",
 ];
@@ -164,6 +165,21 @@ fn main() -> Result<()> {
             pw.set_selected(1);
             pw.show()?;
             let (w, h) = (760, 560);
+            window.set_size(PhysicalSize::new(w, h));
+            render(&window, w, h, &path)?;
+            pw.hide()?;
+            continue;
+        }
+        if scene == "project-settings" {
+            let pw = ui::ProjectSettingsWindow::new()?;
+            pw.global::<Shell>().set_macos(false);
+            pw.set_project_name("Summer holiday".into());
+            pw.set_event_text("2026-07-12".into());
+            pw.set_event_suggested(true);
+            pw.set_created_text("2026-09-20".into());
+            pw.set_edited_text("2026-09-29".into());
+            pw.show()?;
+            let (w, h) = (440, 420);
             window.set_size(PhysicalSize::new(w, h));
             render(&window, w, h, &path)?;
             pw.hide()?;
@@ -303,11 +319,6 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
     app.global::<Shell>().set_macos(false);
     let editor = app.global::<EditorState>();
     editor.set_project_title("Summer holiday".into());
-    editor.set_project_name("Summer holiday".into());
-    editor.set_project_event_text("2026-07-12".into());
-    editor.set_project_event_suggested(true);
-    editor.set_project_created_text("2026-09-20".into());
-    editor.set_project_edited_text("2026-09-29".into());
     editor.set_time_text("00:00:00".into());
     editor.set_total_text("00:00:00".into());
 

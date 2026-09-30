@@ -1,4 +1,4 @@
-import { Button, ComboBox, Switch, Slider, ProgressIndicator, ScrollView, TextEdit, SpinBox, LineEdit, DatePickerPopup, Date } from "std-widgets.slint";
+import { Button, ComboBox, Switch, Slider, ProgressIndicator, ScrollView, TextEdit, SpinBox } from "std-widgets.slint";
 // The bundled text fonts, so the inline editor shows the same letters as
 // the rendered video (docs/ux/decisions/m5b-text-track.md).
 import "../../../assets/fonts/InterVariable.ttf";
@@ -252,17 +252,6 @@ export global EditorState {
     callback save-project-as();
     /// File > Close project: back to the project browser.
     callback close-project();
-    // Project metadata (ADR-0014).
-    in-out property <string> project-name;
-    in-out property <string> project-event-text;
-    /// The event date is a suggestion (earliest capture), not set.
-    in-out property <bool> project-event-suggested;
-    in-out property <Date> project-event-date;
-    in-out property <string> project-created-text;
-    in-out property <string> project-edited-text;
-    callback project-name-edited(string);
-    callback project-event-picked(int, int, int);
-    callback project-event-cleared();
     // Opens (or brings back) the export window.
     callback open-export();
     // Crash recovery banner (docs/ux/decisions/m8-crash-recovery.md).
@@ -288,7 +277,11 @@ export global EditorState {
     callback clip-context(int);
     in-out property <int> menu-clip-index: -1;
     in-out property <bool> menu-can-remove-gaps;
+    /// The clip selection has gaps between its clips (timeline bar button).
+    in-out property <bool> can-remove-gaps;
     callback remove-gaps();
+    /// App menu "Project settings…": its own window.
+    callback open-project-settings();
     callback text-lane-add-here();
     callback text-lane-shift(int);
     in-out property <int> menu-text-index: -1;
@@ -1418,65 +1411,6 @@ component Inspector inherits Rectangle {
                     clicked => { EditorState.shuffle-motion(); }
                 }
             }
-            Divider { }
-            Section {
-                title: @tr("Titles");
-                ActionButton { text: @tr("Add opening title"); icon: Icons.text-t; clicked => { EditorState.add-opening-title(); } }
-                ActionButton { text: @tr("Add closing card"); icon: Icons.text-t; clicked => { EditorState.add-closing-card(); } }
-            }
-            Section {
-                title: @tr("Project");
-                Caption { text: @tr("Title"); }
-                LineEdit {
-                    placeholder-text: @tr("Untitled slideshow");
-                    text: EditorState.project-name;
-                    accessible-label: @tr("Project title");
-                    accepted(t) => { EditorState.project-name-edited(t); }
-                    // Leaving the field keeps the title too.
-                    changed has-focus => { if !self.has-focus && self.text != EditorState.project-name { EditorState.project-name-edited(self.text); } }
-                }
-                Caption { text: @tr("Event date"); }
-                HorizontalLayout {
-                    spacing: Theme.space-s;
-                    ActionButton {
-                        horizontal-stretch: 1;
-                        text: EditorState.project-event-text == "" ? @tr("Set date…") : (EditorState.project-event-suggested ? @tr("{} (from the photos)", EditorState.project-event-text) : EditorState.project-event-text);
-                        clicked => { event-popup.show(); }
-                    }
-                    if !EditorState.project-event-suggested && EditorState.project-event-text != "" : IconButton {
-                        icon: Icons.dismiss;
-                        quiet: true;
-                        tooltip: @tr("Clear the event date");
-                        clicked => { EditorState.project-event-cleared(); }
-                    }
-                }
-                if EditorState.project-created-text != "" : Caption {
-                    text: @tr("Created {0}, edited {1}", EditorState.project-created-text, EditorState.project-edited-text);
-                    wrap: word-wrap;
-                }
-                event-popup := DatePickerPopup {
-                    title: @tr("Event date");
-                    date: EditorState.project-event-date;
-                    canceled => { self.close(); }
-                    accepted(d) => { self.close(); EditorState.project-event-picked(d.year, d.month, d.day); }
-                }
-                ChoiceGroup {
-                    label: @tr("Orientation");
-                    options: [@tr("Landscape 16:9"), @tr("Portrait 9:16")];
-                    selected-index <=> EditorState.aspect-index;
-                    changed(i) => { EditorState.aspect-changed(i); }
-                }
-            }
-            Section {
-                title: @tr("Timeline");
-                ActionButton { text: @tr("Select all"); icon: Icons.select-all; enabled: EditorState.clip-count > 0; clicked => { EditorState.select-all(); } }
-                ActionButton {
-                    text: EditorState.selected-count > 1 ? @tr("Remove {} from timeline", EditorState.selected-count) : @tr("Remove from timeline");
-                    icon: Icons.delete;
-                    enabled: EditorState.selected-count > 0;
-                    clicked => { EditorState.delete-selected(); }
-                }
-            }
         }
     }
     // Texts selected: the text inspector covers the clip inspector.
@@ -1805,9 +1739,6 @@ export component EditorPage inherits Rectangle {
                             tooltip: Shell.library-visible ? @tr("Hide library") : @tr("Show library");
                             clicked => { Shell.library-visible = !Shell.library-visible; }
                         }
-                        IconButton { icon: Icons.arrow-undo; tooltip: Shell.macos ? @tr("Undo (⌘Z)") : @tr("Undo (Ctrl+Z)"); enabled: EditorState.can-undo; clicked => { EditorState.undo(); } }
-                        IconButton { icon: Icons.arrow-redo; tooltip: Shell.macos ? @tr("Redo (⇧⌘Z)") : @tr("Redo (Ctrl+Shift+Z)"); enabled: EditorState.can-redo; clicked => { EditorState.redo(); } }
-                        IconButton { icon: Icons.text-t; tooltip: Shell.macos ? @tr("Add text (⌘T)") : @tr("Add text (Ctrl+T)"); clicked => { EditorState.add-text(); } }
                         BodyText {
                             text: EditorState.project-title + (EditorState.dirty ? " •" : "");
                             horizontal-stretch: 1;
@@ -1815,8 +1746,8 @@ export component EditorPage inherits Rectangle {
                             min-width: 0;
                             accessible-label: @tr("Project title");
                         }
-                        // Narrow editor (900 px windows): the export button keeps its icon only.
-                        // A background export (or its unseen result) takes the Export button's place.
+                        // Export and Settings live in the app menu (Cmd/Ctrl+E, Cmd/Ctrl+,);
+                        // a running export (or its unseen result) still shows here.
                         if EditorState.export-status == 1 || EditorState.export-unseen : ExportStatusButton {
                             status: EditorState.export-status;
                             progress: EditorState.export-progress;
@@ -1828,9 +1759,6 @@ export component EditorPage inherits Rectangle {
                                 : @tr("Exporting… {0}% · about {1} min left", round(EditorState.export-progress * 100), EditorState.export-minutes-left);
                             clicked => { EditorState.open-export(); }
                         }
-                        if !(EditorState.export-status == 1 || EditorState.export-unseen) && root.editor-width >= 520px : ActionButton { text: @tr("Export…"); icon: Icons.share; primary: true; enabled: EditorState.clip-count > 0; clicked => { EditorState.open-export(); } }
-                        if !(EditorState.export-status == 1 || EditorState.export-unseen) && root.editor-width < 520px : IconButton { icon: Icons.share; primary: true; tooltip: @tr("Export…"); enabled: EditorState.clip-count > 0; clicked => { EditorState.open-export(); } }
-                        IconButton { icon: Icons.settings; tooltip: @tr("Settings"); clicked => { Shell.open-settings(); } }
                 }
                 Divider { }
                 // After a crash: what happened and that the work is back.
@@ -1881,48 +1809,105 @@ export component EditorPage inherits Rectangle {
                     }
                 }
                 Divider { }
-                // Transport
+                // Transport and timeline actions: playback on the left, the
+                // timeline's actions centred, zoom on the right. Both sides share
+                // the rest equally, so the actions stay in the middle.
                 Bar {
                     bar-height: Theme.bar-height;
                     background: Theme.surface-pane;
                     side-padding: Theme.space-s;
-                        IconButton {
-                            icon: EditorState.playing ? Icons.pause : Icons.play;
-                            tooltip: EditorState.playing ? @tr("Pause (Space)") : @tr("Play (Space)");
-                            enabled: EditorState.clip-count > 0;
-                            clicked => { EditorState.toggle-play(); }
-                        }
-                        // The time read-out never shrinks; the status message gives way.
-                        SecondaryText { text: EditorState.time-text + " / " + EditorState.total-text; color: Theme.text; min-width: self.preferred-width; }
-                        // Result of the last bulk action ("Shuffled transitions on 12 clips");
-                        // Rust clears it after a few seconds.
-                        Caption {
-                            text: EditorState.status-text;
-                            // Announced by screen readers when it changes.
-                            accessible-live-region: polite;
+                        HorizontalLayout {
                             horizontal-stretch: 1;
-                            horizontal-alignment: center;
-                            overflow: elide;
-                            min-width: 0;
-                            accessible-role: text;
+                            preferred-width: 0;
+                            spacing: Theme.space-s;
+                            IconButton {
+                                icon: EditorState.playing ? Icons.pause : Icons.play;
+                                tooltip: EditorState.playing ? @tr("Pause (Space)") : @tr("Play (Space)");
+                                enabled: EditorState.clip-count > 0;
+                                clicked => { EditorState.toggle-play(); }
+                            }
+                            // The time read-out never shrinks; the status message gives way.
+                            // Very narrow editors (900 px window with the library open)
+                            // show the position only; the ruler shows the length.
+                            SecondaryText { text: root.editor-width >= 420px ? EditorState.time-text + " / " + EditorState.total-text : EditorState.time-text; color: Theme.text; min-width: self.preferred-width; vertical-alignment: center; }
+                            // Result of the last bulk action; Rust clears it after a few seconds.
+                            Caption {
+                                text: EditorState.status-text;
+                                // Announced by screen readers when it changes.
+                                accessible-live-region: polite;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                min-width: 0;
+                                accessible-role: text;
+                            }
                         }
-                        // Timeline zoom: icons at both ends label the slider,
-                        // centred on the bar like the slider.
-                        VerticalLayout { alignment: center; Icon { source: Icons.zoom-out; size: Theme.icon-s; color: Theme.text-secondary; } }
-                        // Shrinks before anything else in narrow windows, so the
-                        // transport never pushes the inspector out (900 px minimum).
-                        Slider {
-                            preferred-width: 120px;
-                            min-width: 64px;
-                            horizontal-stretch: 0;
-                            minimum: 10;
-                            maximum: 200;
-                            value <=> EditorState.pixels-per-second;
-                            changed(v) => { EditorState.zoom-changed(v); }
-                            accessible-label: @tr("Timeline zoom");
-                            Tooltip { text: @markdown("\{@tr("Timeline zoom")}"); }
+                        HorizontalLayout {
+                            spacing: Theme.space-xs;
+                            IconButton {
+                                icon: Icons.select-all;
+                                tooltip: Shell.macos ? @tr("Select all clips (⌘A)") : @tr("Select all clips (Ctrl+A)");
+                                enabled: EditorState.clip-count > 0;
+                                clicked => { EditorState.select-all(); }
+                            }
+                            IconButton {
+                                icon: Icons.delete;
+                                tooltip: EditorState.selected-count > 1 ? @tr("Remove {} from timeline (Delete)", EditorState.selected-count) : @tr("Remove from timeline (Delete)");
+                                enabled: EditorState.selected-count > 0;
+                                clicked => { EditorState.delete-selected(); }
+                            }
+                            IconButton {
+                                icon: Icons.close-gaps;
+                                tooltip: @tr("Remove gaps between the selected clips");
+                                enabled: EditorState.selected-count > 0 && EditorState.can-remove-gaps;
+                                clicked => { EditorState.remove-gaps(); }
+                            }
+                            // Narrow editors: the adding buttons give way (they are in
+                            // the Edit menu too), the timeline actions stay.
+                            if root.editor-width >= 600px : VerticalLayout {
+                                padding-left: Theme.space-xs;
+                                padding-right: Theme.space-xs;
+                                padding-top: Theme.space-s;
+                                padding-bottom: Theme.space-s;
+                                VDivider { }
+                            }
+                            if root.editor-width >= 600px : IconButton {
+                                icon: Icons.text-header;
+                                tooltip: @tr("Add opening title");
+                                clicked => { EditorState.add-opening-title(); }
+                            }
+                            if root.editor-width >= 600px : IconButton {
+                                icon: Icons.flag;
+                                tooltip: @tr("Add closing card");
+                                clicked => { EditorState.add-closing-card(); }
+                            }
+                            if root.editor-width >= 600px : IconButton {
+                                icon: Icons.text-t;
+                                tooltip: Shell.macos ? @tr("Add text (⌘T)") : @tr("Add text (Ctrl+T)");
+                                clicked => { EditorState.add-text(); }
+                            }
                         }
-                        VerticalLayout { alignment: center; Icon { source: Icons.zoom-in; size: Theme.icon-s; color: Theme.text-secondary; } }
+                        HorizontalLayout {
+                            horizontal-stretch: 1;
+                            preferred-width: 0;
+                            spacing: Theme.space-s;
+                            alignment: end;
+                            // Timeline zoom: icons at both ends label the slider; they
+                            // give way first in narrow windows.
+                            if root.editor-width >= 640px : VerticalLayout { alignment: center; Icon { source: Icons.zoom-out; size: Theme.icon-s; color: Theme.text-secondary; } }
+                            Slider {
+                                preferred-width: 120px;
+                                min-width: 64px;
+                                horizontal-stretch: 0;
+                                minimum: 10;
+                                maximum: 200;
+                                value <=> EditorState.pixels-per-second;
+                                changed(v) => { EditorState.zoom-changed(v); }
+                                accessible-label: @tr("Timeline zoom");
+                                Tooltip { text: @markdown("\{@tr("Timeline zoom")}"); }
+                            }
+                            if root.editor-width >= 640px : VerticalLayout { alignment: center; Icon { source: Icons.zoom-in; size: Theme.icon-s; color: Theme.text-secondary; } }
+                        }
                 }
                 Divider { }
                 // Timeline strip

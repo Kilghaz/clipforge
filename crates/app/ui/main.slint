@@ -6,11 +6,12 @@ import { GalleryWindow } from "gallery.slint";
 import { ExportWindow, ExportState } from "export_window.slint";
 import { SettingsWindow } from "settings_window.slint";
 import { AboutWindow } from "about_window.slint";
+import { ProjectSettingsWindow } from "project_settings_window.slint";
 import { ProjectsWindow, ProjectCard } from "projects_window.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Title, Caption } from "components.slint";
 
-export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard, AboutWindow }
+export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard, AboutWindow, ProjectSettingsWindow }
 
 /// Strings Rust needs in the current UI language.
 export global Strings {
@@ -72,6 +73,7 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Add files to library…"); activated => { LibraryState.add-files(); } }
             MenuItem { title: @tr("Add folder to library…"); activated => { LibraryState.add-folder(); } }
             MenuSeparator {}
+            MenuItem { title: @tr("Project settings…"); activated => { EditorState.open-project-settings(); } }
             MenuItem { title: @tr("Settings…"); activated => { Shell.open-settings(); } }
             MenuSeparator {}
             MenuItem { title: Shell.macos ? @tr("Quit") : @tr("Exit"); activated => { root.quit(); } }

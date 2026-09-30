@@ -1266,3 +1266,24 @@ msgstr "Lizenzen von Drittanbietern"
 
 msgid "Help"
 msgstr "Hilfe"
+
+msgid "Select all clips (⌘A)"
+msgstr "Alle Clips auswählen (⌘A)"
+
+msgid "Select all clips (Ctrl+A)"
+msgstr "Alle Clips auswählen (Strg+A)"
+
+msgid "Remove {} from timeline (Delete)"
+msgstr "{} aus der Zeitleiste entfernen (Entf)"
+
+msgid "Remove from timeline (Delete)"
+msgstr "Aus der Zeitleiste entfernen (Entf)"
+
+msgid "Remove gaps between the selected clips"
+msgstr "Lücken zwischen den ausgewählten Clips entfernen"
+
+msgid "Project settings…"
+msgstr "Projekteinstellungen…"
+
+msgid "Project settings"
+msgstr "Projekteinstellungen"

@@ -176,6 +176,7 @@ All live in `crates/app/ui/components.slint` unless noted; tokens in
 | Library grid cell (`library.slint`) | Spectrum "Card" (quiet) + Fluent "GridView" selection | Thumbnail, type / status badge, "in this project" badge, tag dots, hover tint, accent selection ring, drag source. Geometry mirrored in `library_view.rs`. |
 | `ListItemView`, `ColumnHeader` | Fluent list view (details), Spectrum "Table" | Library list rows: 48 px thumbnail, name, sortable columns that drop on narrow panels. |
 | `FolderView`, `CrumbBar` | Fluent "GridView" items, "BreadcrumbBar" | Virtual folder tile / row with inline rename and drop highlight; path bar whose segments open and accept drops. |
+| `ProjectSettingsWindow` | Fluent dialog (non-modal) | Title, event date and orientation of the open project; app menu "Project settings…"; owned by the main window. |
 | `AboutWindow` | Windows Help > About convention | Windows-only About window (macOS uses the system About panel filled from the bundle): name, version, credits, third-party licences. |
 | `ProjectsWindow`, `ProjectCardView` | Fluent grid view + dialog | Project browser: cover cards with title and dates, search, sort, rename, duplicate, delete with confirmation. |
 | `TagChipView`, `TagDots`, `TagPanel` | Spectrum "Tag" | Coloured tag chips (removable), dots on cells, and the tags flyout (filter, new, edit, delete). |

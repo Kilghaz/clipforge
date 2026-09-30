@@ -727,3 +727,35 @@ fn the_about_window_offers_licences_and_closes_on_esc() {
     press_key(&w, Key::Escape);
     assert_eq!(*events.borrow(), ["licences", "close"]);
 }
+
+#[test]
+fn the_timeline_bar_acts_on_the_selection_only_when_there_is_one() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let e = Rc::clone(&events);
+    s.on_remove_gaps(move || e.borrow_mut().push("gaps"));
+    let e = Rc::clone(&events);
+    s.on_add_closing_card(move || e.borrow_mut().push("closing"));
+    let label = |text: &str| only(ElementHandle::find_by_accessible_label(&w, text), text);
+    assert_eq!(
+        label("Remove from timeline (Delete)").accessible_enabled(),
+        Some(false)
+    );
+    assert_eq!(
+        label("Remove gaps between the selected clips").accessible_enabled(),
+        Some(false)
+    );
+    s.set_selected_count(2);
+    s.set_can_remove_gaps(true);
+    assert_eq!(
+        label("Remove 2 from timeline (Delete)").accessible_enabled(),
+        Some(true)
+    );
+    let gaps = label("Remove gaps between the selected clips");
+    assert_eq!(gaps.accessible_enabled(), Some(true));
+    gaps.invoke_accessible_default_action();
+    label("Add closing card").invoke_accessible_default_action();
+    assert_eq!(*events.borrow(), ["gaps", "closing"]);
+}

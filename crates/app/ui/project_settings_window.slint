@@ -1,0 +1,102 @@
+// Project settings in their own window (user request, 2026-09-30): title,
+// event date and orientation of the open project. Opened from the app menu
+// ("Project settings…", next to "Settings…"); owned by the main window.
+// Changes apply at once and are undoable in the editor.
+
+import { LineEdit, DatePickerPopup, Date, Palette } from "std-widgets.slint";
+import { Shell } from "shell.slint";
+import { Theme, Icons } from "theme.slint";
+import { Section, Caption, ActionButton, IconButton, ChoiceGroup, DialogButtons } from "components.slint";
+
+export component ProjectSettingsWindow inherits Window {
+    in property <string> project-name;
+    in property <string> event-text;
+    /// The event date shown is a suggestion (earliest photo), not set.
+    in property <bool> event-suggested;
+    in property <Date> event-date;
+    in property <string> created-text;
+    in property <string> edited-text;
+    in-out property <int> aspect-index;
+    callback name-edited(string);
+    callback event-picked(int, int, int);
+    callback event-cleared();
+    callback aspect-changed(int);
+    callback close-window();
+    title: @tr("Project settings");
+    icon: @image-url("../../../assets/icons/256x256.png");
+    default-font-size: Theme.font-body;
+    background: Theme.surface-pane;
+    preferred-width: 440px;
+    min-width: 380px;
+    init => { Palette.color-scheme = ColorScheme.dark; }
+
+    keys := FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.close-window(); return accept; }
+            if (event.modifiers.meta || event.modifiers.control) && (event.text == "w" || event.text == "W") { root.close-window(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            padding: Theme.space-xl;
+            spacing: Theme.space-xl;
+            Section {
+                title: @tr("Project");
+                Caption { text: @tr("Title"); }
+                title-edit := LineEdit {
+                    placeholder-text: @tr("Untitled slideshow");
+                    text: root.project-name;
+                    accessible-label: @tr("Project title");
+                    accepted(t) => { root.name-edited(t); keys.focus(); }
+                    // Leaving the field keeps the title too.
+                    changed has-focus => { if !self.has-focus && self.text != root.project-name { root.name-edited(self.text); } }
+                }
+                Caption { text: @tr("Event date"); }
+                HorizontalLayout {
+                    spacing: Theme.space-s;
+                    ActionButton {
+                        horizontal-stretch: 1;
+                        text: root.event-text == "" ? @tr("Set date…") : (root.event-suggested ? @tr("{} (from the photos)", root.event-text) : root.event-text);
+                        clicked => { event-popup.show(); }
+                    }
+                    if !root.event-suggested && root.event-text != "" : IconButton {
+                        icon: Icons.dismiss;
+                        quiet: true;
+                        tooltip: @tr("Clear the event date");
+                        clicked => { root.event-cleared(); }
+                    }
+                }
+                if root.created-text != "" : Caption {
+                    text: @tr("Created {0}, edited {1}", root.created-text, root.edited-text);
+                    wrap: word-wrap;
+                }
+            }
+            Section {
+                title: @tr("Video");
+                ChoiceGroup {
+                    label: @tr("Orientation");
+                    options: [@tr("Landscape 16:9"), @tr("Portrait 9:16")];
+                    selected-index <=> root.aspect-index;
+                    changed(i) => { root.aspect-changed(i); }
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+            DialogButtons {
+                macos: Shell.macos;
+                primary-text: @tr("Close");
+                primary => {
+                    if title-edit.text != root.project-name { root.name-edited(title-edit.text); }
+                    root.close-window();
+                }
+            }
+        }
+    }
+    event-popup := DatePickerPopup {
+        x: (root.width - self.width) / 2;
+        y: Theme.space-l;
+        title: @tr("Event date");
+        date: root.event-date;
+        canceled => { self.close(); }
+        accepted(d) => { self.close(); root.event-picked(d.year, d.month, d.day); }
+    }
+}

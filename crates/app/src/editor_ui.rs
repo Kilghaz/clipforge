@@ -201,6 +201,8 @@ struct Inner {
     text_menu_at: (Ticks, u8),
     /// The separate export window, created hidden at start.
     export_window: Option<ExportWindow>,
+    /// App menu "Project settings…" (title, event date, orientation).
+    project_window: Option<crate::ui::ProjectSettingsWindow>,
     export_window_visible: bool,
     /// Whether the OS plays HEVC; checked once in the background.
     hevc_playback: Arc<std::sync::OnceLock<Option<bool>>>,
@@ -312,6 +314,13 @@ impl EditorController {
             ew.global::<crate::ui::Shell>()
                 .set_macos(cfg!(target_os = "macos"));
         }
+        let project_window = crate::ui::ProjectSettingsWindow::new()
+            .inspect_err(|e| warn!(error = %e, "cannot create the project settings window"))
+            .ok();
+        if let Some(pw) = &project_window {
+            pw.global::<crate::ui::Shell>()
+                .set_macos(cfg!(target_os = "macos"));
+        }
         let inner = Rc::new(RefCell::new(Inner {
             store,
             show_browser: None,
@@ -352,6 +361,7 @@ impl EditorController {
             last_export: None,
             text_menu_at: (Ticks::ZERO, 0),
             export_window,
+            project_window,
             export_window_visible: false,
             hevc_playback: {
                 let cell = Arc::new(std::sync::OnceLock::new());
@@ -428,37 +438,60 @@ impl EditorController {
         on!(on_play, |i| i.set_playing(true));
         on!(on_new_project, |i| i.new_project());
         on!(on_close_project, |i| i.close_project());
-        on!(on_project_name_edited, |i, t| {
-            let title = t.trim().to_owned();
-            if title != i.project.name {
-                let event_date_ms = i.project.event_date_ms;
-                i.apply(Command::SetProjectInfo {
-                    title,
-                    event_date_ms,
+        on!(on_open_project_settings, |i| i.open_project_settings());
+        if let Some(pw) = inner.borrow().project_window.as_ref() {
+            let target = Rc::clone(&inner);
+            pw.on_name_edited(move |t| {
+                let title = t.trim().to_owned();
+                run_or_defer(&target, move |i| {
+                    if title != i.project.name {
+                        let event_date_ms = i.project.event_date_ms;
+                        i.apply(Command::SetProjectInfo {
+                            title,
+                            event_date_ms,
+                        });
+                    }
                 });
-            }
-        });
-        on!(on_project_event_picked, |i, y, m, d| {
-            let ms = crate::format::unix_ms_utc(
-                i64::from(y),
-                u32::try_from(m).unwrap_or(1),
-                u32::try_from(d).unwrap_or(1),
-                12,
-                0,
-            );
-            let title = i.project.name.clone();
-            i.apply(Command::SetProjectInfo {
-                title,
-                event_date_ms: Some(ms),
             });
-        });
-        on!(on_project_event_cleared, |i| {
-            let title = i.project.name.clone();
-            i.apply(Command::SetProjectInfo {
-                title,
-                event_date_ms: None,
+            let target = Rc::clone(&inner);
+            pw.on_event_picked(move |y, m, d| {
+                let ms = crate::format::unix_ms_utc(
+                    i64::from(y),
+                    u32::try_from(m).unwrap_or(1),
+                    u32::try_from(d).unwrap_or(1),
+                    12,
+                    0,
+                );
+                run_or_defer(&target, move |i| {
+                    let title = i.project.name.clone();
+                    i.apply(Command::SetProjectInfo {
+                        title,
+                        event_date_ms: Some(ms),
+                    });
+                });
             });
-        });
+            let target = Rc::clone(&inner);
+            pw.on_event_cleared(move || {
+                run_or_defer(&target, |i| {
+                    let title = i.project.name.clone();
+                    i.apply(Command::SetProjectInfo {
+                        title,
+                        event_date_ms: None,
+                    });
+                });
+            });
+            let target = Rc::clone(&inner);
+            pw.on_aspect_changed(move |idx| run_or_defer(&target, move |i| i.set_aspect(idx)));
+            let target = Rc::clone(&inner);
+            pw.on_close_window(move || run_or_defer(&target, |i| i.close_project_settings()));
+            let target = Rc::clone(&inner);
+            pw.window().on_close_requested(move || {
+                if let Ok(i) = target.try_borrow() {
+                    i.release_project_settings();
+                }
+                slint::CloseRequestResponse::HideWindow
+            });
+        }
         on!(on_open_project, |i| i.open_project());
         on!(on_save_project, |i| {
             i.save_project(false);
@@ -1890,6 +1923,11 @@ impl Inner {
             let s = w.global::<EditorState>();
             s.set_strip_width(editor_view::strip_width(&boxes));
             s.set_selected_count(i32::try_from(self.selection.ids.len()).unwrap_or(0));
+            let selected = self.selection.indices(&self.project.clips);
+            s.set_can_remove_gaps(editor_view::has_gaps_between(
+                &self.project.clips,
+                &selected,
+            ));
             s.set_clip_count(i32::try_from(self.project.clips.len()).unwrap_or(0));
         }
         self.sync_inspector();
@@ -1995,20 +2033,33 @@ impl Inner {
             self.project.name.clone()
         };
         s.set_project_title(title.into());
-        s.set_project_name(self.project.name.clone().into());
+        self.sync_project_settings();
+        // Saved automatically (ADR-0014): no "unsaved" dot.
+        s.set_dirty(false);
+        s.set_can_undo(self.history.can_undo());
+        s.set_can_redo(self.history.can_redo());
+        self.export_refresh();
+    }
+
+    /// Title, event date and orientation into the project settings window.
+    fn sync_project_settings(&self) {
+        let Some(pw) = &self.project_window else {
+            return;
+        };
+        pw.set_project_name(self.project.name.clone().into());
         let event = self
             .project
             .event_date_ms
             .or_else(|| self.project.earliest_capture_ms());
-        s.set_project_event_suggested(self.project.event_date_ms.is_none());
-        s.set_project_event_text(
+        pw.set_event_suggested(self.project.event_date_ms.is_none());
+        pw.set_event_text(
             event
                 .map(crate::format::date_utc)
                 .unwrap_or_default()
                 .into(),
         );
         let (y, m, d, _, _) = crate::format::civil_utc(event.unwrap_or_else(session::now_ms));
-        s.set_project_event_date(crate::ui::Date {
+        pw.set_event_date(crate::ui::Date {
             year: i32::try_from(y).unwrap_or(2026),
             month: i32::try_from(m).unwrap_or(1),
             day: i32::try_from(d).unwrap_or(1),
@@ -2020,13 +2071,37 @@ impl Inner {
                 String::new()
             }
         };
-        s.set_project_created_text(dated(self.project.created_at_ms).into());
-        s.set_project_edited_text(dated(self.project.modified_at_ms).into());
-        // Saved automatically (ADR-0014): no "unsaved" dot.
-        s.set_dirty(false);
-        s.set_can_undo(self.history.can_undo());
-        s.set_can_redo(self.history.can_redo());
-        self.export_refresh();
+        pw.set_created_text(dated(self.project.created_at_ms).into());
+        pw.set_edited_text(dated(self.project.modified_at_ms).into());
+        pw.set_aspect_index(i32::from(
+            self.project.settings.aspect == Aspect::Portrait9x16,
+        ));
+    }
+
+    /// App menu "Project settings…": shows the window above the main one.
+    fn open_project_settings(&mut self) {
+        self.sync_project_settings();
+        let (Some(pw), Some(main)) = (&self.project_window, self.state()) else {
+            return;
+        };
+        if let Err(e) = pw.show() {
+            warn!(error = %e, "cannot show the project settings window");
+        }
+        crate::window_chrome::dark_title_bar(pw.window());
+        crate::window_chrome::keep_above_main(pw.window(), main.window());
+    }
+
+    fn release_project_settings(&self) {
+        if let (Some(pw), Some(main)) = (&self.project_window, self.state()) {
+            crate::window_chrome::release_from_main(pw.window(), main.window());
+        }
+    }
+
+    fn close_project_settings(&mut self) {
+        self.release_project_settings();
+        if let Some(pw) = &self.project_window {
+            let _ = pw.hide();
+        }
     }
 
     // ----- files ------------------------------------------------------------

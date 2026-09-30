@@ -389,3 +389,18 @@ Things CI cannot verify. Run before tagging a milestone.
       main window; Esc closes it.
 - [ ] Help > Third-party licences opens the licence report in the browser
       (packaged app); Settings no longer has an About section.
+
+## Editor bars (2026-09-30)
+
+- [ ] The toolbar has no Undo / Redo / Add text / Export / Settings
+      buttons; Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Cmd/Ctrl+T, Cmd/Ctrl+E and
+      Cmd/Ctrl+, work, and the menus list them.
+- [ ] Timeline bar: the six icon buttons sit in the middle; Remove and
+      Remove gaps are disabled with nothing selected; Remove gaps is enabled
+      once the selection has gaps; the three adding buttons add an opening
+      title, a closing card and a text.
+- [ ] 900 px window with the library open: the bar fits, the inspector is
+      fully visible; the adding buttons are hidden (Edit menu has them).
+- [ ] File > Project settings… opens its own window above the main
+      window; title, event date and orientation apply at once and undo in
+      the editor.

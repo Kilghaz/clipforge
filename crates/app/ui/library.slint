@@ -844,6 +844,11 @@ export component LibraryPage inherits Rectangle {
                     tooltip: LibraryState.unused-only ? @tr("Showing only items not in this project. Click to show all") : @tr("Show only items not in this project");
                     clicked => { LibraryState.unused-toggled(self.checked); }
                 }
+                IconButton {
+                    icon: LibraryState.list-mode ? Icons.grid : Icons.list;
+                    tooltip: LibraryState.list-mode ? @tr("Show as grid") : @tr("Show as list");
+                    clicked => { LibraryState.list-mode-toggled(!LibraryState.list-mode); }
+                }
         }
         Bar {
             bar-height: Theme.bar-height + Theme.space-s;
@@ -872,11 +877,6 @@ export component LibraryPage inherits Rectangle {
                     icon: LibraryState.descending ? Icons.arrow-sort-down : Icons.arrow-sort-up;
                     tooltip: LibraryState.descending ? @tr("Descending. Click for ascending") : @tr("Ascending. Click for descending");
                     clicked => { LibraryState.direction-toggled(); }
-                }
-                IconButton {
-                    icon: LibraryState.list-mode ? Icons.grid : Icons.list;
-                    tooltip: LibraryState.list-mode ? @tr("Show as grid") : @tr("Show as list");
-                    clicked => { LibraryState.list-mode-toggled(!LibraryState.list-mode); }
                 }
         }
         // Active tag filter as removable chips.
