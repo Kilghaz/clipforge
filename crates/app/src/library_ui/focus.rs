@@ -1,5 +1,8 @@
-//! The focus point dialog and "Add as collage" (docs/ux/decisions/
+//! The focus point window and "Add as collage" (docs/ux/decisions/
 //! collage-focus.md). Part of `library_ui`; works on the same `Inner`.
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use clipforge_core::Focus;
 use clipforge_core::project::Quarter;
@@ -12,13 +15,14 @@ use super::Inner;
 use crate::library_view::{
     focus_nudge, focus_pointer, focus_shown, focus_sizes, focus_stored, focus_view,
 };
-use crate::ui::LibraryState;
+use crate::reentry::run_or_defer;
+use crate::ui::{FocusWindow, LibraryState};
 
-/// The photo being edited in the focus point dialog.
+/// The photo being edited in the focus point window.
 #[derive(Clone, Debug)]
 pub(super) struct FocusEdit {
     id: clipforge_core::MediaId,
-    /// The library's rotation fix: the dialog shows the photo turned.
+    /// The library's rotation fix: the window shows the photo turned.
     turn: Quarter,
     /// Width / height as shown.
     aspect: f64,
@@ -26,6 +30,35 @@ pub(super) struct FocusEdit {
     focus: Focus,
     /// Waiting for the 1280 px preview (a smaller picture shows until then).
     waiting: bool,
+}
+
+/// The focus point window, created hidden at start; its callbacks reach
+/// the library controller.
+pub(super) fn create_window(inner: &Rc<RefCell<Inner>>) -> Option<FocusWindow> {
+    let fw = FocusWindow::new()
+        .inspect_err(|e| warn!(error = %e, "cannot create the focus point window"))
+        .ok()?;
+    fw.global::<crate::ui::Shell>()
+        .set_macos(cfg!(target_os = "macos"));
+    let t = Rc::clone(inner);
+    fw.on_pointer(move |kind, x, y| run_or_defer(&t, move |i| i.focus_pointer(kind, x, y)));
+    let t = Rc::clone(inner);
+    fw.on_nudge(move |dx, dy| run_or_defer(&t, move |i| i.focus_nudge(dx, dy)));
+    let t = Rc::clone(inner);
+    fw.on_size(move |rx, ry| run_or_defer(&t, move |i| i.focus_size(rx, ry)));
+    let t = Rc::clone(inner);
+    fw.on_save(move || run_or_defer(&t, |i| i.focus_close(true, false)));
+    let t = Rc::clone(inner);
+    fw.on_cancel(move || run_or_defer(&t, |i| i.focus_close(false, false)));
+    let t = Rc::clone(inner);
+    fw.on_remove(move || run_or_defer(&t, |i| i.focus_close(false, true)));
+    let t = Rc::clone(inner);
+    fw.window().on_close_requested(move || {
+        // The title bar's close button works like Cancel.
+        run_or_defer(&t, |i| i.focus_close(false, false));
+        slint::CloseRequestResponse::HideWindow
+    });
+    Some(fw)
 }
 
 /// A picture file as a Slint image turned by `turn`, with its shown size.
@@ -76,7 +109,8 @@ impl Inner {
         }
     }
 
-    /// Opens the dialog for the one selected photo.
+    /// Opens the focus point window for the one selected photo, above the
+    /// main window.
     pub(super) fn open_focus(&mut self) {
         let ids = self.selection.ordered(&self.ids);
         let [id] = ids.as_slice() else { return };
@@ -86,16 +120,23 @@ impl Inner {
         if record.kind != MediaKind::Photo {
             return;
         }
+        let Some(fw) = self
+            .focus_window
+            .as_ref()
+            .map(ComponentHandle::clone_strong)
+        else {
+            return;
+        };
         let turn = crate::editor_view::quarter_of(record.extra_rotation());
-        let (fw, fh) = record
+        let (w, h) = record
             .info
             .as_ref()
             .and_then(clipforge_media::MediaInfo::display_size)
             .unwrap_or((3, 2));
         let (sw, sh) = if turn.swaps_dimensions() {
-            (fh, fw)
+            (h, w)
         } else {
-            (fw, fh)
+            (w, h)
         };
         let mut edit = FocusEdit {
             id: *id,
@@ -104,10 +145,6 @@ impl Inner {
             focus: focus_shown(record.organise.focus, turn),
             waiting: false,
         };
-        let Some(w) = self.window.upgrade() else {
-            return;
-        };
-        let s = w.global::<LibraryState>();
         // The 1280 px preview (in the file's orientation); until it is
         // made, the grid's small picture (already turned).
         match self
@@ -120,26 +157,33 @@ impl Inner {
             .and_then(|p| load_turned(&p, turn))
         {
             Some((img, ..)) => {
-                s.set_focus_image(img);
-                s.set_focus_has_image(true);
+                fw.set_image(img);
+                fw.set_has_image(true);
             }
             None => {
                 edit.waiting = true;
                 let small = self.images.get(id).cloned();
-                s.set_focus_has_image(small.is_some());
-                s.set_focus_image(small.unwrap_or_default());
+                fw.set_has_image(small.is_some());
+                fw.set_image(small.unwrap_or_default());
             }
         }
-        s.set_focus_name(SharedString::from(record.file_name()));
-        s.set_focus_had(record.organise.focus.is_some());
+        fw.set_photo_name(SharedString::from(record.file_name()));
+        fw.set_had(record.organise.focus.is_some());
         #[allow(clippy::cast_possible_truncation)]
-        s.set_focus_aspect(edit.aspect as f32);
+        fw.set_aspect(edit.aspect as f32);
         self.focus_edit = Some(edit);
         self.sync_focus_point();
-        s.set_focus_open(true);
+        if let Err(e) = fw.show() {
+            warn!(error = %e, "cannot show the focus point window");
+            return;
+        }
+        crate::window_chrome::dark_title_bar(fw.window());
+        if let Some(main) = self.window.upgrade() {
+            crate::window_chrome::keep_above_main(fw.window(), main.window());
+        }
     }
 
-    /// The preview thumbnail arrived while the dialog waits for it.
+    /// The preview thumbnail arrived while the window waits for it.
     pub(super) fn focus_preview_ready(
         &mut self,
         id: clipforge_core::MediaId,
@@ -150,27 +194,25 @@ impl Inner {
         };
         edit.waiting = false;
         let turn = edit.turn;
-        if let (Some((img, ..)), Some(w)) = (load_turned(path, turn), self.window.upgrade()) {
-            let s = w.global::<LibraryState>();
-            s.set_focus_image(img);
-            s.set_focus_has_image(true);
+        if let (Some((img, ..)), Some(fw)) = (load_turned(path, turn), self.focus_window.as_ref()) {
+            fw.set_image(img);
+            fw.set_has_image(true);
         }
     }
 
     fn sync_focus_point(&self) {
-        let (Some(edit), Some(w)) = (self.focus_edit.as_ref(), self.window.upgrade()) else {
+        let (Some(edit), Some(fw)) = (self.focus_edit.as_ref(), self.focus_window.as_ref()) else {
             return;
         };
-        let s = w.global::<LibraryState>();
-        let (x, y, fw, fh) = focus_view(edit.focus, edit.aspect);
+        let (x, y, w, h) = focus_view(edit.focus, edit.aspect);
         #[allow(clippy::cast_possible_truncation)]
         {
-            s.set_focus_x(x as f32);
-            s.set_focus_y(y as f32);
-            s.set_focus_w(fw as f32);
-            s.set_focus_h(fh as f32);
-            s.set_focus_rx_percent(f32::from(edit.focus.rx) / 100.0);
-            s.set_focus_ry_percent(f32::from(edit.focus.ry) / 100.0);
+            fw.set_focus_x(x as f32);
+            fw.set_focus_y(y as f32);
+            fw.set_focus_w(w as f32);
+            fw.set_focus_h(h as f32);
+            fw.set_rx_percent(f32::from(edit.focus.rx) / 100.0);
+            fw.set_ry_percent(f32::from(edit.focus.ry) / 100.0);
         }
     }
 
@@ -193,14 +235,20 @@ impl Inner {
         self.edit_focus(|f, _| focus_sizes(f, f64::from(rx), f64::from(ry)));
     }
 
-    /// Save (or with `remove` take the focus away), close, and let the open
-    /// project follow.
+    /// Save (or with `remove` take the focus away), close the window, and
+    /// let the open project follow.
     pub(super) fn focus_close(&mut self, save: bool, remove: bool) {
         let edit = self.focus_edit.take();
-        if let Some(w) = self.window.upgrade() {
-            let s = w.global::<LibraryState>();
-            s.set_focus_open(false);
-            s.set_focus_image(slint::Image::default());
+        if let Some(fw) = self
+            .focus_window
+            .as_ref()
+            .map(ComponentHandle::clone_strong)
+        {
+            if let Some(main) = self.window.upgrade() {
+                crate::window_chrome::release_from_main(fw.window(), main.window());
+            }
+            let _ = fw.hide();
+            fw.set_image(slint::Image::default());
         }
         let Some(edit) = edit.filter(|_| save || remove) else {
             return;

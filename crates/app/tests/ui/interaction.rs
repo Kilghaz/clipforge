@@ -821,6 +821,20 @@ fn collage_cells_swap_on_two_clicks_and_on_a_drag() {
     assert!(x > 0.5 && y > 0.5, "released over the third cell: {x} {y}");
     assert_eq!(swaps.borrow().len(), 1, "a drag is not also a click");
     drop(d);
+    // Every cell has a remove button; it reports its cell.
+    let removed = Rc::new(RefCell::new(Vec::new()));
+    let rm = Rc::clone(&removed);
+    s.on_collage_remove(move |i| rm.borrow_mut().push(i));
+    only(
+        ElementHandle::find_by_accessible_label(&w, "Remove picture 2 from the collage"),
+        "remove button",
+    )
+    .mock_single_click(PointerEventButton::Left);
+    assert_eq!(*removed.borrow(), vec![1]);
+    assert_eq!(swaps.borrow().len(), 1, "removing is not a pick");
+    // The canvas published where it is, for drops from the library.
+    let r = s.get_collage_drop_rect();
+    assert!(r.width > 100.0 && r.height > 50.0, "{r:?}");
     // Escape during a drag puts the picture back: no drop, no pick.
     let from = centre(&first);
     w.window()
@@ -843,20 +857,23 @@ fn collage_cells_swap_on_two_clicks_and_on_a_drag() {
 
 #[test]
 fn the_focus_canvas_moves_the_point_and_its_handles_resize() {
-    let w = window();
-    let l = w.global::<ui::LibraryState>();
-    l.set_focus_aspect(1.5);
+    i_slint_backend_testing::init_no_event_loop();
+    let w = ui::FocusWindow::new().unwrap();
+    slint::select_bundled_translation("en").unwrap();
+    w.window().set_size(slint::LogicalSize::new(760.0, 680.0));
+    w.show().unwrap();
+    let l = &w;
+    l.set_aspect(1.5);
     l.set_focus_x(0.5);
     l.set_focus_y(0.5);
     l.set_focus_w(0.3);
     l.set_focus_h(0.45);
-    l.set_focus_open(true);
     let events = Rc::new(RefCell::new(Vec::new()));
     let e = Rc::clone(&events);
-    l.on_focus_pointer(move |kind, x, y| e.borrow_mut().push((kind, x, y)));
+    l.on_pointer(move |kind, x, y| e.borrow_mut().push((kind, x, y)));
     let saved = Rc::new(RefCell::new(0));
     let sv = Rc::clone(&saved);
-    l.on_focus_save(move || *sv.borrow_mut() += 1);
+    l.on_save(move || *sv.borrow_mut() += 1);
     let canvas = ElementHandle::find_by_accessible_label(&w, "Focus point")
         .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Slider))
         .expect("focus canvas");

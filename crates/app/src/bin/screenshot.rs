@@ -81,6 +81,7 @@ const SCENES: &[&str] = &[
     "library-list",
     "collage",
     "narrow-collage",
+    "collage-empty",
     "focus",
     "gallery",
 ];
@@ -188,6 +189,38 @@ fn main() -> Result<()> {
             window.set_size(PhysicalSize::new(w, h));
             render(&window, w, h, &path)?;
             pw.hide()?;
+            continue;
+        }
+        if scene == "focus" {
+            // The focus point window on its own, at its natural size.
+            let fw = ui::FocusWindow::new()?;
+            fw.global::<Shell>().set_macos(false);
+            let landscape = load(&fixtures, "photo_landscape.jpg")?;
+            let size = landscape.size();
+            #[allow(clippy::cast_precision_loss)]
+            let aspect = size.width as f32 / size.height.max(1) as f32;
+            fw.set_image(landscape);
+            fw.set_has_image(true);
+            fw.set_aspect(aspect);
+            fw.set_focus_x(0.62);
+            fw.set_focus_y(0.42);
+            // Radii 18 % / 30 % of the shorter side (the height here).
+            fw.set_focus_w(2.0 * 0.18 / aspect);
+            fw.set_focus_h(0.6);
+            fw.set_rx_percent(18.0);
+            fw.set_ry_percent(30.0);
+            fw.set_had(true);
+            fw.set_photo_name("IMG_4022.jpg".into());
+            fw.show()?;
+            let w = 760;
+            window.set_size(PhysicalSize::new(w, 900));
+            render(&window, w, 900, &path)?;
+            // Again at the height the window opens with.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let h = fw.get_content_height().clamp(300.0, 900.0).ceil() as u32;
+            window.set_size(PhysicalSize::new(w, h));
+            render(&window, w, h, &path)?;
+            fw.hide()?;
             continue;
         }
         if scene == "about" {
@@ -756,24 +789,32 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             editor.set_music_fade_out(3.0);
         }
         "collage" | "narrow-collage" => populate_collage(app, fixtures)?,
-        "focus" => {
-            let library = app.global::<LibraryState>();
-            library.set_focus_open(true);
-            library.set_focus_image(landscape.clone());
-            library.set_focus_has_image(true);
-            let size = landscape.size();
-            #[allow(clippy::cast_precision_loss)]
-            let aspect = size.width as f32 / size.height.max(1) as f32;
-            library.set_focus_aspect(aspect);
-            library.set_focus_x(0.62);
-            library.set_focus_y(0.42);
-            // Radii 18 % / 30 % of the shorter side (the height here).
-            library.set_focus_w(2.0 * 0.18 / aspect);
-            library.set_focus_h(0.6);
-            library.set_focus_rx_percent(18.0);
-            library.set_focus_ry_percent(30.0);
-            library.set_focus_had(true);
-            library.set_focus_name("IMG_4022.jpg".into());
+        "collage-empty" => {
+            // A new empty collage, a library drag over its canvas.
+            populate_collage(app, fixtures)?;
+            let clips = editor.get_clips();
+            if let Some(mut row) = clips.row_data(1) {
+                row.cells = ModelRc::default();
+                row.duration_text = "4.0 s".into();
+                clips.set_row_data(1, row);
+            }
+            editor.set_collage_layouts(ModelRc::default());
+            editor.set_collage_cells(ModelRc::default());
+            editor.set_collage_limit_text("".into());
+            editor.set_can_split_collage(true);
+            editor.set_duration_seconds(4.0);
+            editor.set_collage_drop_hover(true);
+            // The empty collage renders only its black background.
+            let mut black = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(16, 9);
+            for px in black.make_mut_slice() {
+                *px = slint::Rgba8Pixel {
+                    r: 0,
+                    g: 0,
+                    b: 0,
+                    a: 255,
+                };
+            }
+            editor.set_preview(slint::Image::from_rgba8(black));
         }
         "title" => {
             // The opening colour card is selected: background, duration.

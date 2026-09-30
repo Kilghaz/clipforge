@@ -1,7 +1,7 @@
 # FocusEditor and the Focus point dialog (spec card)
 
 Status: reviewed 2026-09-30
-Implementation: `crates/app/ui/library.slint` → `FocusEditor`; dialog `if LibraryState.focus-open : DialogFrame` in `crates/app/ui/main.slint`; controller `crates/app/src/library_ui/focus.rs`; geometry `crates/app/src/library_view.rs` (`focus_pointer`, `focus_nudge`, `focus_sizes`, `focus_view`, `focus_shown`, `focus_stored`)
+Implementation: `crates/app/ui/library.slint` → `FocusEditor`; window `FocusWindow` in `crates/app/ui/focus_window.slint` (own window, kept above the main window, sized to its content; revised 2026-09-30 on user request: the overlay dialog could scroll); controller `crates/app/src/library_ui/focus.rs`; geometry `crates/app/src/library_view.rs` (`focus_pointer`, `focus_nudge`, `focus_sizes`, `focus_view`, `focus_shown`, `focus_stored`)
 Opened from: library context menu "Focus point…" (photos only)
 Gallery rows: "FocusEditor: landscape photo with a default circle (keyboard focus ring); portrait photo with a wide ellipse near the top" (`crates/app/ui/gallery.slint`, editor only). The dialog is in the screenshot scene "focus" (`--bin screenshot`); handle hover is not shown.
 Design decisions: `docs/ux/decisions/collage-focus.md`
@@ -44,11 +44,11 @@ mentions resize handles).
 |---|---|---|---|---|
 | title / heading | Fluent: short, relates to the buttons; Spectrum: required | "Focus point" | ✅ | `main.slint` |
 | content | Fluent / Spectrum: required | explanatory `BodyText` naming the photo, `FocusEditor`, two sliders, caption | ✅ | `main.slint` |
-| primary (default) button | Fluent: accent, Enter; Apple: trailing on macOS | "Save", accent, platform order via `DialogFrame` (`macos: Shell.macos`) | ✅ | `main.slint` |
+| primary (default) button | Fluent: accent, Enter; Apple: trailing on macOS | "Save", accent, platform order via `DialogButtons` (`macos: Shell.macos`); Enter saves | ✅ | `focus_window.slint`, scene `focus` |
 | safe button | Fluent CloseButton, Esc; Apple: "Cancel" | "Cancel" | ✅ | `main.slint` |
 | third button | Fluent: SecondaryButton in the row, sparingly; Apple: no placement rule | "Remove focus point" text `ActionButton` with delete icon in the body next to the caption, shown only if a focus existed; the button row stays Save + Cancel | ✅ accepted deviation | Gaps |
 | destructive style for Remove | Apple: destructive style when not deliberately chosen | plain button; chosen deliberately | ➖ deliberate choice; not an undo step (see Gaps) | |
-| close (X) | Spectrum: only for dismissable dialogs | none, button row | ➖ Fluent pattern, as `DialogFrame` | |
+| close (X) | Spectrum: only for dismissable dialogs | the window's title bar close button, same as Cancel | ✅ | `library_ui/focus.rs` `on_close_requested` |
 | size | Spectrum S / M / L | width `min(760 px, window − 2 × space-xl)`; editor height `max(160, min(420, window height − 340))` px | ✅ | `main.slint` |
 
 ## States
@@ -67,7 +67,7 @@ mentions resize handles).
 
 | Property | Reference | Ours | Status |
 |---|---|---|---|
-| dialog padding / radius / spacing | DESIGN §2 via `DialogFrame` | inherited from `DialogFrame` | ✅ |
+| dialog padding / radius / spacing | DESIGN §2 | 24 px padding, 16 px between rows, no scrolling (sized to content, canvas 240–460 px from the photo's shape) | ✅ |
 | outline width | — | 2 px line over a 4 px halo | ✅ |
 | handle | NN/G ≈ 38 px | 12 px dot, 24 px hit area | ✅ accepted deviation |
 | button height / spacing | DESIGN §2, Fluent 8 px between buttons | `ActionButton` / `DialogButtons` | ✅ |
@@ -87,8 +87,8 @@ mentions resize handles).
 | initial focus | Fluent: default button unless content is focusable | the canvas, so arrows work at once | ✅ | `FocusScope` `init` |
 | Save is one undo step | DESIGN §3 | the open project follows as one `UpdateMedia` (Cmd/Ctrl+Z restores its crop); the library value itself has no undo, like the rotation fix (ADR-0013) | ➖ library fixes are not commands (ADR-0013 / ADR-0015) | `media_fixed` in `editor_ui.rs` |
 | changes inside the dialog before Save | NN/G DM reversible | live only in the dialog; Cancel discards | ✅ | `focus_close(save: false)` |
-| modal is justified | NN/G modal; DESIGN §3 "Dialogs are rare" | modal by design | ✅ accepted deviation | `docs/ux/decisions/collage-focus.md` |
-| one dialog per window | Fluent | via `DialogFrame` host | ✅ | `main.slint` |
+| modal is justified | NN/G modal; DESIGN §3 "Dialogs are rare" | a separate tool window above the main window (like Project settings), not a blocking overlay | ✅ | `docs/ux/decisions/collage-focus.md` |
+| one dialog per window | Fluent | its own window | ✅ | `focus_window.slint` |
 | entry point wording | DESIGN §3: ellipsis on actions that open a dialog | "Focus point…" in the library context menu, photos only | ✅ | `library.slint` |
 
 ## Accessibility
@@ -127,8 +127,8 @@ important part of …") and the size basis in a caption.
 7. Low, "Remove focus point" sits in the body, not in the button row.
    Accepted: keeps Save + Cancel in platform order; shown only when a focus
    exists.
-8. Low, modal dialog despite DESIGN §3. Accepted, justified in
-   `docs/ux/decisions/collage-focus.md`.
+8. (Resolved 2026-09-30) The overlay dialog became its own window above
+   the main window; it no longer scrolls.
 9. Low, the gallery row covers the editor only; handle hover and the dialog
    with / without Remove are not shown.
 

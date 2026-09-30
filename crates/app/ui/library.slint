@@ -104,37 +104,14 @@ export struct InspectorInfo {
 
 /// All library screen state, owned and driven by Rust.
 export global LibraryState {
-    // Focus point dialog (docs/ux/decisions/collage-focus.md).
-    in-out property <bool> focus-open;
-    in-out property <image> focus-image;
-    in-out property <bool> focus-has-image;
-    /// Width / height of the photo as shown.
-    in-out property <float> focus-aspect: 1.5;
-    /// Centre and ellipse size as fractions of the shown photo.
-    in-out property <float> focus-x: 0.5;
-    in-out property <float> focus-y: 0.5;
-    in-out property <float> focus-w: 0.3;
-    in-out property <float> focus-h: 0.3;
-    /// Ellipse radii in percent of the shorter side (the sliders).
-    in-out property <float> focus-rx-percent: 25;
-    in-out property <float> focus-ry-percent: 25;
-    /// The photo had a focus point when the dialog opened.
-    in-out property <bool> focus-had;
-    in-out property <string> focus-name;
     /// Context menu: exactly one photo selected / 2–6 photos or videos.
     in-out property <bool> menu-can-focus;
     in-out property <bool> menu-can-collage;
     callback open-focus();
-    /// Pointer on the focus canvas: 0 moves the centre, 1 the width
-    /// handle, 2 the height handle; position as fractions of the photo.
-    callback focus-pointer(int, float, float);
-    /// Arrow keys: move the centre by fractions of the photo.
-    callback focus-nudge(float, float);
-    callback focus-size(float, float);
-    callback focus-save();
-    callback focus-cancel();
-    callback focus-remove();
     callback add-selection-as-collage();
+    /// Free cells of the collage selected in the editor (-1: none selected).
+    in-out property <int> collage-room: -1;
+    callback add-selection-to-collage();
     in-out property <[GridRow]> rows;
     in-out property <int> total-count;
     // 0 idle, 1 scanning, 2 importing, 3 import finished,
@@ -1312,6 +1289,11 @@ export component LibraryPage inherits Rectangle {
                 title: @tr("Add as collage");
                 enabled: LibraryState.menu-can-collage;
                 activated => { LibraryState.add-selection-as-collage(); }
+            }
+            MenuItem {
+                title: @tr("Add to collage");
+                enabled: LibraryState.collage-room >= LibraryState.selected-count && LibraryState.selected-count > 0;
+                activated => { LibraryState.add-selection-to-collage(); }
             }
             MenuSeparator { }
             MenuItem {

@@ -85,8 +85,14 @@ struct Inner {
     media_fixed: Option<Rc<dyn Fn(Vec<clipforge_core::MediaRef>)>>,
     /// Editor hook: "Add as collage".
     add_collage: Option<Rc<dyn Fn(Vec<MediaId>)>>,
-    /// The focus point dialog is open for this photo.
+    /// Editor hook: into the selected collage (at a point of its canvas).
+    add_to_collage: Option<CollageDropHook>,
+    /// Editor hook: a library drag is over the collage canvas.
+    collage_hover: Option<Rc<dyn Fn(bool)>>,
+    /// The focus point window is open for this photo.
     focus_edit: Option<focus::FocusEdit>,
+    /// The focus point window (created hidden at start).
+    focus_window: Option<crate::ui::FocusWindow>,
 }
 
 /// Rubber-band selection in progress.
@@ -98,6 +104,10 @@ struct Marquee {
     base: std::collections::HashSet<MediaId>,
     additive: bool,
 }
+
+/// Callback that adds library items to the selected collage, before the
+/// cell at a canvas point (fractions) or at the end.
+pub(crate) type CollageDropHook = Rc<dyn Fn(Vec<MediaId>, Option<(f32, f32)>)>;
 
 /// Callback that inserts library items into the timeline at a strip x.
 type DropInsertHook = Rc<dyn Fn(Vec<MediaId>, f32)>;
@@ -143,8 +153,13 @@ impl LibraryController {
             width: 0.0,
             media_fixed: None,
             add_collage: None,
+            add_to_collage: None,
+            collage_hover: None,
             focus_edit: None,
+            focus_window: None,
         }));
+        let focus_window = focus::create_window(&inner);
+        inner.borrow_mut().focus_window = focus_window;
         let state = window.global::<LibraryState>();
         state.set_rows(ModelRc::from(rows));
 
@@ -243,14 +258,13 @@ impl LibraryController {
         });
         on!(on_add_selection_as_collage, |i| i
             .add_selection_as_collage());
+        on!(on_add_selection_to_collage, |i| {
+            let ids = i.selection.ordered(&i.ids);
+            if let (false, Some(hook)) = (ids.is_empty(), i.add_to_collage.clone()) {
+                hook(ids, None);
+            }
+        });
         on!(on_open_focus, |i| i.open_focus());
-        on!(on_focus_pointer, |i, kind, x, y| i
-            .focus_pointer(kind, x, y));
-        on!(on_focus_nudge, |i, dx, dy| i.focus_nudge(dx, dy));
-        on!(on_focus_size, |i, rx, ry| i.focus_size(rx, ry));
-        on!(on_focus_save, |i| i.focus_close(true, false));
-        on!(on_focus_cancel, |i| i.focus_close(false, false));
-        on!(on_focus_remove, |i| i.focus_close(false, true));
         on!(on_add_all_to_timeline, |i| {
             if let Some(hook) = i.add_to_timeline.clone() {
                 hook(i.ids.clone());
@@ -387,8 +401,16 @@ impl LibraryController {
     }
 
     /// "Add as collage" goes to the editor.
-    pub(crate) fn connect_add_collage(&self, hook: Rc<dyn Fn(Vec<MediaId>)>) {
-        self.inner.borrow_mut().add_collage = Some(hook);
+    pub(crate) fn connect_collage(
+        &self,
+        add_as: Rc<dyn Fn(Vec<MediaId>)>,
+        add_to: CollageDropHook,
+        hover: Rc<dyn Fn(bool)>,
+    ) {
+        let mut i = self.inner.borrow_mut();
+        i.add_collage = Some(add_as);
+        i.add_to_collage = Some(add_to);
+        i.collage_hover = Some(hover);
     }
 
     /// The editor reports which items the open project uses.
@@ -937,16 +959,20 @@ impl Inner {
         }
         let count = self.selection.ordered(&self.ids).len();
         let over = self.strip_x_for(x, y);
+        let over_collage = self.collage_point_for(x, y).is_some();
         if let Some(w) = self.state() {
             let sh = w.global::<Shell>();
             sh.set_drag_active(true);
             sh.set_drag_x(x);
             sh.set_drag_y(y);
             sh.set_drag_count(to_i32(count));
-            sh.set_drag_over_timeline(over.is_some());
+            sh.set_drag_over_timeline(over.is_some() || over_collage);
         }
         if let Some(hook) = self.drop_hover.clone() {
             hook(over);
+        }
+        if let Some(hook) = self.collage_hover.clone() {
+            hook(over_collage);
         }
     }
 
@@ -965,6 +991,19 @@ impl Inner {
             }
             if let Some(hook) = self.drop_hover.clone() {
                 hook(None);
+            }
+            if let Some(hook) = self.collage_hover.clone() {
+                hook(false);
+            }
+            // Dropped on the collage in the inspector: into its cells.
+            if let (Some(at), Some(add)) =
+                (self.collage_point_for(x, y), self.add_to_collage.clone())
+            {
+                let ids = self.selection.ordered(&self.ids);
+                if !ids.is_empty() {
+                    add(ids, Some(at));
+                }
+                return;
             }
             // Dropped on a folder tile or a breadcrumb: move there.
             let target = self.state().map_or(-2, |w| {
@@ -990,6 +1029,24 @@ impl Inner {
             self.selection.click(&self.ids, index, false, false);
             self.set_selection_from(&before);
         }
+    }
+
+    /// If the window point is over the inspector's collage canvas (a
+    /// collage is selected), the point as fractions of the canvas.
+    fn collage_point_for(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+        let w = self.state()?;
+        let s = w.global::<crate::ui::EditorState>();
+        if !s.get_has_collage_target() {
+            return None;
+        }
+        let r = s.get_collage_drop_rect();
+        (r.width > 0.0
+            && r.height > 0.0
+            && x >= r.x
+            && x <= r.x + r.width
+            && y >= r.y
+            && y <= r.y + r.height)
+            .then(|| ((x - r.x) / r.width, (y - r.y) / r.height))
     }
 
     /// If the window point is over the timeline strip, its x in strip content pixels.
@@ -1083,6 +1140,9 @@ impl Inner {
             }
             if let Some(hook) = self.drop_hover.clone() {
                 hook(None);
+            }
+            if let Some(hook) = self.collage_hover.clone() {
+                hook(false);
             }
         }
         self.marquee_end();

@@ -1,6 +1,7 @@
 import { Button, Palette } from "std-widgets.slint";
-import { LibraryPage, LibraryState, MediaCell, GridRow, InspectorInfo, FocusEditor } from "library.slint";
-import { EditorPage, EditorState, TimelineClip, StripRect, ValueSlider } from "editor.slint";
+import { LibraryPage, LibraryState, MediaCell, GridRow, InspectorInfo } from "library.slint";
+import { EditorPage, EditorState, TimelineClip, StripRect } from "editor.slint";
+import { FocusWindow } from "focus_window.slint";
 import { Shell } from "shell.slint";
 import { GalleryWindow } from "gallery.slint";
 import { ExportWindow, ExportState } from "export_window.slint";
@@ -9,9 +10,9 @@ import { AboutWindow } from "about_window.slint";
 import { ProjectSettingsWindow } from "project_settings_window.slint";
 import { ProjectsWindow, ProjectCard } from "projects_window.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, Title, Caption, BodyText, SecondaryText, ActionButton, DialogFrame } from "components.slint";
+import { Icon, Title, Caption } from "components.slint";
 
-export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard, AboutWindow, ProjectSettingsWindow }
+export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard, AboutWindow, ProjectSettingsWindow, FocusWindow }
 
 /// Strings Rust needs in the current UI language.
 export global Strings {
@@ -36,6 +37,7 @@ export global Strings {
     out property <string> ffmpeg-missing: @tr("ffmpeg was not found. Install it or place it next to the app.");
     out property <string> shuffled-motion: @tr("Shuffled motion on {} photos", self.count);
     out property <string> collage-needs: @tr("A collage needs 2 to 6 photos or videos.");
+    out property <string> collage-left-out: @tr("{} items left out: a collage holds up to 6 photos or videos, each once.", self.count);
 }
 
 
@@ -91,6 +93,7 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Split collage into clips"); enabled: EditorState.can-split-collage; activated => { EditorState.split-collage(); } }
             MenuSeparator {}
             MenuItem { title: @tr("Add text"); activated => { EditorState.add-text(); } }
+            MenuItem { title: @tr("Add collage"); activated => { EditorState.add-collage(); } }
             MenuItem { title: @tr("Add opening title"); activated => { EditorState.add-opening-title(); } }
             MenuItem { title: @tr("Add closing card"); activated => { EditorState.add-closing-card(); } }
             MenuItem { title: @tr("Add music…"); activated => { EditorState.add-music(); } }
@@ -164,73 +167,6 @@ export component MainWindow inherits Window {
             horizontal-stretch: 1;
         }
     }
-    }
-
-    // Focus point of a photo (docs/ux/decisions/collage-focus.md).
-    if LibraryState.focus-open : DialogFrame {
-        width: root.width;
-        height: root.height;
-        title: @tr("Focus point");
-        dialog-width: min(760px, root.width - 2 * Theme.space-xl);
-        macos: Shell.macos;
-        primary-text: @tr("Save");
-        secondary-text: @tr("Cancel");
-        primary => { LibraryState.focus-save(); }
-        accepted => { LibraryState.focus-save(); }
-        secondary => { LibraryState.focus-cancel(); }
-        dismissed => { LibraryState.focus-cancel(); }
-        BodyText {
-            text: @tr("Click the most important part of \"{}\". The marked area stays visible when the photo is cropped, for example in a collage.", LibraryState.focus-name);
-            wrap: word-wrap;
-        }
-        FocusEditor {
-            height: max(160px, min(420px, root.height - 340px));
-            label: @tr("Focus point");
-            source: LibraryState.focus-image;
-            has-image: LibraryState.focus-has-image;
-            aspect: LibraryState.focus-aspect;
-            fx: LibraryState.focus-x;
-            fy: LibraryState.focus-y;
-            fw: LibraryState.focus-w;
-            fh: LibraryState.focus-h;
-            pointer(kind, x, y) => { LibraryState.focus-pointer(kind, x, y); }
-            nudge(dx, dy) => { LibraryState.focus-nudge(dx, dy); }
-        }
-        HorizontalLayout {
-            spacing: Theme.space-xl;
-            VerticalLayout {
-                spacing: Theme.space-xs;
-                SecondaryText { text: @tr("Area width"); }
-                ValueSlider {
-                    minimum: 2;
-                    maximum: 150;
-                    step: 1;
-                    value <=> LibraryState.focus-rx-percent;
-                    value-text: round(LibraryState.focus-rx-percent * 2) + " %";
-                    label: @tr("Area width");
-                    released(v) => { LibraryState.focus-size(v, LibraryState.focus-ry-percent); }
-                }
-            }
-            VerticalLayout {
-                spacing: Theme.space-xs;
-                SecondaryText { text: @tr("Area height"); }
-                ValueSlider {
-                    minimum: 2;
-                    maximum: 150;
-                    step: 1;
-                    value <=> LibraryState.focus-ry-percent;
-                    value-text: round(LibraryState.focus-ry-percent * 2) + " %";
-                    label: @tr("Area height");
-                    released(v) => { LibraryState.focus-size(LibraryState.focus-rx-percent, v); }
-                }
-            }
-        }
-        HorizontalLayout {
-            alignment: start;
-            spacing: Theme.space-m;
-            Caption { text: @tr("Sizes are shares of the photo's shorter side. Arrow keys move the point."); wrap: word-wrap; horizontal-stretch: 1; }
-            if LibraryState.focus-had : ActionButton { text: @tr("Remove focus point"); icon: Icons.delete; clicked => { LibraryState.focus-remove(); } }
-        }
     }
 
     // Drag ghost: what is being dragged and whether the drop will land.

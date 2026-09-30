@@ -1,0 +1,120 @@
+// The focus point of a photo in its own window (user request, 2026-09-30,
+// docs/ux/decisions/collage-focus.md): the photo with the point and its
+// ellipse, the area sliders, Save / Cancel. Owned by the main window (kept
+// above it); sized to its content so nothing scrolls.
+
+import { Palette } from "std-widgets.slint";
+import { Shell } from "shell.slint";
+import { Theme, Icons } from "theme.slint";
+import { BodyText, Caption, SecondaryText, ActionButton, DialogButtons } from "components.slint";
+import { FocusEditor } from "library.slint";
+import { ValueSlider } from "editor.slint";
+
+export component FocusWindow inherits Window {
+    in property <image> image;
+    in property <bool> has-image;
+    /// Width / height of the photo as shown.
+    in property <float> aspect: 1.5;
+    /// Centre and ellipse size as fractions of the shown photo.
+    in property <float> focus-x: 0.5;
+    in property <float> focus-y: 0.5;
+    in property <float> focus-w: 0.3;
+    in property <float> focus-h: 0.3;
+    /// Ellipse radii in percent of the shorter side (the sliders).
+    in-out property <float> rx-percent: 25;
+    in-out property <float> ry-percent: 25;
+    /// The photo had a focus point when the window opened.
+    in property <bool> had;
+    in property <string> photo-name;
+    callback pointer(int, float, float);
+    callback nudge(float, float);
+    callback size(float, float);
+    callback save();
+    callback cancel();
+    callback remove();
+    /// Height the content asks for (the screenshot tool sizes to it).
+    out property <float> content-height: body.preferred-height / 1px;
+    /// The photo's canvas: as wide as the window allows, its height from
+    /// the photo's shape, within 240–460 px.
+    property <length> canvas-width: 712px;
+    title: @tr("Focus point");
+    icon: @image-url("../../../assets/icons/256x256.png");
+    default-font-size: Theme.font-body;
+    background: Theme.surface-pane;
+    preferred-width: 760px;
+    min-width: 520px;
+    init => { Palette.color-scheme = ColorScheme.dark; }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            if event.text == Key.Return { root.save(); return accept; }
+            if (event.modifiers.meta || event.modifiers.control) && (event.text == "w" || event.text == "W") { root.cancel(); return accept; }
+            return reject;
+        }
+        body := VerticalLayout {
+            padding: Theme.space-xl;
+            spacing: Theme.space-l;
+            BodyText {
+                text: @tr("Click the most important part of \"{}\". The marked area stays visible when the photo is cropped, for example in a collage.", root.photo-name);
+                wrap: word-wrap;
+            }
+            canvas := FocusEditor {
+                min-height: 240px;
+                preferred-height: max(240px, min(460px, (root.width - 2 * Theme.space-xl) / max(0.1, root.aspect)));
+                vertical-stretch: 1;
+                label: @tr("Focus point");
+                source: root.image;
+                has-image: root.has-image;
+                aspect: root.aspect;
+                fx: root.focus-x;
+                fy: root.focus-y;
+                fw: root.focus-w;
+                fh: root.focus-h;
+                pointer(kind, x, y) => { root.pointer(kind, x, y); }
+                nudge(dx, dy) => { root.nudge(dx, dy); }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-xl;
+                VerticalLayout {
+                    spacing: Theme.space-xs;
+                    SecondaryText { text: @tr("Area width"); }
+                    ValueSlider {
+                        minimum: 2;
+                        maximum: 150;
+                        step: 1;
+                        value <=> root.rx-percent;
+                        value-text: round(root.rx-percent * 2) + " %";
+                        label: @tr("Area width");
+                        released(v) => { root.size(v, root.ry-percent); }
+                    }
+                }
+                VerticalLayout {
+                    spacing: Theme.space-xs;
+                    SecondaryText { text: @tr("Area height"); }
+                    ValueSlider {
+                        minimum: 2;
+                        maximum: 150;
+                        step: 1;
+                        value <=> root.ry-percent;
+                        value-text: round(root.ry-percent * 2) + " %";
+                        label: @tr("Area height");
+                        released(v) => { root.size(root.rx-percent, v); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-m;
+                Caption { text: @tr("Sizes are shares of the photo's shorter side. Arrow keys move the point."); wrap: word-wrap; horizontal-stretch: 1; }
+                if root.had : ActionButton { text: @tr("Remove focus point"); icon: Icons.delete; clicked => { root.remove(); } }
+            }
+            DialogButtons {
+                macos: Shell.macos;
+                primary-text: @tr("Save");
+                secondary-text: @tr("Cancel");
+                primary => { root.save(); }
+                secondary => { root.cancel(); }
+            }
+        }
+    }
+}
