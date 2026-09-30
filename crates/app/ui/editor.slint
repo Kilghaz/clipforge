@@ -270,7 +270,16 @@ export global EditorState {
     callback add-text();
     /// Keyboard on the text lane: Tab entered, ←/→, Enter / Space.
     callback text-lane-focus-entered();
-    callback text-lane-navigate(bool);
+    /// ↑/↓ on the text lane: previous / next text; mode 0 selects it, 1
+    /// extends the selection, 2 moves the focus only (as on the clips).
+    callback text-lane-navigate(bool, int);
+    /// Alt+←/→ on the text lane: the selected texts move in time by frames.
+    callback text-lane-shift-time(int);
+    /// Ctrl/Cmd+A on the text lane.
+    callback text-select-all();
+    /// The preview has the keyboard (a text was pressed there): arrows
+    /// nudge selected texts in the frame; elsewhere they step frames.
+    in-out property <bool> preview-focused;
     callback text-lane-activate();
     /// Lane press: text index, shift, ctrl/cmd, part (0 body, 1 left edge, 2 right edge), strip x.
     // Press / drag on the text track: index, modifiers, handle, x and the
@@ -614,6 +623,9 @@ export component TextLane inherits Rectangle {
     in property <length> viewport-width;
     /// Draw the keyboard focus ring on the focused block.
     in property <bool> show-focus;
+    /// A press on a text block (the lane takes the keyboard, as the strip
+    /// does for clips).
+    callback pressed-any();
     height: root.rows * root.row-height;
     background: Theme.surface-pane;
     border-radius: Theme.radius-m;
@@ -705,6 +717,7 @@ export component TextLane inherits Rectangle {
                     EditorState.text-lane-context(b.index, b.x + self.mouse-x / 1px, b.row);
                     lane-menu.show({ x: b.x * 1px + self.mouse-x, y: b.row * root.row-height + self.mouse-y });
                 } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.pressed-any();
                     EditorState.text-lane-pressed(b.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta, 0, b.x + self.mouse-x / 1px, b.row);
                 } else if e.kind == PointerEventKind.move && self.pressed {
                     // The lane under the pointer (rows are row-height tall).
@@ -720,6 +733,7 @@ export component TextLane inherits Rectangle {
             mouse-cursor: col-resize;
             pointer-event(e) => {
                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.pressed-any();
                     EditorState.text-lane-pressed(b.index, false, false, edge + 1, b.x + self.x / 1px + self.mouse-x / 1px, b.row);
                 } else if e.kind == PointerEventKind.move && self.pressed {
                     EditorState.text-lane-dragged(b.x + self.x / 1px + self.mouse-x / 1px, b.row);
@@ -1213,9 +1227,18 @@ export component TimelineStrip inherits Rectangle {
                     }
                 }
                 key-pressed(event) => {
-                    if event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                    // Same keys as the clip track (docs/ux/keyboard.md).
+                    if event.text == Key.UpArrow || event.text == Key.DownArrow {
                         EditorState.focus-visible = true;
-                        EditorState.text-lane-navigate(event.text == Key.RightArrow);
+                        EditorState.text-lane-navigate(event.text == Key.DownArrow, event.modifiers.shift ? 1 : ((event.modifiers.control || event.modifiers.meta) ? 2 : 0));
+                        return accept;
+                    }
+                    if event.modifiers.alt && (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+                        EditorState.text-lane-shift-time((event.text == Key.RightArrow ? 1 : -1) * (event.modifiers.shift ? 10 : 1));
+                        return accept;
+                    }
+                    if (event.modifiers.control || event.modifiers.meta) && (event.text == "a" || event.text == "A") {
+                        EditorState.text-select-all();
                         return accept;
                     }
                     if event.text == Key.Return || event.text == Key.Space {
@@ -1226,6 +1249,10 @@ export component TimelineStrip inherits Rectangle {
                     return reject;
                 }
                 TextLane {
+                    pressed-any => {
+                        EditorState.focus-visible = false;
+                        text-focus.focus();
+                    }
                     width: parent.width;
                     rows: EditorState.text-rows;
                     row-height: root.text-row-height;
@@ -2184,7 +2211,7 @@ export component EditorPage inherits Rectangle {
             if (event.modifiers.meta || event.modifiers.control) && event.text == "y" { EditorState.redo(); return accept; }
             // ↑/↓ and Alt+←/→ work anywhere in the editor and move focus into the strip.
             // Texts selected: arrows nudge them, Enter edits in place.
-            if EditorState.text-selected-count > 0 {
+            if EditorState.text-selected-count > 0 && EditorState.preview-focused {
                 if event.text == Key.LeftArrow { EditorState.text-nudge(-1, 0, event.modifiers.shift); return accept; }
                 if event.text == Key.RightArrow { EditorState.text-nudge(1, 0, event.modifiers.shift); return accept; }
                 if event.text == Key.UpArrow { EditorState.text-nudge(0, -1, event.modifiers.shift); return accept; }

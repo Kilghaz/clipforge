@@ -348,6 +348,21 @@ pub(crate) fn new_text_at(text: &str, start: Ticks, texts: &[TextItem]) -> TextI
     item
 }
 
+/// The texts from `a` to `b` in time order (both included): a Shift-click
+/// range on the text lane.
+#[must_use]
+pub(crate) fn time_range(texts: &[TextItem], a: usize, b: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..texts.len()).collect();
+    order.sort_by_key(|&i| (texts[i].start, i));
+    let (Some(pa), Some(pb)) = (
+        order.iter().position(|&i| i == a),
+        order.iter().position(|&i| i == b),
+    ) else {
+        return Vec::new();
+    };
+    order[pa.min(pb)..=pa.max(pb)].to_vec()
+}
+
 /// The texts at `indices` moved by `delta` in time (not before 0); a text
 /// whose lane is taken at its new time goes to the first free lane.
 #[must_use]
@@ -739,5 +754,17 @@ mod tests {
         assert_eq!(out[0].1.lane, 0);
         let out = moved_in_time(&texts, &[1], Ticks::ZERO - Ticks::from_seconds(99));
         assert_eq!(out[0].1.start, Ticks::ZERO);
+    }
+
+    #[test]
+    fn a_shift_click_range_follows_time_order() {
+        let texts: Vec<TextItem> = [4, 0, 2, 6]
+            .iter()
+            .map(|s| TextItem::new("t", Ticks::from_seconds(*s), Ticks::SECOND))
+            .collect();
+        // From the text at 0 s (index 1) to the one at 4 s (index 0).
+        assert_eq!(time_range(&texts, 1, 0), vec![1, 2, 0]);
+        assert_eq!(time_range(&texts, 3, 3), vec![3]);
+        assert!(time_range(&texts, 9, 0).is_empty());
     }
 }

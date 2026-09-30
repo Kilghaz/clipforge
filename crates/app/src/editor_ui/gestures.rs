@@ -272,6 +272,7 @@ impl Inner {
     }
 
     pub(super) fn clip_pressed(&mut self, idx: i32, shift: bool, toggle: bool) {
+        self.set_preview_focused(false);
         let Ok(index) = usize::try_from(idx) else {
             return;
         };

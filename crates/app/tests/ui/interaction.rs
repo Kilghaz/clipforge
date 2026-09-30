@@ -1018,3 +1018,49 @@ fn the_menu_key_opens_context_menus_on_the_strip_and_in_the_library() {
     press_key(&w, Key::Menu);
     assert_eq!(*grid_menus.borrow(), 1, "Menu key in the library");
 }
+
+#[test]
+fn the_text_lane_uses_the_same_keys_as_the_clips() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    s.set_text_blocks(ModelRc::new(VecModel::from(vec![TextBlockView {
+        index: 0,
+        x: 300.0,
+        width: 300.0,
+        row: 0,
+        title: "Summer".into(),
+        selected: true,
+        focused: false,
+    }])));
+    s.set_text_selected_count(1);
+    let log = Rc::new(RefCell::new(Vec::<String>::new()));
+    let l = Rc::clone(&log);
+    s.on_text_lane_navigate(move |fwd, mode| l.borrow_mut().push(format!("nav {fwd} {mode}")));
+    let l = Rc::clone(&log);
+    s.on_text_lane_shift_time(move |f| l.borrow_mut().push(format!("time {f}")));
+    let l = Rc::clone(&log);
+    s.on_text_nudge(move |_, _, _| l.borrow_mut().push("nudge".into()));
+    let l = Rc::clone(&log);
+    s.on_step_frames(move |n| l.borrow_mut().push(format!("frames {n}")));
+    let block = only(
+        ElementHandle::find_by_accessible_label(&w, "Summer"),
+        "text block",
+    );
+    block.mock_single_click(PointerEventButton::Left);
+    log.borrow_mut().clear();
+    press_key(&w, Key::DownArrow);
+    press_with(&w, Key::Alt, &SharedString::from(Key::RightArrow));
+    press_key(&w, Key::RightArrow);
+    let got = log.borrow().clone();
+    assert_eq!(
+        got,
+        ["nav true 0", "time 1", "frames 1"],
+        "no in-frame nudge from the lane"
+    );
+    // With the preview focused, arrows nudge the text in the frame.
+    s.set_preview_focused(true);
+    log.borrow_mut().clear();
+    press_key(&w, Key::RightArrow);
+    assert_eq!(*log.borrow(), ["nudge"]);
+}

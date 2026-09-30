@@ -537,8 +537,11 @@ impl EditorController {
         on!(on_quit_cancel_export, |i| i.quit_cancel_export());
         on!(on_add_text, |i| i.add_text());
         on!(on_text_lane_focus_entered, |i| i.text_lane_focus_entered());
-        on!(on_text_lane_navigate, |i, forward| i
-            .text_lane_navigate(forward));
+        on!(on_text_lane_navigate, |i, forward, mode| i
+            .text_lane_navigate(forward, mode));
+        on!(on_text_lane_shift_time, |i, frames| i
+            .text_shift_time(frames));
+        on!(on_text_select_all, |i| i.text_select_all());
         on!(on_text_lane_activate, |i| i.text_lane_activate());
         on!(
             on_text_lane_pressed,
@@ -1096,6 +1099,7 @@ impl Inner {
     }
 
     fn strip_focus_entered(&mut self) {
+        self.set_preview_focused(false);
         if self.selection.focus_index(&self.project.clips).is_none()
             && let Some(i) = self.entry_clip()
         {
