@@ -8,7 +8,9 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod collage;
 pub mod command;
+pub mod focus;
 pub mod history;
 pub mod ids;
 pub mod music;
@@ -20,7 +22,9 @@ pub mod text;
 pub mod time;
 pub mod timeline;
 
+pub use collage::{Collage, CollageLayout, CollageSpacing};
 pub use command::{Command, CommandError, CommandLabel};
+pub use focus::Focus;
 pub use history::History;
 pub use ids::MediaId;
 pub use music::{Music, Song, SongId};

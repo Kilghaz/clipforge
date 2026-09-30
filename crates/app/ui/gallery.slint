@@ -4,10 +4,10 @@
 // Not part of the app; nothing here is translated (labels are for us).
 import { Button, ComboBox, CheckBox, Slider, LineEdit, ProgressIndicator, Palette } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar } from "components.slint";
-import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView } from "library.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar, CollageLayoutPicker, CollageCellView, CollageLayoutView } from "components.slint";
+import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView, FocusEditor } from "library.slint";
 import { ProjectCardView } from "projects_window.slint";
-import { ClipView, ValueSlider, TimelineClip, TimelineStrip, EditorState, MusicLane, TextLane, TextOverlay } from "editor.slint";
+import { ClipView, ValueSlider, TimelineClip, TimelineStrip, EditorState, MusicLane, TextLane, TextOverlay, CollageSlots } from "editor.slint";
 
 component Row inherits VerticalLayout {
     in property <string> title;
@@ -460,6 +460,76 @@ export component GalleryWindow inherits Window {
                 }
                 height: strip-preview.height;
                 strip-preview := TimelineStrip { width: parent.width; }
+            }
+        }
+        layouts-row := Row {
+            title: "CollageLayoutPicker: three layouts with the name below; selected, disabled, portrait project. CollageSlots: three cells (video badge, missing picture), two cells with the second picked. Collage ClipView";
+            property <[CollageCellView]> side: [{ x: 0, y: 0, width: 0.5, height: 1 }, { x: 0.5, y: 0, width: 0.5, height: 1 }];
+            property <[CollageCellView]> stacked: [{ x: 0, y: 0, width: 1, height: 0.5 }, { x: 0, y: 0.5, width: 1, height: 0.5 }];
+            property <[CollageCellView]> big: [{ x: 0, y: 0, width: 0.667, height: 1 }, { x: 0.667, y: 0, width: 0.333, height: 1 }];
+            Rectangle {
+                width: 280px;
+                background: Theme.surface-pane;
+                VerticalLayout {
+                    padding: Theme.space-l;
+                    spacing: Theme.space-l;
+                    CollageLayoutPicker { label: "Layout"; names: ["Side by side", "Stacked", "Large left"]; layouts: [{ cells: layouts-row.side, kind: 0 }, { cells: layouts-row.stacked, kind: 1 }, { cells: layouts-row.big, kind: 2 }]; selected-index: 0; }
+                    CollageLayoutPicker { label: "Layout"; names: ["Side by side", "Stacked", "Large left"]; layouts: [{ cells: layouts-row.side, kind: 0 }, { cells: layouts-row.stacked, kind: 1 }, { cells: layouts-row.big, kind: 2 }]; selected-index: 2; enabled: false; }
+                    CollageLayoutPicker { label: "Layout"; aspect: 9 / 16; names: ["Side by side", "Stacked", "Large left"]; layouts: [{ cells: layouts-row.side, kind: 0 }, { cells: layouts-row.stacked, kind: 1 }, { cells: layouts-row.big, kind: 2 }]; selected-index: 1; }
+                }
+            }
+            Rectangle {
+                width: 296px;
+                background: Theme.surface-pane;
+                VerticalLayout {
+                    padding: Theme.space-l;
+                    spacing: Theme.space-l;
+                    CollageSlots {
+                        label: "Pictures";
+                        background: Theme.title-bg-blue;
+                        cells: [
+                            { x: 0.012, y: 0.021, width: 0.482, height: 0.958, thumb: root.sample, has-thumb: true, title: "IMG_4021.jpg" },
+                            { x: 0.506, y: 0.021, width: 0.482, height: 0.468, thumb: root.sample, has-thumb: true, is-video: true, title: "Clip 2.mov" },
+                            { x: 0.506, y: 0.511, width: 0.482, height: 0.468, has-thumb: false, title: "IMG_4023.jpg" },
+                        ];
+                    }
+                    CollageSlots {
+                        label: "Pictures (second picked)";
+                        background: Theme.title-bg-white;
+                        picked: 1;
+                        cells: [
+                            { x: 0.03, y: 0.053, width: 0.455, height: 0.894, thumb: root.sample, has-thumb: true, title: "IMG_4021.jpg" },
+                            { x: 0.515, y: 0.053, width: 0.455, height: 0.894, thumb: root.sample, has-thumb: true, title: "IMG_4024.jpg" },
+                        ];
+                    }
+                }
+            }
+            Rectangle {
+                width: 280px;
+                height: 96px;
+                ClipView {
+                    width: parent.width;
+                    height: parent.height;
+                    item: { index: 0, id: "c", is-collage: true, collage-bg: Theme.title-bg-black, duration-text: "4.0 s", x: 0, width: 280, transition: 1, overlap: 40,
+                        cells: [
+                            { x: 0.012, y: 0.021, width: 0.482, height: 0.958, thumb: root.sample, has-thumb: true },
+                            { x: 0.506, y: 0.021, width: 0.482, height: 0.468, thumb: root.sample, has-thumb: true },
+                            { x: 0.506, y: 0.511, width: 0.482, height: 0.468, has-thumb: false },
+                        ] };
+                }
+            }
+        }
+        Row {
+            title: "FocusEditor: landscape photo with a default circle (keyboard focus ring); portrait photo with a wide ellipse near the top";
+            Rectangle {
+                width: 420px;
+                height: 280px;
+                FocusEditor { width: parent.width; height: parent.height; label: "Focus point"; source: root.sample; has-image: true; aspect: 1.5; fx: 0.5; fy: 0.5; fw: 0.333; fh: 0.5; }
+            }
+            Rectangle {
+                width: 280px;
+                height: 280px;
+                FocusEditor { width: parent.width; height: parent.height; label: "Focus point"; source: root.sample; has-image: true; aspect: 0.75; fx: 0.4; fy: 0.25; fw: 0.8; fh: 0.2; }
             }
         }
     }

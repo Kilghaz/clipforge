@@ -347,6 +347,7 @@ mod tests {
             hdr: false,
             name: "m".into(),
             rotate: Default::default(),
+            focus: None,
         }
     }
 

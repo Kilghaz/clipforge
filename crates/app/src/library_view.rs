@@ -615,6 +615,104 @@ impl ThumbWindow {
     }
 }
 
+// ----- focus point dialog (docs/ux/decisions/collage-focus.md) ------------
+
+use clipforge_core::Focus;
+use clipforge_core::focus::FOCUS_ONE;
+use clipforge_core::project::Quarter;
+
+fn unit(v: f64) -> u16 {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let u = (v * f64::from(FOCUS_ONE))
+        .round()
+        .clamp(0.0, f64::from(u16::MAX)) as u16;
+    u
+}
+
+fn frac(u: u16) -> f64 {
+    f64::from(u) / f64::from(FOCUS_ONE)
+}
+
+/// The focus as the dialog shows it: on the photo turned by the library
+/// fix `turn`; a new one is a default circle in the middle.
+#[must_use]
+pub(crate) fn focus_shown(stored: Option<Focus>, turn: Quarter) -> Focus {
+    stored.map_or_else(
+        || Focus::at(FOCUS_ONE / 2, FOCUS_ONE / 2),
+        |f| f.rotated(turn),
+    )
+}
+
+/// The shown focus back in the file's own orientation, for the library.
+#[must_use]
+pub(crate) fn focus_stored(shown: Focus, turn: Quarter) -> Focus {
+    shown.rotated(turn.inverse()).clamped()
+}
+
+/// A pointer on the canvas at (`fx`, `fy`), fractions of a photo of
+/// `aspect` (w / h): `kind` 0 moves the centre there, 1 sets the width so
+/// the right edge of the ellipse is under the pointer, 2 the height.
+#[must_use]
+pub(crate) fn focus_pointer(f: Focus, kind: i32, fx: f64, fy: f64, aspect: f64) -> Focus {
+    let aspect = aspect.max(0.01);
+    let short = aspect.min(1.0);
+    let (fx, fy) = (fx.clamp(0.0, 1.0), fy.clamp(0.0, 1.0));
+    match kind {
+        0 => Focus {
+            x: unit(fx),
+            y: unit(fy),
+            ..f
+        },
+        // Distances in units of the photo height, over the shorter side.
+        1 => Focus {
+            rx: unit((fx - frac(f.x)).abs() * aspect / short),
+            ..f
+        },
+        2 => Focus {
+            ry: unit((fy - frac(f.y)).abs() / short),
+            ..f
+        },
+        _ => f,
+    }
+    .clamped()
+}
+
+/// Arrow keys: the centre moves by (`dx`, `dy`) fractions of the photo.
+#[must_use]
+pub(crate) fn focus_nudge(f: Focus, dx: f64, dy: f64) -> Focus {
+    Focus {
+        x: unit((frac(f.x) + dx).clamp(0.0, 1.0)),
+        y: unit((frac(f.y) + dy).clamp(0.0, 1.0)),
+        ..f
+    }
+    .clamped()
+}
+
+/// The sliders: radii in percent of the shorter side.
+#[must_use]
+pub(crate) fn focus_sizes(f: Focus, rx_percent: f64, ry_percent: f64) -> Focus {
+    Focus {
+        rx: unit(rx_percent / 100.0),
+        ry: unit(ry_percent / 100.0),
+        ..f
+    }
+    .clamped()
+}
+
+/// What the canvas draws: centre and the ellipse's width and height as
+/// fractions of the photo's width and height.
+#[must_use]
+pub(crate) fn focus_view(f: Focus, aspect: f64) -> (f64, f64, f64, f64) {
+    let aspect = aspect.max(0.01);
+    let short = aspect.min(1.0);
+    (
+        frac(f.x),
+        frac(f.y),
+        2.0 * frac(f.rx) * short / aspect,
+        2.0 * frac(f.ry) * short,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -987,5 +1085,51 @@ mod tests {
         assert_eq!(SortChoice::Size.index(), 5);
         assert_eq!(rows_in_band(10, 10.0, 130.0), vec![0, 1, 2]);
         assert_eq!(rows_in_band(2, 0.0, 1000.0), vec![0, 1]);
+    }
+
+    #[test]
+    fn focus_edits_map_pointer_positions_through_the_rotation() {
+        // A 4:3 photo turned a quarter in the library: shown 3:4.
+        let stored = Focus {
+            x: 2_000,
+            y: 3_000,
+            rx: 1_000,
+            ry: 2_000,
+        };
+        let shown = focus_shown(Some(stored), Quarter::Cw90);
+        assert_eq!((shown.x, shown.y), (7_000, 2_000));
+        assert_eq!(focus_stored(shown, Quarter::Cw90), stored, "round trip");
+        let fresh = focus_shown(None, Quarter::Cw270);
+        assert_eq!(
+            (fresh.x, fresh.y, fresh.rx),
+            (5_000, 5_000, Focus::DEFAULT_RADIUS)
+        );
+        // Dragging on the canvas of the shown 3:4 photo.
+        let aspect = 3.0 / 4.0;
+        let moved = focus_pointer(shown, 0, 0.25, 0.8, aspect);
+        assert_eq!((moved.x, moved.y), (2_500, 8_000));
+        // The width handle 0.3 of the width right of the centre: the
+        // shorter side is the width, so rx is 30 % of it.
+        let wider = focus_pointer(moved, 1, 0.55, 0.1, aspect);
+        assert_eq!(wider.rx, 3_000);
+        // The height handle 0.2 of the height below: 0.2 × 4/3 short sides.
+        let taller = focus_pointer(wider, 2, 0.9, 1.0, aspect);
+        assert_eq!(taller.ry, 2_667);
+        // The view reports the ellipse as fractions of width and height.
+        let (x, y, w, h) = focus_view(taller, aspect);
+        assert!((x - 0.25).abs() < 1e-9 && (y - 0.8).abs() < 1e-9);
+        assert!((w - 0.6).abs() < 1e-3, "{w}");
+        assert!((h - 0.4).abs() < 1e-3, "{h}");
+        // Out of the photo and tiny sizes are clamped.
+        let clamped = focus_pointer(taller, 0, -1.0, 9.0, aspect);
+        assert_eq!((clamped.x, clamped.y), (0, FOCUS_ONE));
+        assert_eq!(
+            focus_pointer(clamped, 1, 0.0, 0.0, aspect).rx,
+            Focus::MIN_RADIUS
+        );
+        let nudged = focus_nudge(Focus::at(5_000, 5_000), 0.01, -0.1);
+        assert_eq!((nudged.x, nudged.y), (5_100, 4_000));
+        let sized = focus_sizes(nudged, 40.0, 1.0);
+        assert_eq!((sized.rx, sized.ry), (4_000, Focus::MIN_RADIUS));
     }
 }

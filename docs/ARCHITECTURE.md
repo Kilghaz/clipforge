@@ -1,15 +1,15 @@
 # Architecture (living document)
 
-Redrawn from the code after each milestone. Last update: Milestone 8 (hardening).
+Redrawn from the code after each milestone. Last update: collages and focus points (after M8).
 
 ## Crates
 
 | Crate | Purpose | Key types today |
 |---|---|---|
-| `clipforge-core` | Model, commands, undo, time | `Project`, `Clip` (photo / video / colour card), `TextItem` (text track), `TransitionKind`, `Motion`, `Music` (`Song`, `song_spans`, `MusicEnvelope`), `Command`, `History` (with merge groups), `shuffle`, `timeline::{placements, frame_at, opening_overlap, entry_overlap}`, `Ticks`, `FrameRate` |
+| `clipforge-core` | Model, commands, undo, time | `Project`, `Clip` (photo / video / colour card / collage), `Collage` (`CollageLayout`, `CollageSpacing`, `arrange`), `Focus` (`crop_window`), `TextItem` (text track), `TransitionKind`, `Motion`, `Music` (`Song`, `song_spans`, `MusicEnvelope`), `Command`, `History` (with merge groups), `shuffle`, `timeline::{placements, frame_at, opening_overlap, entry_overlap}`, `Ticks`, `FrameRate` |
 | `clipforge-media` | Probing, stills, streaming decode | `MediaInfo`, `Prober`, `StillDecoder`, `ImageBackend`, `FfmpegCli` (+`frame_at`), `VideoReader`, `AudioReader`, `Backends` |
 | `clipforge-library` | Catalogue, cache, import jobs | `Catalogue`, `Query`, `MediaRecord`, `ThumbCache`, `Library`, `LibraryEvent` |
-| `clipforge-render` | GPU compositor (wgpu) with CPU fallback (ADR-0010), caption text | `FrameRenderer` (`render`, `render_hlg`), `best_renderer`, `GpuCompositor`, `colour` (transfer functions, tone map), `Frame16`, `Compositor`, `text::TextRenderer`, `draw::draw`, `transition::apply`, `Frame`, `SourceProvider`, `layout::place`, `RenderQuality` |
+| `clipforge-render` | GPU compositor (wgpu) with CPU fallback (ADR-0010), caption text | `FrameRenderer` (`render`, `render_hlg`), `best_renderer`, `GpuCompositor`, `colour` (transfer functions, tone map), `Frame16`, `Compositor`, `text::TextRenderer`, `draw::draw`, `transition::apply`, `Frame`, `SourceProvider`, `layout::{place, picture_rect, cell_rect}`, `RenderQuality` |
 | `clipforge-export` | Planner, frames, audio mix, ffmpeg sidecar | `ExportOptions` (+`Advanced`), `EncodePlan`, `Exporter`, `TimelineFrames` (SDR / HDR), `FileSources`, `sdr_frame`, `verify`, `audio::{Mixer, mix, write_mix}`, `EncoderCatalog`, `Yuv420` |
 | `clipforge-jobs` | Background work | `Scheduler`, `Priority`, `CancellationToken`, `Progress`, `JobEvent` |
 | `clipforge-platform` | OS glue | `AppDirs`, `cloud_status`, `icloud_stub`, `hydrate`, `hevc_playback`, `open_uri`, `reveal_in_file_manager` |
@@ -127,10 +127,35 @@ browser (`projects_ui`) lists `ProjectStore::list` summaries cached in
 `projects/index.json` by file mtime. `projects::startup` decides between
 reopening the session's project and showing the browser.
 
+## Collages and focus points (ADR-0015)
+
+```
+ClipSource::Collage { duration, collage: Collage { layout, slots, background, spacing } }
+   Clip::media_ids / uses          every media a clip shows (prune, used badge, HDR, export)
+   Project::collage_limit          shortest video = longest duration (validate, commands, trim)
+   Command::SetCollage             layout / cell order / spacing / background, one undo step
+   make / split (app editor_view)  Batch[RemoveClips, InsertClips]; Collage::arrange picks
+                                   the layout and order that crop least
+render: Collage::rects(w, h) ─► per cell: source (photo or video frame at local time,
+        from 0) turned by the media fix ─► layout::cell_rect(focus) ─► draw_in / scissored quad
+        on the collage background; frames with a video cell are never reused in export
+MediaRef.focus ◄─ library media.focus_* (schema v3) via the fix hook (UpdateMedia)
+   focus::crop_window: cell-shaped window centred on the focus, slid inside the picture,
+   grown until the ellipse fits (background beside the picture); also "Fill frame"
+app: CollageLayoutPicker, CollageSlots (inspector), FocusEditor dialog (library)
+```
+
+A project that is opened (or resumed) takes the library's current fixes
+of its media (`editor_view::adopt_library_fixes`: capture date, rotation,
+focus point), so a focus set while another project was open applies
+everywhere. Videos in a collage are silent: the audio mixer only mixes
+`ClipSource::Video`. Export keeps `sources::reader_limit` readers and
+stills (the two busiest neighbouring clips).
+
 ## Data at rest
 
 - Settings: `<config>/settings.json` (atomic write).
-- Library: `<data>/library.sqlite` (WAL, FTS5 trigram index on names).
+- Library: `<data>/library.sqlite` (WAL, FTS5 trigram index on names; schema v3 adds focus points).
 - Cache: `<cache>/thumbs/<hh>/<fingerprint>/{256,640,1280}.jpg`; proxies from M3.
 - Project: single JSON file (`*.clipforge.json`) chosen by the user; unused media refs are pruned on save.
 - Autosave: `<data>/autosave.clipforge.json`, restored on start.

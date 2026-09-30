@@ -401,7 +401,8 @@ impl Catalogue {
 const COLUMNS: &str = "id, path, fp_hash, size, mtime_ms, kind, cloud_state, probe_state, probe_error, width, height, \
                        rotation, duration, fps_num, fps_den, has_audio, transfer, captured_at_ms, codec, added_at_ms, \
                        folder_id, captured_override_ms, rotation_override, missing, \
-                       (SELECT group_concat(tag_id) FROM media_tag WHERE media_seq = media.seq)";
+                       (SELECT group_concat(tag_id) FROM media_tag WHERE media_seq = media.seq), \
+                       focus_x, focus_y, focus_rx, focus_ry";
 
 fn row_to_record(r: &Row<'_>) -> rusqlite::Result<MediaRecord> {
     let id: String = r.get(0)?;
@@ -454,6 +455,18 @@ fn row_to_record(r: &Row<'_>) -> rusqlite::Result<MediaRecord> {
             captured_override_ms: r.get(21)?,
             rotation_override: r.get::<_, Option<i32>>(22)?.map(Rotation::from_degrees),
             missing: r.get(23)?,
+            focus: {
+                let field = |i: usize| -> rusqlite::Result<Option<u16>> {
+                    Ok(r.get::<_, Option<i64>>(i)?
+                        .map(|v| u16::try_from(v.clamp(0, i64::from(u16::MAX))).unwrap_or(0)))
+                };
+                match (field(25)?, field(26)?, field(27)?, field(28)?) {
+                    (Some(x), Some(y), Some(rx), Some(ry)) => {
+                        Some(clipforge_core::Focus { x, y, rx, ry }.clamped())
+                    }
+                    _ => None,
+                }
+            },
             tags: {
                 let mut tags: Vec<crate::record::TagId> = r
                     .get::<_, Option<String>>(24)?

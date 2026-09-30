@@ -456,6 +456,7 @@ mod tests {
                 hdr: false,
                 name: "v".into(),
                 rotate: Default::default(),
+                focus: None,
             });
             let mut c = Clip::video(id, Ticks::from_seconds(10));
             c.source = ClipSource::Video {

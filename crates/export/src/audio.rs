@@ -390,6 +390,7 @@ mod tests {
                 hdr: false,
                 name: "v".into(),
                 rotate: Default::default(),
+                focus: None,
             });
             let mut c = Clip::video(id, Ticks::from_seconds(*s));
             if i > 0 && dissolve_ms > 0 {
@@ -503,6 +504,7 @@ mod tests {
             hdr: false,
             name: "a".into(),
             rotate: Default::default(),
+            focus: None,
         }
     }
 

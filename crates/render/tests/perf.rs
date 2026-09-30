@@ -52,6 +52,7 @@ pub fn scene(edge: u32) -> (Project, MapProvider) {
             hdr: false,
             name: "p".into(),
             rotate: Default::default(),
+            focus: None,
         });
         let mut c = Clip::photo(id, Ticks::from_seconds(4));
         c.motion = if i == 0 {

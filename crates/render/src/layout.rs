@@ -1,6 +1,10 @@
-//! Placing a picture into a frame.
+//! Placing a picture into a frame or a collage cell.
 
 use clipforge_core::Fit;
+use clipforge_core::collage::CellRect;
+use clipforge_core::focus::{Focus, crop_window};
+
+use crate::draw::RectF;
 
 /// Integer rectangle in frame pixels. `x`/`y` may be negative for `Cover`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -62,9 +66,176 @@ pub fn place(src_w: u32, src_h: u32, frame_w: u32, frame_h: u32, fit: Fit) -> Re
     }
 }
 
+/// Where a `src_w × src_h` picture is drawn in a `frame_w × frame_h`
+/// frame: fit or fill, a fill following the picture's focus, then the Ken
+/// Burns `camera` from [`clipforge_core::Motion::camera`]. Shared by both
+/// compositors so they cut alike. `None` for an empty picture.
+#[must_use]
+pub fn picture_rect(
+    src: (u32, u32),
+    frame: (u32, u32),
+    fit: Fit,
+    focus: Option<Focus>,
+    camera: (f64, f64, f64),
+) -> Option<RectF> {
+    let (w, h) = frame;
+    let base = match (fit, focus) {
+        (Fit::Cover, Some(focus)) if src.0 > 0 && src.1 > 0 && w > 0 && h > 0 => {
+            let cell = CellRect {
+                x: 0.0,
+                y: 0.0,
+                width: f64::from(w),
+                height: f64::from(h),
+            };
+            cell_rect(src, cell, Some(focus))
+        }
+        _ => {
+            let r = place(src.0, src.1, w, h, fit);
+            if r.width == 0 || r.height == 0 {
+                return None;
+            }
+            #[allow(clippy::cast_precision_loss)]
+            RectF {
+                x: r.x as f64,
+                y: r.y as f64,
+                width: f64::from(r.width),
+                height: f64::from(r.height),
+            }
+        }
+    };
+    let (zoom, cx, cy) = camera;
+    // The camera window moves by (cx, cy) of the zoomed picture; the
+    // picture moves the opposite way.
+    let mut target = base.zoomed(
+        zoom,
+        -cx * zoom * base.width,
+        -cy * zoom * base.height,
+        w,
+        h,
+    );
+    if fit == Fit::Cover && focus.is_some() {
+        // A focus may put the picture against an edge; the camera must not
+        // pull it off that edge and show black.
+        let (fw, fh) = (f64::from(w), f64::from(h));
+        if target.width >= fw {
+            target.x = target.x.clamp(fw - target.width, 0.0);
+        }
+        if target.height >= fh {
+            target.y = target.y.clamp(fh - target.height, 0.0);
+        }
+    }
+    Some(target)
+}
+
+/// Where a `src` picture is drawn so that its focus-aware crop fills
+/// `cell` (frame pixels). The rectangle usually reaches past the cell;
+/// drawing clips it to the cell.
+#[must_use]
+pub fn cell_rect(src: (u32, u32), cell: CellRect, focus: Option<Focus>) -> RectF {
+    let (sw, sh) = (f64::from(src.0), f64::from(src.1));
+    let window = crop_window(sw, sh, cell.aspect(), focus);
+    let scale = if window.width > 0.0 {
+        cell.width / window.width
+    } else {
+        1.0
+    };
+    RectF {
+        x: cell.x - window.x * scale,
+        y: cell.y - window.y * scale,
+        width: sw * scale,
+        height: sh * scale,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn without_a_focus_the_picture_rect_is_the_old_placement() {
+        for fit in [Fit::Contain, Fit::Cover] {
+            let r = picture_rect((4000, 3000), (1920, 1080), fit, None, (1.0, 0.0, 0.0)).unwrap();
+            let p = place(4000, 3000, 1920, 1080, fit);
+            assert_eq!((r.x, r.y), (p.x as f64, p.y as f64));
+            assert_eq!(
+                (r.width, r.height),
+                (f64::from(p.width), f64::from(p.height))
+            );
+        }
+        assert!(picture_rect((0, 10), (100, 100), Fit::Cover, None, (1.0, 0.0, 0.0)).is_none());
+    }
+
+    #[test]
+    fn a_focus_moves_the_filled_picture_and_contain_ignores_it() {
+        // Portrait photo, face near the top: "Fill frame" shows the top.
+        let top = Focus {
+            x: 5_000,
+            y: 1_000,
+            rx: 800,
+            ry: 800,
+        };
+        let r = picture_rect(
+            (3000, 4000),
+            (1920, 1080),
+            Fit::Cover,
+            Some(top),
+            (1.0, 0.0, 0.0),
+        )
+        .unwrap();
+        assert!(
+            (r.y - 0.0).abs() < 1e-6,
+            "top edge stays at the frame: {r:?}"
+        );
+        assert!((r.width - 1920.0).abs() < 1e-6);
+        let contain = picture_rect(
+            (3000, 4000),
+            (1920, 1080),
+            Fit::Contain,
+            Some(top),
+            (1.0, 0.0, 0.0),
+        );
+        assert_eq!(
+            contain,
+            picture_rect(
+                (3000, 4000),
+                (1920, 1080),
+                Fit::Contain,
+                None,
+                (1.0, 0.0, 0.0)
+            )
+        );
+        // A pan never uncovers the frame, even from an edge.
+        for i in 0..=10 {
+            let cam = clipforge_core::Motion::PanDown.camera(f64::from(i) / 10.0);
+            let r = picture_rect((3000, 4000), (1920, 1080), Fit::Cover, Some(top), cam).unwrap();
+            assert!(r.y <= 1e-6 && r.y + r.height >= 1080.0 - 1e-6, "{i}: {r:?}");
+        }
+    }
+
+    #[test]
+    fn cells_are_filled_around_the_focus() {
+        let cell = CellRect {
+            x: 100.0,
+            y: 50.0,
+            width: 200.0,
+            height: 400.0,
+        };
+        // A landscape picture in a tall cell, focus at the right edge.
+        let right = Focus {
+            x: 9_000,
+            y: 5_000,
+            rx: 500,
+            ry: 500,
+        };
+        let r = cell_rect((1600, 900), cell, Some(right));
+        assert!((r.height - 400.0).abs() < 1e-6, "{r:?}");
+        assert!(
+            (r.x + r.width - 300.0).abs() < 1e-6,
+            "right edges meet: {r:?}"
+        );
+        let centred = cell_rect((1600, 900), cell, None);
+        assert!((centred.x + centred.width / 2.0 - 200.0).abs() < 1e-6);
+    }
 
     #[test]
     fn contain_letterboxes_wide_and_pillarboxes_tall() {

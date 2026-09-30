@@ -36,6 +36,8 @@ const THUMB_WINDOW: usize = 800;
 /// Minimum interval between grid rebuilds while events stream in.
 const REFRESH_INTERVAL: Duration = Duration::from_millis(150);
 
+mod focus;
+
 pub(crate) struct LibraryController {
     inner: Rc<RefCell<Inner>>,
     _timer: Timer,
@@ -81,6 +83,10 @@ struct Inner {
     width: f32,
     /// Editor hook: the library fixed these items (date, rotation).
     media_fixed: Option<Rc<dyn Fn(Vec<clipforge_core::MediaRef>)>>,
+    /// Editor hook: "Add as collage".
+    add_collage: Option<Rc<dyn Fn(Vec<MediaId>)>>,
+    /// The focus point dialog is open for this photo.
+    focus_edit: Option<focus::FocusEdit>,
 }
 
 /// Rubber-band selection in progress.
@@ -136,6 +142,8 @@ impl LibraryController {
             list_mode: false,
             width: 0.0,
             media_fixed: None,
+            add_collage: None,
+            focus_edit: None,
         }));
         let state = window.global::<LibraryState>();
         state.set_rows(ModelRc::from(rows));
@@ -233,6 +241,16 @@ impl LibraryController {
                 hook(ids);
             }
         });
+        on!(on_add_selection_as_collage, |i| i
+            .add_selection_as_collage());
+        on!(on_open_focus, |i| i.open_focus());
+        on!(on_focus_pointer, |i, kind, x, y| i
+            .focus_pointer(kind, x, y));
+        on!(on_focus_nudge, |i, dx, dy| i.focus_nudge(dx, dy));
+        on!(on_focus_size, |i, rx, ry| i.focus_size(rx, ry));
+        on!(on_focus_save, |i| i.focus_close(true, false));
+        on!(on_focus_cancel, |i| i.focus_close(false, false));
+        on!(on_focus_remove, |i| i.focus_close(false, true));
         on!(on_add_all_to_timeline, |i| {
             if let Some(hook) = i.add_to_timeline.clone() {
                 hook(i.ids.clone());
@@ -366,6 +384,11 @@ impl LibraryController {
     /// rotation) so clips of the open project follow.
     pub(crate) fn connect_media_fixed(&self, hook: Rc<dyn Fn(Vec<clipforge_core::MediaRef>)>) {
         self.inner.borrow_mut().media_fixed = Some(hook);
+    }
+
+    /// "Add as collage" goes to the editor.
+    pub(crate) fn connect_add_collage(&self, hook: Rc<dyn Fn(Vec<MediaId>)>) {
+        self.inner.borrow_mut().add_collage = Some(hook);
     }
 
     /// The editor reports which items the open project uses.
@@ -1208,6 +1231,7 @@ impl Inner {
                         }
                     }
                     ThumbLevel::Preview => {
+                        self.focus_preview_ready(id, &path);
                         if let Some(hook) = self.preview_ready.clone() {
                             hook(id, path);
                         }
@@ -1354,6 +1378,7 @@ impl Inner {
             self.set_selection_from(&before);
         }
         self.sync_tags();
+        self.sync_menu_flags();
     }
 
     fn rotate_selection(&mut self, turns: i32) {
@@ -1528,6 +1553,7 @@ fn inspector_info(r: &MediaRecord, tags: &[(Tag, u64)]) -> InspectorInfo {
         )),
         captured_edited: r.organise.captured_override_ms.is_some(),
         rotation_edited: r.organise.rotation_override.is_some(),
+        focus_set: r.organise.focus.is_some(),
         date: crate::ui::Date {
             year: i32::try_from(y).unwrap_or(2000),
             month: i32::try_from(m).unwrap_or(1),

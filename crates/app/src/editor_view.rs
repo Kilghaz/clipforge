@@ -3,9 +3,13 @@
 
 use std::collections::BTreeSet;
 
+use clipforge_core::collage::{CellRect, MAX_SLOTS, MIN_SLOTS};
 use clipforge_core::music::song_spans;
 use clipforge_core::timeline::{effective_overlap, placements, total_duration};
-use clipforge_core::{Clip, ClipId, Command, MediaRef, Project, RefKind, Ticks};
+use clipforge_core::{
+    Clip, ClipId, Collage, CollageLayout, CollageSpacing, Command, MediaRef, Project, RefKind,
+    Ticks,
+};
 use clipforge_library::{MediaRecord, ProbeState};
 use clipforge_media::MediaKind;
 
@@ -220,8 +224,9 @@ fn resized(clip: &Clip, left: bool, delta: Ticks, natural: Option<Ticks>) -> Opt
             };
         }
         _ => {
+            // A collage's `natural` is its shortest video.
             let len = clip.duration() + delta;
-            if len < MIN_STILL {
+            if len < MIN_STILL || natural.is_some_and(|n| len > n) {
                 return None;
             }
             c.set_still_duration(len);
@@ -234,7 +239,8 @@ fn resized(clip: &Clip, left: bool, delta: Ticks, natural: Option<Ticks>) -> Opt
 /// other clip stays where it is). The start edge moves the clip's start,
 /// the end edge its end; the drag stops at the minimum length, the end of
 /// the source, or where the overlap with a neighbour would pass half a
-/// clip. `naturals[k]` is clip k's source length (videos).
+/// clip. `naturals[k]` is clip k's source length (videos) or longest
+/// length (collages with videos).
 #[must_use]
 pub(crate) fn trim_in_place(
     clips: &[Clip],
@@ -506,6 +512,18 @@ impl Selection {
     }
 }
 
+/// The library's quarter turn as the project's.
+#[must_use]
+pub(crate) const fn quarter_of(r: clipforge_media::Rotation) -> clipforge_core::project::Quarter {
+    use clipforge_core::project::Quarter;
+    match r {
+        clipforge_media::Rotation::None => Quarter::None,
+        clipforge_media::Rotation::Cw90 => Quarter::Cw90,
+        clipforge_media::Rotation::Cw180 => Quarter::Cw180,
+        clipforge_media::Rotation::Cw270 => Quarter::Cw270,
+    }
+}
+
 /// Builds a project media reference from a library record. Photos and
 /// videos with a known duration can be placed on the timeline.
 #[must_use]
@@ -535,6 +553,12 @@ pub(crate) fn media_ref_for(record: &MediaRecord) -> Option<MediaRef> {
         },
         // The user's fixes in the library win over the file (ADR-0013).
         captured_at_ms: record.captured_at_ms(),
+        // Focus points are for photos (ADR-0015).
+        focus: if kind == RefKind::Photo {
+            record.organise.focus
+        } else {
+            None
+        },
         // HLG / PQ video. Gain-map photos show as SDR for now.
         hdr: kind == RefKind::Video
             && matches!(
@@ -542,13 +566,39 @@ pub(crate) fn media_ref_for(record: &MediaRecord) -> Option<MediaRef> {
                 clipforge_media::ColorTransfer::Hlg | clipforge_media::ColorTransfer::Pq
             ),
         name: record.file_name(),
-        rotate: match record.extra_rotation() {
-            clipforge_media::Rotation::None => clipforge_core::project::Quarter::None,
-            clipforge_media::Rotation::Cw90 => clipforge_core::project::Quarter::Cw90,
-            clipforge_media::Rotation::Cw180 => clipforge_core::project::Quarter::Cw180,
-            clipforge_media::Rotation::Cw270 => clipforge_core::project::Quarter::Cw270,
-        },
+        rotate: quarter_of(record.extra_rotation()),
     })
+}
+
+/// What the library owns of a media reference (ADR-0013, ADR-0015): the
+/// capture date, the rotation fix and the focus point. `Some` with the
+/// project's copy updated from `fresh` when any of them differs.
+#[must_use]
+pub(crate) fn merge_library_fixes(own: &MediaRef, fresh: &MediaRef) -> Option<MediaRef> {
+    let merged = MediaRef {
+        captured_at_ms: fresh.captured_at_ms,
+        rotate: fresh.rotate,
+        focus: fresh.focus,
+        ..own.clone()
+    };
+    (merged != *own).then_some(merged)
+}
+
+/// Brings the library's fixes into a project that was saved before they
+/// were made (a focus point set while another project was open). Returns
+/// how many references changed.
+pub(crate) fn adopt_library_fixes(
+    project: &mut Project,
+    fresh: impl Fn(clipforge_core::MediaId) -> Option<MediaRef>,
+) -> usize {
+    let mut changed = 0;
+    for r in project.media.values_mut() {
+        if let Some(merged) = fresh(r.id).and_then(|f| merge_library_fixes(r, &f)) {
+            *r = merged;
+            changed += 1;
+        }
+    }
+    changed
 }
 
 /// New clips for `refs` using the project's defaults.
@@ -613,6 +663,186 @@ pub(crate) fn clip_flags(clip: &Clip) -> ClipFlags {
         transition: i32::try_from(clip.transition_in.kind.index()).unwrap_or(0),
         moving: clip.is_photo() && clip.motion != clipforge_core::Motion::None,
     }
+}
+
+// ----- collages (ADR-0015, docs/ux/decisions/collage-focus.md) ----------
+
+/// Width / height of a picture as it is drawn (its library turn applied).
+fn drawn_aspect(r: &MediaRef) -> f64 {
+    match r.pixel_size {
+        Some((w, h)) if w > 0 && h > 0 => {
+            let (w, h) = if r.rotate.swaps_dimensions() {
+                (h, w)
+            } else {
+                (w, h)
+            };
+            f64::from(w) / f64::from(h)
+        }
+        _ => 1.5,
+    }
+}
+
+/// A new collage clip of `refs` (2–6 photos or videos): the layout and cell
+/// order that crop least, the project's transition, and the photo duration,
+/// or with videos the length of the shortest (so they play to its end).
+#[must_use]
+pub(crate) fn collage_clip(project: &Project, refs: &[MediaRef]) -> Option<Clip> {
+    if !(MIN_SLOTS..=MAX_SLOTS).contains(&refs.len())
+        || refs.iter().any(|r| r.kind == RefKind::Audio)
+    {
+        return None;
+    }
+    let aspects: Vec<f64> = refs.iter().map(drawn_aspect).collect();
+    let (layout, order) = Collage::arrange(&aspects, project.settings.aspect.ratio())?;
+    let shortest = refs
+        .iter()
+        .filter(|r| r.kind == RefKind::Video)
+        .filter_map(|r| r.duration)
+        .min();
+    let collage = Collage {
+        layout,
+        slots: order.iter().map(|&i| refs[i].id).collect(),
+        background: clipforge_core::project::TitleBackground::Black,
+        spacing: CollageSpacing::Thin,
+    };
+    let mut clip = Clip::collage(
+        collage,
+        shortest.unwrap_or(project.settings.default_photo_duration),
+    );
+    clip.transition_in = project.settings.default_transition;
+    Some(clip)
+}
+
+/// Whether the clips at `indices` can become one collage: 2–6 photos or
+/// videos.
+#[must_use]
+pub(crate) fn can_make_collage(project: &Project, indices: &[usize]) -> bool {
+    (MIN_SLOTS..=MAX_SLOTS).contains(&indices.len())
+        && indices.iter().all(|&i| {
+            project
+                .clips
+                .get(i)
+                .is_some_and(|c| c.is_photo() || c.is_video())
+        })
+}
+
+/// "Make collage": the clips at `indices` become one collage at the place
+/// of the first, keeping its transition and placement. One undo step.
+/// Returns the command and the new clip's id (to select it).
+#[must_use]
+pub(crate) fn make_collage(project: &Project, indices: &[usize]) -> Option<(Command, ClipId)> {
+    let mut indices = indices.to_vec();
+    indices.sort_unstable();
+    indices.dedup();
+    if !can_make_collage(project, &indices) {
+        return None;
+    }
+    let refs: Vec<MediaRef> = indices
+        .iter()
+        .map(|&i| project.media.get(&project.clips[i].media).cloned())
+        .collect::<Option<_>>()?;
+    let first = &project.clips[indices[0]];
+    let mut clip = collage_clip(project, &refs)?;
+    clip.transition_in = first.transition_in;
+    clip.offset = first.offset;
+    let id = clip.id;
+    let at = indices[0];
+    Some((
+        Command::Batch {
+            commands: vec![
+                Command::RemoveClips { indices },
+                Command::InsertClips {
+                    entries: vec![(at, clip)],
+                    media: Vec::new(),
+                },
+            ],
+        },
+        id,
+    ))
+}
+
+/// "Split into clips": the collage at `index` becomes one clip per picture
+/// in cell order, the first keeping its transition and placement.
+#[must_use]
+pub(crate) fn split_collage(project: &Project, index: usize) -> Option<Command> {
+    let clip = project.clips.get(index)?;
+    let collage = clip.as_collage()?;
+    let refs: Vec<MediaRef> = collage
+        .slots
+        .iter()
+        .map(|id| project.media.get(id).cloned())
+        .collect::<Option<_>>()?;
+    let mut clips = clips_for(project, &refs);
+    if let Some(first) = clips.first_mut() {
+        first.transition_in = clip.transition_in;
+        first.offset = clip.offset;
+    }
+    Some(Command::Batch {
+        commands: vec![
+            Command::RemoveClips {
+                indices: vec![index],
+            },
+            Command::InsertClips {
+                entries: clips
+                    .into_iter()
+                    .enumerate()
+                    .map(|(k, c)| (index + k, c))
+                    .collect(),
+                media: Vec::new(),
+            },
+        ],
+    })
+}
+
+/// The collage with the pictures of cells `a` and `b` swapped.
+#[must_use]
+pub(crate) fn swap_cells(collage: &Collage, a: usize, b: usize) -> Option<Collage> {
+    let n = collage.slots.len();
+    if a >= n || b >= n || a == b {
+        return None;
+    }
+    let mut out = collage.clone();
+    out.slots.swap(a, b);
+    Some(out)
+}
+
+/// The collage in the `index`-th layout for its number of pictures.
+#[must_use]
+pub(crate) fn with_layout(collage: &Collage, index: usize) -> Option<Collage> {
+    let layout = *CollageLayout::for_count(collage.slots.len()).get(index)?;
+    (layout != collage.layout).then(|| Collage {
+        layout,
+        ..collage.clone()
+    })
+}
+
+/// The cells of `layout` as fractions of a frame of `aspect` (w / h), for
+/// drawing the collage in the timeline and the inspector.
+#[must_use]
+pub(crate) fn cell_fractions(
+    layout: CollageLayout,
+    spacing: CollageSpacing,
+    aspect: f64,
+) -> Vec<CellRect> {
+    let (w, h) = (1000.0 * aspect.max(0.1), 1000.0);
+    Collage::cell_rects(layout, spacing, w, h)
+        .into_iter()
+        .map(|c| CellRect {
+            x: c.x / w,
+            y: c.y / h,
+            width: c.width / w,
+            height: c.height / h,
+        })
+        .collect()
+}
+
+/// The cell under a point given as fractions of the frame (`None` on a
+/// gap or outside).
+#[must_use]
+pub(crate) fn cell_at(cells: &[CellRect], fx: f64, fy: f64) -> Option<usize> {
+    cells
+        .iter()
+        .position(|c| fx >= c.x && fx < c.x + c.width && fy >= c.y && fy < c.y + c.height)
 }
 
 /// Library items split by where they go: photos and videos become clips,
@@ -1014,6 +1244,7 @@ mod tests {
             hdr: false,
             name: "a".into(),
             rotate: Default::default(),
+            focus: None,
         };
         p.settings.default_motion = clipforge_core::Motion::ZoomOut;
         let c = clips_for(&p, std::slice::from_ref(&r));
@@ -1053,6 +1284,7 @@ mod tests {
             hdr: false,
             name: "p".into(),
             rotate: Default::default(),
+            focus: None,
         };
         let video = MediaRef {
             id: MediaId::new(),
@@ -1222,6 +1454,7 @@ mod tests {
             hdr: false,
             name: name.into(),
             rotate: Default::default(),
+            focus: None,
         }
     }
 
@@ -1366,6 +1599,7 @@ mod tests {
             hdr: false,
             name: "p".into(),
             rotate: Default::default(),
+            focus: None,
         };
         p.media.insert(m.id, m.clone());
         for s in [1, 2, 3] {
@@ -1381,5 +1615,178 @@ mod tests {
         assert_eq!(p.clips[0].id, ids[0]);
         assert_eq!(p.clips[0].offset, Some(Ticks::SECOND));
         assert!(reorder_command(3, &[1], 1).is_none());
+    }
+
+    // ----- collages -------------------------------------------------------
+
+    fn pic(kind: RefKind, size: (u32, u32), secs: Option<i64>) -> MediaRef {
+        MediaRef {
+            id: MediaId::new(),
+            kind,
+            path: "/p".into(),
+            fingerprint_hash: 1,
+            size: 1,
+            pixel_size: Some(size),
+            duration: secs.map(Ticks::from_seconds),
+            captured_at_ms: None,
+            hdr: false,
+            name: "p".into(),
+            rotate: Default::default(),
+            focus: None,
+        }
+    }
+
+    /// Landscape photo, portrait photo, landscape photo, 3 s video.
+    fn collage_project() -> Project {
+        let refs = vec![
+            pic(RefKind::Photo, (1600, 1200), None),
+            pic(RefKind::Photo, (900, 1600), None),
+            pic(RefKind::Photo, (1600, 1200), None),
+            pic(RefKind::Video, (1920, 1080), Some(3)),
+        ];
+        let mut p = Project::new();
+        let clips = clips_for(&p, &refs);
+        Command::InsertClips {
+            entries: clips.into_iter().enumerate().collect(),
+            media: refs,
+        }
+        .apply(&mut p)
+        .unwrap();
+        p
+    }
+
+    #[test]
+    fn a_collage_is_made_from_two_to_six_pictures_in_one_step() {
+        let mut p = collage_project();
+        p.clips[1].transition_in = Transition {
+            kind: TransitionKind::CrossDissolve,
+            duration: Ticks::SECOND,
+        };
+        assert!(!can_make_collage(&p, &[1]));
+        assert!(can_make_collage(&p, &[1, 2, 3]));
+        let before = p.clone();
+        let (cmd, id) = make_collage(&p, &[3, 1, 2]).unwrap();
+        let mut h = clipforge_core::History::new();
+        h.apply(&mut p, cmd).unwrap();
+        assert_eq!(p.clips.len(), 2);
+        assert_eq!(p.clips[1].id, id);
+        let c = p.clips[1].as_collage().unwrap();
+        assert_eq!(c.slots.len(), 3);
+        assert_eq!(c.layout, CollageLayout::ThreeBigLeft, "a portrait is in it");
+        assert_eq!(
+            c.slots[0], before.clips[1].media,
+            "the portrait takes the tall cell"
+        );
+        assert_eq!(p.clips[1].transition_in.kind, TransitionKind::CrossDissolve);
+        assert_eq!(
+            p.clips[1].duration(),
+            Ticks::from_seconds(3),
+            "the video plays out"
+        );
+        assert!(p.validate().is_ok());
+        h.undo(&mut p).unwrap();
+        assert_eq!(p, before, "one undo step");
+        // Colour cards cannot join.
+        p.clips.push(Clip::title(Default::default(), Ticks::SECOND));
+        assert!(!can_make_collage(&p, &[0, 4]));
+        assert!(make_collage(&p, &[0, 4]).is_none());
+    }
+
+    #[test]
+    fn a_collage_splits_back_into_clips() {
+        let mut p = collage_project();
+        let (cmd, _) = make_collage(&p, &[0, 1]).unwrap();
+        cmd.apply(&mut p).unwrap();
+        assert_eq!(p.clips.len(), 3);
+        let slots = p.clips[0].as_collage().unwrap().slots.clone();
+        let cmd = split_collage(&p, 0).unwrap();
+        cmd.apply(&mut p).unwrap();
+        assert_eq!(p.clips.len(), 4);
+        assert_eq!(
+            vec![p.clips[0].media, p.clips[1].media],
+            slots,
+            "cell order"
+        );
+        assert!(split_collage(&p, 0).is_none(), "not a collage");
+    }
+
+    #[test]
+    fn collage_cells_swap_and_layouts_change_in_place() {
+        let p = collage_project();
+        let (cmd, _) = make_collage(&p, &[0, 2]).unwrap();
+        let mut p = p;
+        cmd.apply(&mut p).unwrap();
+        let c = p.clips[0].as_collage().unwrap().clone();
+        let s = swap_cells(&c, 0, 1).unwrap();
+        assert_eq!(s.slots, vec![c.slots[1], c.slots[0]]);
+        assert!(swap_cells(&c, 0, 0).is_none() && swap_cells(&c, 0, 9).is_none());
+        let other = with_layout(&c, 1).unwrap();
+        assert_eq!(other.layout, CollageLayout::for_count(2)[1]);
+        assert!(with_layout(&c, c.layout.index()).is_none(), "no change");
+        assert!(with_layout(&c, 99).is_none());
+        // Cells as fractions for the UI; hit testing finds them.
+        let cells = cell_fractions(
+            CollageLayout::TwoSideBySide,
+            CollageSpacing::None,
+            16.0 / 9.0,
+        );
+        assert!((cells[1].x - 0.5).abs() < 1e-3 && (cells[0].height - 1.0).abs() < 1e-3);
+        assert_eq!(cell_at(&cells, 0.75, 0.5), Some(1));
+        assert_eq!(cell_at(&cells, 1.5, 0.5), None);
+        let gapped = cell_fractions(
+            CollageLayout::TwoSideBySide,
+            CollageSpacing::Wide,
+            16.0 / 9.0,
+        );
+        assert_eq!(cell_at(&gapped, 0.5, 0.5), None, "the gap");
+    }
+
+    #[test]
+    fn trimming_a_collage_stops_at_its_shortest_video() {
+        let mut p = collage_project();
+        let (cmd, _) = make_collage(&p, &[0, 3]).unwrap();
+        cmd.apply(&mut p).unwrap();
+        // Shorten to 2 s first, then drag the end far right.
+        p.clips[0].set_still_duration(Ticks::from_seconds(2));
+        let naturals: Vec<Option<Ticks>> = p.clips.iter().map(|c| p.collage_limit(c)).collect();
+        let out = trim_in_place(&p.clips, 0, false, Ticks::from_seconds(10), &naturals);
+        assert_eq!(out[0].duration(), Ticks::from_seconds(3));
+    }
+
+    #[test]
+    fn media_refs_carry_the_focus_of_photos_only() {
+        let mut photo = record(MediaKind::Photo, clipforge_media::ColorTransfer::Sdr);
+        let f = clipforge_core::Focus::at(1_000, 2_000);
+        photo.organise.focus = Some(f);
+        assert_eq!(media_ref_for(&photo).unwrap().focus, Some(f));
+        let mut video = record(MediaKind::Video, clipforge_media::ColorTransfer::Sdr);
+        video.organise.focus = Some(f);
+        assert_eq!(media_ref_for(&video).unwrap().focus, None);
+    }
+
+    #[test]
+    fn projects_adopt_the_library_fixes_but_keep_their_own_paths() {
+        let mut p = collage_project();
+        let id = p.clips[0].media;
+        let mut fresh = p.media[&id].clone();
+        fresh.path = "/moved/elsewhere.jpg".into();
+        fresh.focus = Some(clipforge_core::Focus::at(1_000, 1_000));
+        fresh.rotate = clipforge_core::project::Quarter::Cw90;
+        let fresh_c = fresh.clone();
+        let n = adopt_library_fixes(&mut p, |m| (m == id).then(|| fresh_c.clone()));
+        assert_eq!(n, 1);
+        let r = &p.media[&id];
+        assert_eq!(r.focus, fresh.focus);
+        assert_eq!(r.rotate, fresh.rotate);
+        assert_eq!(
+            r.path,
+            std::path::PathBuf::from("/p"),
+            "the project's path stays"
+        );
+        // Nothing new: nothing changes.
+        assert_eq!(
+            adopt_library_fixes(&mut p, |m| (m == id).then(|| fresh.clone())),
+            0
+        );
     }
 }

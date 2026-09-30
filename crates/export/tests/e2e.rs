@@ -38,6 +38,7 @@ fn project() -> Project {
         hdr: true,
         name: "hlg".into(),
         rotate: Default::default(),
+        focus: None,
     };
     let mut p = Project::new();
     Command::InsertClips {

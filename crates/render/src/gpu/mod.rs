@@ -28,7 +28,6 @@ use clipforge_core::{Fit, MediaId, Project, Ticks};
 use crate::colour;
 use crate::draw::RectF;
 use crate::frame::{Frame, Frame16};
-use crate::layout::place;
 use crate::quality::RenderQuality;
 use crate::source::{HlgImage, SourceImage, SourceProvider};
 use crate::text::{TextImage, TextRenderer, text_draw};
@@ -39,7 +38,7 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Targets of the HDR (HLG) render path: enough precision for 10-bit output.
 const HDR_TARGET: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Uniform slots per frame (each 256 bytes, the dynamic offset alignment).
-const SLOTS: u64 = 32;
+const SLOTS: u64 = 64;
 const SLOT_SIZE: u64 = 256;
 /// Upper bound for cached still textures (bytes, including mip chains).
 const STILL_BUDGET: u64 = 768 * 1024 * 1024;
@@ -139,6 +138,14 @@ impl std::fmt::Debug for GpuCompositor {
     }
 }
 
+/// What a source lookup wants: a still near this long edge, or the video
+/// frame at this source time.
+#[derive(Copy, Clone)]
+enum Want {
+    Still(u32),
+    Video(Ticks),
+}
+
 /// A scissor rectangle in frame pixels: x, y, width, height.
 type Scissor = (u32, u32, u32, u32);
 
@@ -161,6 +168,13 @@ enum Paint<'a> {
     },
     /// A solid colour over the whole target.
     Solid { rgb: [u8; 3], alpha: f32 },
+    /// A solid colour in a rectangle (a collage cell still loading).
+    Fill {
+        bind_group: &'a wgpu::BindGroup,
+        dst: RectF,
+        rgb: [u8; 3],
+        scissor: Option<Scissor>,
+    },
 }
 
 impl GpuCompositor {
@@ -650,6 +664,16 @@ impl GpuCompositor {
                     quad(dst, size.0, size.1, rotate, alpha, None, hdr && sdr),
                     scissor,
                 ),
+                Paint::Fill {
+                    bind_group,
+                    dst,
+                    rgb,
+                    scissor,
+                } => (
+                    bind_group,
+                    quad(dst, size.0, size.1, Quarter::None, 1.0, Some(rgb), hdr),
+                    scissor,
+                ),
                 Paint::Solid { rgb, alpha } => {
                     let Some(white) = self.white.as_ref() else {
                         continue;
@@ -695,7 +719,7 @@ impl GpuCompositor {
         sources: &dyn SourceProvider,
         hdr: bool,
     ) -> Option<&'s Sampled> {
-        match clip.source {
+        let want = match clip.source {
             ClipSource::Photo { .. } => {
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                 let edge = if clip.motion != Motion::None {
@@ -703,8 +727,29 @@ impl GpuCompositor {
                 } else {
                     want_edge
                 };
-                let img = sources.still(clip.media, edge)?;
-                let key = (clip.media, img.width, img.height);
+                Want::Still(edge)
+            }
+            ClipSource::Video { in_point, .. } => Want::Video(in_point + local),
+            ClipSource::Title { .. } | ClipSource::Collage { .. } => return None,
+        };
+        self.source_media(state, clip.media, want, want_edge, sources, hdr)
+    }
+
+    /// Texture of a photo (`Want::Still`) or of a video frame at a source
+    /// time, uploading if needed.
+    fn source_media<'s>(
+        &self,
+        state: &'s mut State,
+        media: MediaId,
+        want: Want,
+        want_edge: u32,
+        sources: &dyn SourceProvider,
+        hdr: bool,
+    ) -> Option<&'s Sampled> {
+        match want {
+            Want::Still(edge) => {
+                let img = sources.still(media, edge)?;
+                let key = (media, img.width, img.height);
                 state.clock += 1;
                 let clock = state.clock;
                 if !state.stills.contains_key(&key) {
@@ -723,21 +768,17 @@ impl GpuCompositor {
                 entry.last_used = clock;
                 Some(&entry.sampled)
             }
-            ClipSource::Title { .. } => None,
-            ClipSource::Video { in_point, .. } => {
+            Want::Video(time) => {
                 // HDR output takes HDR videos at full range; everything else
                 // (and SDR output) uses the 8-bit frame.
-                if hdr
-                    && let Some(img) =
-                        sources.video_frame_hlg(clip.media, in_point + local, want_edge)
-                {
-                    let reuse = state.videos.get(&clip.media).is_some_and(|v| {
+                if hdr && let Some(img) = sources.video_frame_hlg(media, time, want_edge) {
+                    let reuse = state.videos.get(&media).is_some_and(|v| {
                         v.sampled.hlg && v.sampled.size == (img.width, img.height)
                     });
                     state.clock += 1;
                     let clock = state.clock;
                     if reuse {
-                        if let Some(v) = state.videos.get_mut(&clip.media)
+                        if let Some(v) = state.videos.get_mut(&media)
                             && !matches!(&v.frame, FrameId::Hlg(f) if Arc::ptr_eq(f, &img.rgba16))
                         {
                             self.write_hlg(&v.sampled._texture, &img);
@@ -747,7 +788,7 @@ impl GpuCompositor {
                         let sampled = self.upload_hlg(&img);
                         insert_video(
                             state,
-                            clip.media,
+                            media,
                             CachedVideo {
                                 sampled,
                                 last_used: clock,
@@ -755,19 +796,19 @@ impl GpuCompositor {
                             },
                         );
                     }
-                    let v = state.videos.get_mut(&clip.media)?;
+                    let v = state.videos.get_mut(&media)?;
                     v.last_used = clock;
                     return Some(&v.sampled);
                 }
-                let img = sources.video_frame(clip.media, in_point + local, want_edge)?;
+                let img = sources.video_frame(media, time, want_edge)?;
                 let reuse = state
                     .videos
-                    .get(&clip.media)
+                    .get(&media)
                     .is_some_and(|v| !v.sampled.hlg && v.sampled.size == (img.width, img.height));
                 state.clock += 1;
                 let clock = state.clock;
                 if reuse {
-                    if let Some(v) = state.videos.get_mut(&clip.media)
+                    if let Some(v) = state.videos.get_mut(&media)
                         && !matches!(&v.frame, FrameId::Sdr(f) if Arc::ptr_eq(f, &img.rgba))
                     {
                         self.write_level0(&v.sampled._texture, &img);
@@ -777,7 +818,7 @@ impl GpuCompositor {
                     let sampled = self.upload(&img, false);
                     insert_video(
                         state,
-                        clip.media,
+                        media,
                         CachedVideo {
                             sampled,
                             last_used: clock,
@@ -785,7 +826,7 @@ impl GpuCompositor {
                         },
                     );
                 }
-                let v = state.videos.get_mut(&clip.media)?;
+                let v = state.videos.get_mut(&media)?;
                 v.last_used = clock;
                 Some(&v.sampled)
             }
@@ -1022,39 +1063,22 @@ fn quad(
 }
 
 /// Destination rectangle of a clip's picture (same maths as the CPU
-/// `compose`): fit or cover, then the Ken Burns camera.
+/// `compose`): fit or cover (around the focus), then the Ken Burns camera.
 fn clip_rect(
     src: (u32, u32),
     rotate: Quarter,
     w: u32,
     h: u32,
     fit: Fit,
+    focus: Option<clipforge_core::Focus>,
     camera: (f64, f64, f64),
 ) -> Option<RectF> {
-    let (sw, sh) = if rotate.swaps_dimensions() {
+    let turned = if rotate.swaps_dimensions() {
         (src.1, src.0)
     } else {
         src
     };
-    let r = place(sw, sh, w, h, fit);
-    if r.width == 0 || r.height == 0 {
-        return None;
-    }
-    let (zoom, cx, cy) = camera;
-    #[allow(clippy::cast_precision_loss)]
-    let base = RectF {
-        x: r.x as f64,
-        y: r.y as f64,
-        width: f64::from(r.width),
-        height: f64::from(r.height),
-    };
-    Some(base.zoomed(
-        zoom,
-        -cx * zoom * base.width,
-        -cy * zoom * base.height,
-        w,
-        h,
-    ))
+    crate::layout::picture_rect(turned, (w, h), fit, focus, camera)
 }
 
 impl GpuCompositor {
@@ -1129,6 +1153,76 @@ impl GpuCompositor {
             } else {
                 (1.0, 0.0, 0.0)
             };
+            if let ClipSource::Collage { collage, .. } = &clip.source {
+                // Every cell: its picture, scissored to the cell, on the
+                // collage background.
+                let mut cells = Vec::with_capacity(collage.slots.len());
+                for (id, cell) in collage
+                    .slots
+                    .iter()
+                    .zip(collage.rects(f64::from(w), f64::from(h)))
+                {
+                    let media = project.media_ref(*id);
+                    let want = match media.map(|m| m.kind) {
+                        Some(clipforge_core::RefKind::Video) => Want::Video(local),
+                        Some(clipforge_core::RefKind::Photo) => Want::Still(want_edge),
+                        _ => continue,
+                    };
+                    let rotate = media.map_or(Quarter::None, |m| m.rotate);
+                    let cell_f = RectF {
+                        x: cell.x,
+                        y: cell.y,
+                        width: cell.width,
+                        height: cell.height,
+                    };
+                    match self
+                        .source_media(state, *id, want, want_edge, sources, hdr)
+                        .map(|s| (s.size, s.bind_group.clone(), !s.hlg))
+                    {
+                        Some((size, bg, sdr)) => {
+                            let turned = if rotate.swaps_dimensions() {
+                                (size.1, size.0)
+                            } else {
+                                size
+                            };
+                            let focus = project.focus_for(*id, rotate);
+                            let dst = crate::layout::cell_rect(turned, cell, focus);
+                            cells.push((Some((bg, dst, sdr)), rotate, cell_f));
+                        }
+                        None => cells.push((None, rotate, cell_f)),
+                    }
+                }
+                let Some((_, targets)) = state.targets.as_ref() else {
+                    return;
+                };
+                let view = &targets[idx].view;
+                let white = self.white.as_ref().map(|w| &w.bind_group);
+                let mut paints = Vec::with_capacity(cells.len());
+                for (picture, rotate, cell) in &cells {
+                    let scissor = Some(scissor_of(*cell, w, h));
+                    match (picture, white) {
+                        (Some((bg, dst, sdr)), _) => paints.push(Paint::Texture {
+                            bind_group: bg,
+                            dst: *dst,
+                            rotate: *rotate,
+                            alpha: 1.0,
+                            scissor,
+                            sdr: *sdr,
+                        }),
+                        // Not loaded yet: the placeholder colour in the cell.
+                        (None, Some(white)) => paints.push(Paint::Fill {
+                            bind_group: white,
+                            dst: *cell,
+                            rgb: PLACEHOLDER_RGB,
+                            scissor,
+                        }),
+                        (None, None) => {}
+                    }
+                }
+                let clear = crate::title_rgb(collage.background);
+                self.pass(encoder, view, (w, h), Some(clear), &paints, slot, hdr);
+                return;
+            }
             let source = self
                 .source(state, clip, local, want_edge, sources, hdr)
                 .map(|s| (s.size, s.bind_group.clone(), !s.hlg));
@@ -1136,8 +1230,9 @@ impl GpuCompositor {
                 return;
             };
             let view = &targets[idx].view;
+            let focus = project.focus_for(clip.media, rotate);
             let picture = source.and_then(|(size, bg, sdr)| {
-                clip_rect(size, rotate, w, h, clip.fit, camera).map(|r| (r, bg, sdr))
+                clip_rect(size, rotate, w, h, clip.fit, focus, camera).map(|r| (r, bg, sdr))
             });
             let clear = match clip.source {
                 ClipSource::Title { background, .. } => crate::title_rgb(background),

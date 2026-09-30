@@ -56,14 +56,25 @@ impl Filter {
 /// Draws `src` so that it covers `rect` in `frame`, clipped to the frame.
 /// Pixels of the frame outside `rect` are left untouched.
 pub fn draw(frame: &mut Frame, src: &SourceImage, rect: RectF, filter: Filter) {
+    let whole = RectF {
+        x: 0.0,
+        y: 0.0,
+        width: f64::from(frame.width),
+        height: f64::from(frame.height),
+    };
+    draw_in(frame, src, rect, whole, filter);
+}
+
+/// [`draw`] clipped to `clip` (frame pixels) as well: a collage cell.
+pub fn draw_in(frame: &mut Frame, src: &SourceImage, rect: RectF, clip: RectF, filter: Filter) {
     if src.width == 0 || src.height == 0 || rect.width <= 0.0 || rect.height <= 0.0 {
         return;
     }
-    let fw = f64::from(frame.width);
-    let fh = f64::from(frame.height);
+    let fw = f64::from(frame.width).min(clip.x + clip.width);
+    let fh = f64::from(frame.height).min(clip.y + clip.height);
     // Visible destination region, snapped to whole pixels.
-    let x0 = rect.x.max(0.0).round();
-    let y0 = rect.y.max(0.0).round();
+    let x0 = rect.x.max(clip.x.max(0.0)).round();
+    let y0 = rect.y.max(clip.y.max(0.0)).round();
     let x1 = (rect.x + rect.width).min(fw).round();
     let y1 = (rect.y + rect.height).min(fh).round();
     if x1 <= x0 || y1 <= y0 {
@@ -94,6 +105,28 @@ pub fn draw(frame: &mut Frame, src: &SourceImage, rect: RectF, filter: Filter) {
     };
     #[allow(clippy::cast_possible_truncation)]
     frame.blit(&scaled, x0 as i64, y0 as i64);
+}
+
+/// Fills `rect` (whole pixels, clipped to the frame) with a colour.
+pub fn fill(frame: &mut Frame, rect: RectF, rgb: [u8; 3]) {
+    let fw = f64::from(frame.width);
+    let fh = f64::from(frame.height);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let (x0, y0, x1, y1) = (
+        rect.x.clamp(0.0, fw).round() as usize,
+        rect.y.clamp(0.0, fh).round() as usize,
+        (rect.x + rect.width).clamp(0.0, fw).round() as usize,
+        (rect.y + rect.height).clamp(0.0, fh).round() as usize,
+    );
+    let w = frame.width as usize;
+    for y in y0..y1 {
+        for px in frame.rgba[(y * w + x0) * 4..(y * w + x1) * 4]
+            .as_chunks_mut::<4>()
+            .0
+        {
+            *px = [rgb[0], rgb[1], rgb[2], 255];
+        }
+    }
 }
 
 fn copy_region(src: &SourceImage, x: u32, y: u32, w: u32, h: u32) -> Frame {
@@ -172,6 +205,32 @@ mod tests {
     fn rgb(f: &Frame, x: u32, y: u32) -> [u8; 3] {
         let p = f.pixel(x, y);
         [p[0], p[1], p[2]]
+    }
+
+    #[test]
+    fn drawing_into_a_cell_leaves_the_rest_of_the_frame_alone() {
+        let mut f = Frame::black(10, 4);
+        let cell = RectF {
+            x: 2.0,
+            y: 0.0,
+            width: 4.0,
+            height: 4.0,
+        };
+        // The picture is far larger than the cell.
+        let big = RectF {
+            x: -20.0,
+            y: -20.0,
+            width: 60.0,
+            height: 60.0,
+        };
+        draw_in(&mut f, &halves(), big, cell, Filter::Fast);
+        assert_eq!(rgb(&f, 1, 1), [0, 0, 0]);
+        assert_ne!(rgb(&f, 2, 1), [0, 0, 0]);
+        assert_ne!(rgb(&f, 5, 1), [0, 0, 0]);
+        assert_eq!(rgb(&f, 6, 1), [0, 0, 0]);
+        fill(&mut f, cell, [9, 8, 7]);
+        assert_eq!(rgb(&f, 3, 3), [9, 8, 7]);
+        assert_eq!(rgb(&f, 7, 3), [0, 0, 0]);
     }
 
     #[test]

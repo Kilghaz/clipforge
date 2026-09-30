@@ -48,11 +48,40 @@ pub struct FileSources {
     /// Videos given up after `MAX_DECODE_FAILURES`: rendered black, not
     /// reopened for every frame (a hung decoder costs the watchdog limit).
     undecodable: Mutex<std::collections::BTreeSet<MediaId>>,
+    /// Readers and stills kept at most: enough for the two busiest
+    /// neighbouring clips (collages show several at once).
+    max_readers: usize,
+    max_stills: usize,
 }
 
-/// Open video readers at most: a transition needs two, a little slack keeps
-/// alternating clips from reopening.
+/// Open video readers at least allowed: a transition needs two, a little
+/// slack keeps alternating clips from reopening. Collages raise it
+/// ([`reader_limit`]).
 pub const MAX_READERS: usize = 4;
+
+/// Readers and stills a project needs at once: the pictures of the two
+/// busiest neighbouring clips (a transition shows both), plus slack.
+#[must_use]
+pub fn reader_limit(project: &Project) -> (usize, usize) {
+    let count = |c: &clipforge_core::Clip, kind: clipforge_core::RefKind| {
+        c.media_ids()
+            .iter()
+            .filter(|id| project.media.get(id).is_some_and(|m| m.kind == kind))
+            .count()
+    };
+    let pair = |kind| {
+        let per: Vec<usize> = project.clips.iter().map(|c| count(c, kind)).collect();
+        per.windows(2)
+            .map(|w| w[0] + w[1])
+            .chain(per.first().copied())
+            .max()
+            .unwrap_or(0)
+    };
+    (
+        MAX_READERS.max(pair(clipforge_core::RefKind::Video) + 2),
+        CACHE_ENTRIES.max(pair(clipforge_core::RefKind::Photo) + 2),
+    )
+}
 
 /// Decoder failures in a row after which a video is given up.
 pub const MAX_DECODE_FAILURES: u32 = 3;
@@ -74,7 +103,10 @@ impl FileSources {
             .values()
             .map(|m| (m.id, m.path.clone()))
             .collect();
+        let (max_readers, max_stills) = reader_limit(project);
         FileSources {
+            max_readers,
+            max_stills,
             backends,
             ffmpeg: FfmpegCli::discover(),
             paths,
@@ -173,7 +205,7 @@ impl FileSources {
             match VideoReader::open(cli, path, &info, source_time, max_edge) {
                 Ok(reader) => {
                     readers.insert(media, (reader, now));
-                    while readers.len() > MAX_READERS {
+                    while readers.len() > self.max_readers {
                         let Some(oldest) = readers
                             .iter()
                             .filter(|(k, _)| **k != media)
@@ -251,7 +283,7 @@ impl SourceProvider for FileSources {
             rgba: Arc::new(decoded.rgba),
         };
         if let Ok(mut c) = self.cache.lock() {
-            if c.len() >= CACHE_ENTRIES {
+            if c.len() >= self.max_stills {
                 c.clear();
             }
             c.insert(media, img.clone());
@@ -280,6 +312,50 @@ mod tests {
             transfer: clipforge_media::ColorTransfer::Hlg,
             rgb48,
         })
+    }
+
+    #[test]
+    fn collages_raise_the_reader_and_still_limits() {
+        use clipforge_core::{Collage, CollageLayout, CollageSpacing};
+        let mut p = Project::new();
+        let refs: Vec<MediaRef> = (0..6)
+            .map(|i| MediaRef {
+                id: clipforge_core::MediaId::new(),
+                kind: if i < 4 {
+                    RefKind::Video
+                } else {
+                    RefKind::Photo
+                },
+                path: "/v".into(),
+                fingerprint_hash: 1,
+                size: 1,
+                pixel_size: None,
+                duration: Some(Ticks::from_seconds(5)),
+                captured_at_ms: None,
+                hdr: false,
+                name: "v".into(),
+                rotate: Default::default(),
+                focus: None,
+            })
+            .collect();
+        assert_eq!(reader_limit(&p), (MAX_READERS, CACHE_ENTRIES));
+        let collage = Collage {
+            layout: CollageLayout::SixGrid,
+            slots: refs.iter().map(|r| r.id).collect(),
+            background: Default::default(),
+            spacing: CollageSpacing::None,
+        };
+        Command::InsertClips {
+            entries: vec![
+                (0, Clip::collage(collage.clone(), Ticks::SECOND)),
+                (1, Clip::collage(collage, Ticks::SECOND)),
+            ],
+            media: refs,
+        }
+        .apply(&mut p)
+        .unwrap();
+        // Two collages of four videos meet in a transition: 8 + 2 slack.
+        assert_eq!(reader_limit(&p), (10, CACHE_ENTRIES));
     }
 
     #[test]
@@ -405,6 +481,7 @@ mod tests {
             captured_at_ms: None,
             hdr: false,
             rotate: Default::default(),
+            focus: None,
         }
     }
 

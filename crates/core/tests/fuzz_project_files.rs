@@ -28,6 +28,7 @@ fn media(kind: RefKind, duration: Option<Ticks>) -> MediaRef {
         hdr: false,
         name: "file".into(),
         rotate: Default::default(),
+        focus: None,
     }
 }
 

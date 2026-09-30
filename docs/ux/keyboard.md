@@ -38,6 +38,8 @@ combinations text fields do not, so typing is never affected.
 | Alt/Option + ← / → | Move the selected clips one place earlier / later (one undo step) | M3 |
 | Cmd/Ctrl+A | Select all clips | M2 |
 | Cmd/Ctrl+D | Duplicate the selected clips after the last of them (one undo step) | M8 |
+| Cmd/Ctrl+G | Make a collage of the 2–6 selected photo and video clips (one undo step) | Collage |
+| Shift+Cmd/Ctrl+G | Split the selected collage into one clip per picture | Collage |
 | Delete / Backspace | Remove the selected clips (or texts, or all songs when the music is selected) | M2 |
 | Cmd/Ctrl+Z | Undo | M2 |
 | Shift+Cmd/Ctrl+Z, Ctrl+Y | Redo | M2 |
@@ -86,6 +88,10 @@ combinations text fields do not, so typing is never affected.
 | ← → ↑ ↓, Home / End | Choice groups, alignment group, colour swatches: move the selection | M3, M5 |
 | Font field: type, ↑ / ↓, Enter, Esc | Filter the fonts, move through the list, pick, close and restore | M5 |
 | Space / Enter on "Advanced" (export window) | Show or hide the advanced export settings | M6 |
+| ← → ↑ ↓, Home / End (collage layouts) | Choose the previous / next layout; stops at the ends | Collage |
+| ← ↑ / → ↓, Home / End (collage pictures) | Move the focus to the previous / next picture in cell order | Collage |
+| Space / Enter (collage pictures) | Pick the focused picture; on another picture, swap the two | Collage |
+| Esc (collage pictures) | Put a picked picture down without swapping | Collage |
 
 ## Dialogs and windows
 
@@ -94,6 +100,8 @@ combinations text fields do not, so typing is never affected.
 | Enter | Settings window: close. Export window: Export… (Close right after a finished export) | M3, M6 |
 | Esc, Cmd/Ctrl+W (settings window) | Close the settings window (changes already apply) | M3 |
 | Esc, Cmd/Ctrl+W (export window) | Close the export window; a running export keeps going | M6 |
+| ← → ↑ ↓ (focus point dialog) | Move the focus point by 1 % of the photo; with Shift 10 % | Collage |
+| Enter / Esc (focus point dialog) | Save / cancel | Collage |
 
 ## Project browser
 

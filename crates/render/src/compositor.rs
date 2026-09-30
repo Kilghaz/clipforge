@@ -3,13 +3,14 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use clipforge_core::project::{Clip, ClipSource, Motion, Quarter};
+use clipforge_core::collage::Collage;
+use clipforge_core::project::{Clip, ClipSource, Motion, Quarter, RefKind};
 use clipforge_core::timeline::entry_overlap;
-use clipforge_core::{Fit, MediaId, Project, Ticks};
+use clipforge_core::{Fit, Focus, MediaId, Project, Ticks};
 
-use crate::draw::{Filter, RectF, draw};
+use crate::draw::{Filter, RectF, draw, draw_in, fill};
 use crate::frame::Frame;
-use crate::layout::place;
+use crate::layout::{cell_rect, picture_rect};
 use crate::quality::RenderQuality;
 use crate::source::{SourceImage, SourceProvider};
 use crate::text::{TextRenderer, draw_text, text_draw};
@@ -28,6 +29,7 @@ struct CacheKey {
     frame: (u32, u32),
     fit: Fit,
     rotate: Quarter,
+    focus: Option<Focus>,
 }
 
 /// Renders frames of a project. Keeps a small cache of scaled pictures so
@@ -112,6 +114,7 @@ impl Compositor {
         let (cur_idx, cur_local) = at.current;
         let current = &project.clips[cur_idx];
         let frame = self.render_clip(
+            project,
             current,
             project.clip_rotation(current),
             cur_local,
@@ -124,6 +127,7 @@ impl Compositor {
         if let Some((out_idx, out_local)) = at.outgoing {
             let out = &project.clips[out_idx];
             let from = self.render_clip(
+                project,
                 out,
                 project.clip_rotation(out),
                 out_local,
@@ -158,6 +162,7 @@ impl Compositor {
     #[allow(clippy::too_many_arguments)]
     fn render_clip(
         &self,
+        project: &Project,
         clip: &Clip,
         rotate: Quarter,
         local: Ticks,
@@ -166,12 +171,68 @@ impl Compositor {
         quality: RenderQuality,
         sources: &dyn SourceProvider,
     ) -> Frame {
-        match clip.source {
+        let focus = project.focus_for(clip.media, rotate);
+        match &clip.source {
             ClipSource::Title { background, .. } => {
-                Frame::solid(w, h, crate::title_rgb(background))
+                Frame::solid(w, h, crate::title_rgb(*background))
             }
-            _ => self.render_picture(clip, rotate, local, w, h, quality, sources),
+            ClipSource::Collage { collage, .. } => {
+                self.render_collage(project, collage, local, w, h, quality, sources)
+            }
+            _ => self.render_picture(clip, rotate, focus, local, w, h, quality, sources),
         }
+    }
+
+    /// A collage: every picture cropped around its focus into its cell, on
+    /// the collage background. Videos play from their start.
+    #[allow(clippy::too_many_arguments)]
+    fn render_collage(
+        &self,
+        project: &Project,
+        collage: &Collage,
+        local: Ticks,
+        w: u32,
+        h: u32,
+        quality: RenderQuality,
+        sources: &dyn SourceProvider,
+    ) -> Frame {
+        let mut frame = Frame::solid(w, h, crate::title_rgb(collage.background));
+        let filter = if quality.is_preview() {
+            Filter::Fast
+        } else {
+            Filter::Sharp
+        };
+        let want_edge = quality
+            .source_edge(clipforge_core::Aspect::Landscape16x9)
+            .max(w.max(h));
+        for (id, cell) in collage
+            .slots
+            .iter()
+            .zip(collage.rects(f64::from(w), f64::from(h)))
+        {
+            let clip_rect = RectF {
+                x: cell.x,
+                y: cell.y,
+                width: cell.width,
+                height: cell.height,
+            };
+            let media = project.media_ref(*id);
+            let src = match media.map(|m| m.kind) {
+                Some(RefKind::Video) => sources.video_frame(*id, local, want_edge),
+                Some(RefKind::Photo) => sources.still(*id, want_edge),
+                _ => None,
+            };
+            let Some(src) = src else {
+                fill(&mut frame, clip_rect, PLACEHOLDER_RGB);
+                continue;
+            };
+            let rotate = media.map_or(Quarter::None, |m| m.rotate);
+            let rotated = rotate_frame(&src, rotate);
+            let focus = project.focus_for(*id, rotate);
+            let rect = cell_rect((rotated.width, rotated.height), cell, focus);
+            draw_in(&mut frame, &rotated, rect, clip_rect, filter);
+        }
+        frame
     }
 
     /// Renders a photo or video clip's picture.
@@ -180,6 +241,7 @@ impl Compositor {
         &self,
         clip: &Clip,
         rotate: Quarter,
+        focus: Option<Focus>,
         local: Ticks,
         w: u32,
         h: u32,
@@ -207,7 +269,7 @@ impl Compositor {
                 let ms = t.flicks() / (clipforge_core::time::FLICKS_PER_SECOND / 1000);
                 (sources.video_frame(clip.media, t, want_edge), Some(ms))
             }
-            ClipSource::Title { .. } => (None, None),
+            ClipSource::Title { .. } | ClipSource::Collage { .. } => (None, None),
         };
         let Some(src) = src else {
             return Frame::solid(w, h, PLACEHOLDER_RGB);
@@ -231,6 +293,7 @@ impl Compositor {
                 w,
                 h,
                 clip.fit,
+                focus,
                 clip.motion.camera(progress),
                 filter,
             );
@@ -242,11 +305,12 @@ impl Compositor {
             frame: (w, h),
             fit: clip.fit,
             rotate,
+            focus,
         };
         if let Some(hit) = self.cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
             return (*hit).clone();
         }
-        let frame = compose(&rotated, w, h, clip.fit, (1.0, 0.0, 0.0), filter);
+        let frame = compose(&rotated, w, h, clip.fit, focus, (1.0, 0.0, 0.0), filter);
         self.remember(key, &frame);
         frame
     }
@@ -264,46 +328,36 @@ impl Compositor {
     }
 }
 
-/// Places `src` into a `w × h` black frame according to `fit` and a camera
-/// `(zoom, x, y)` from [`Motion::camera`].
+/// Places `src` into a `w × h` black frame according to `fit` (following
+/// the focus when filling) and a camera `(zoom, x, y)` from
+/// [`Motion::camera`].
 fn compose(
     src: &SourceImage,
     w: u32,
     h: u32,
     fit: Fit,
+    focus: Option<Focus>,
     camera: (f64, f64, f64),
     filter: Filter,
 ) -> Frame {
-    let rect = place(src.width, src.height, w, h, fit);
-    if rect.width == 0 || rect.height == 0 {
+    let Some(target) = picture_rect((src.width, src.height), (w, h), fit, focus, camera) else {
         return Frame::black(w, h);
-    }
-    let (zoom, cx, cy) = camera;
+    };
     // Fast path: the source already has the frame's size (video decoded at
     // preview size, or a still that matches) and nothing moves.
-    if zoom == 1.0 && (src.width, src.height) == (w, h) && (rect.width, rect.height) == (w, h) {
+    let full = |v: f64, n: u32| (v - f64::from(n)).abs() < 1e-9;
+    if (src.width, src.height) == (w, h)
+        && target.x == 0.0
+        && target.y == 0.0
+        && full(target.width, w)
+        && full(target.height, h)
+    {
         return Frame {
             width: w,
             height: h,
             rgba: src.rgba.as_ref().clone(),
         };
     }
-    #[allow(clippy::cast_precision_loss)]
-    let base = RectF {
-        x: rect.x as f64,
-        y: rect.y as f64,
-        width: f64::from(rect.width),
-        height: f64::from(rect.height),
-    };
-    // The camera window moves by (cx, cy) of the zoomed picture; the picture
-    // moves the opposite way.
-    let target = base.zoomed(
-        zoom,
-        -cx * zoom * base.width,
-        -cy * zoom * base.height,
-        w,
-        h,
-    );
     let mut frame = Frame::black(w, h);
     draw(&mut frame, src, target, filter);
     frame
@@ -357,6 +411,7 @@ mod tests {
             hdr: false,
             name: "p".into(),
             rotate: Default::default(),
+            focus: None,
         }
     }
 
@@ -387,6 +442,87 @@ mod tests {
     fn rgb(f: &Frame, x: u32, y: u32) -> [u8; 3] {
         let p = f.pixel(x, y);
         [p[0], p[1], p[2]]
+    }
+
+    #[test]
+    fn collages_draw_each_picture_in_its_cell_on_the_background() {
+        use clipforge_core::{Collage, CollageLayout, CollageSpacing};
+        let (mut p, provider, red, blue) = scene();
+        let collage = Collage {
+            layout: CollageLayout::TwoSideBySide,
+            slots: vec![red, blue],
+            background: clipforge_core::project::TitleBackground::White,
+            spacing: CollageSpacing::Wide,
+        };
+        Command::InsertClips {
+            entries: vec![(0, Clip::collage(collage, Ticks::from_seconds(2)))],
+            media: vec![],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let f = Compositor::new().render(&p, Ticks::SECOND, RenderQuality::Preview, &provider);
+        assert_eq!(rgb(&f, 240, 270), [255, 0, 0], "left cell is red");
+        assert_eq!(rgb(&f, 720, 270), [0, 0, 255], "right cell is blue");
+        assert_eq!(
+            rgb(&f, 480, 270),
+            crate::title_rgb(clipforge_core::project::TitleBackground::White),
+            "gap"
+        );
+        assert_eq!(
+            rgb(&f, 2, 2),
+            crate::title_rgb(clipforge_core::project::TitleBackground::White),
+            "margin"
+        );
+        // A missing picture shows the placeholder in its cell only.
+        let mut missing = MapProvider::default();
+        missing
+            .images
+            .insert(red, SourceImage::solid(400, 300, [255, 0, 0]));
+        let f = Compositor::new().render(&p, Ticks::SECOND, RenderQuality::Preview, &missing);
+        assert_eq!(rgb(&f, 720, 270), PLACEHOLDER_RGB);
+        assert_eq!(rgb(&f, 240, 270), [255, 0, 0]);
+    }
+
+    #[test]
+    fn fill_frame_follows_the_focus() {
+        let (mut p, _, red, _) = scene();
+        // Top half red, bottom half green, portrait: filling a landscape
+        // frame around a focus near the top shows red only.
+        let mut rgba = Vec::new();
+        for y in 0..400 {
+            for _ in 0..300 {
+                rgba.extend_from_slice(if y < 200 {
+                    &[255, 0, 0, 255]
+                } else {
+                    &[0, 255, 0, 255]
+                });
+            }
+        }
+        let mut provider = MapProvider::default();
+        provider.images.insert(
+            red,
+            SourceImage {
+                width: 300,
+                height: 400,
+                rgba: Arc::new(rgba),
+            },
+        );
+        p.clips.truncate(1);
+        p.clips[0].fit = Fit::Cover;
+        let c = Compositor::new();
+        let centred = c.render(&p, Ticks::SECOND, RenderQuality::Preview, &provider);
+        assert_eq!(
+            rgb(&centred, 480, 500),
+            [0, 255, 0],
+            "centre crop reaches the green half"
+        );
+        p.media.get_mut(&red).unwrap().focus = Some(clipforge_core::Focus::at(5_000, 1_000));
+        let focused = c.render(&p, Ticks::SECOND, RenderQuality::Preview, &provider);
+        assert_eq!(
+            rgb(&focused, 480, 500),
+            [255, 0, 0],
+            "the focus keeps the top"
+        );
     }
 
     #[test]
@@ -781,6 +917,6 @@ mod tests {
         );
         assert_eq!(a, b);
         assert_eq!(c.cache.lock().unwrap().len(), 1);
-        assert_eq!(place(0, 0, 10, 10, Fit::Contain).width, 0);
+        assert_eq!(crate::layout::place(0, 0, 10, 10, Fit::Contain).width, 0);
     }
 }

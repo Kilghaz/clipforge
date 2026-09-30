@@ -106,6 +106,14 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         added_at_ms INTEGER NOT NULL
     );
     ",
+    // v3: focus points (ADR-0015): centre and ellipse radii in 1/10 000,
+    // NULL when the user set none.
+    r"
+    ALTER TABLE media ADD COLUMN focus_x  INTEGER;
+    ALTER TABLE media ADD COLUMN focus_y  INTEGER;
+    ALTER TABLE media ADD COLUMN focus_rx INTEGER;
+    ALTER TABLE media ADD COLUMN focus_ry INTEGER;
+    ",
 ];
 
 pub(crate) const CURRENT_VERSION: u32 = MIGRATIONS.len() as u32;

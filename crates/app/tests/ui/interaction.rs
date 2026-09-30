@@ -759,3 +759,163 @@ fn the_timeline_bar_acts_on_the_selection_only_when_there_is_one() {
     label("Add closing card").invoke_accessible_default_action();
     assert_eq!(*events.borrow(), ["gaps", "closing"]);
 }
+
+/// Three collage cells in the inspector (as `editor_ui::collage` sends them).
+fn collage_inspector(s: &EditorState) {
+    use ui::CollageCellView;
+    let cell = |x: f32, y: f32, w: f32, h: f32, title: &str| CollageCellView {
+        x,
+        y,
+        width: w,
+        height: h,
+        title: title.into(),
+        ..Default::default()
+    };
+    s.set_has_collage_target(true);
+    s.set_collage_cells(ModelRc::new(VecModel::from(vec![
+        cell(0.0, 0.0, 0.5, 1.0, "a.jpg"),
+        cell(0.5, 0.0, 0.5, 0.5, "b.jpg"),
+        cell(0.5, 0.5, 0.5, 0.5, "c.mov"),
+    ])));
+}
+
+#[test]
+fn collage_cells_swap_on_two_clicks_and_on_a_drag() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    collage_inspector(&s);
+    let swaps = Rc::new(RefCell::new(Vec::new()));
+    let sw = Rc::clone(&swaps);
+    s.on_collage_swap(move |a, b| sw.borrow_mut().push((a, b)));
+    let drops = Rc::new(RefCell::new(Vec::new()));
+    let dr = Rc::clone(&drops);
+    s.on_collage_drop(move |from, x, y| dr.borrow_mut().push((from, x, y)));
+    let first = only(
+        ElementHandle::find_by_accessible_label(&w, "Picture 1: a.jpg"),
+        "cell 1",
+    );
+    let second = only(
+        ElementHandle::find_by_accessible_label(&w, "Picture 2: b.jpg"),
+        "cell 2",
+    );
+    let third = only(
+        ElementHandle::find_by_accessible_label(&w, "Picture 3: c.mov"),
+        "cell 3",
+    );
+    first.mock_single_click(PointerEventButton::Left);
+    assert_eq!(s.get_collage_picked(), 0, "the first click picks the cell");
+    second.mock_single_click(PointerEventButton::Left);
+    assert_eq!(*swaps.borrow(), vec![(0, 1)]);
+    assert_eq!(s.get_collage_picked(), -1, "put down after the swap");
+    // Clicking a picked cell again puts it down without a swap.
+    first.mock_single_click(PointerEventButton::Left);
+    first.mock_single_click(PointerEventButton::Left);
+    assert_eq!(s.get_collage_picked(), -1);
+    assert_eq!(swaps.borrow().len(), 1);
+    // Drag the first cell onto the third: the drop lands inside it.
+    first.mock_drag(centre(&third), PointerEventButton::Left);
+    let d = drops.borrow();
+    assert_eq!(d.len(), 1, "{d:?}");
+    let (from, x, y) = d[0];
+    assert_eq!(from, 0);
+    assert!(x > 0.5 && y > 0.5, "released over the third cell: {x} {y}");
+    assert_eq!(swaps.borrow().len(), 1, "a drag is not also a click");
+    drop(d);
+    // Escape during a drag puts the picture back: no drop, no pick.
+    let from = centre(&first);
+    w.window()
+        .dispatch_event(WindowEvent::PointerMoved { position: from });
+    w.window().dispatch_event(WindowEvent::PointerPressed {
+        position: from,
+        button: PointerEventButton::Left,
+    });
+    let to = centre(&third);
+    w.window()
+        .dispatch_event(WindowEvent::PointerMoved { position: to });
+    press_key(&w, Key::Escape);
+    w.window().dispatch_event(WindowEvent::PointerReleased {
+        position: to,
+        button: PointerEventButton::Left,
+    });
+    assert_eq!(drops.borrow().len(), 1, "cancelled");
+    assert_eq!(s.get_collage_picked(), -1);
+}
+
+#[test]
+fn the_focus_canvas_moves_the_point_and_its_handles_resize() {
+    let w = window();
+    let l = w.global::<ui::LibraryState>();
+    l.set_focus_aspect(1.5);
+    l.set_focus_x(0.5);
+    l.set_focus_y(0.5);
+    l.set_focus_w(0.3);
+    l.set_focus_h(0.45);
+    l.set_focus_open(true);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let e = Rc::clone(&events);
+    l.on_focus_pointer(move |kind, x, y| e.borrow_mut().push((kind, x, y)));
+    let saved = Rc::new(RefCell::new(0));
+    let sv = Rc::clone(&saved);
+    l.on_focus_save(move || *sv.borrow_mut() += 1);
+    let canvas = ElementHandle::find_by_accessible_label(&w, "Focus point")
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Slider))
+        .expect("focus canvas");
+    let p = canvas.absolute_position();
+    let size = canvas.size();
+    // The photo fitted in the canvas (same maths as FocusEditor).
+    let pic_w = size.width.min(size.height * 1.5);
+    let pic_h = pic_w / 1.5;
+    let (px, py) = (
+        p.x + (size.width - pic_w) / 2.0,
+        p.y + (size.height - pic_h) / 2.0,
+    );
+    let at = |fx: f32, fy: f32| LogicalPosition::new(px + fx * pic_w, py + fy * pic_h);
+    // Press on the photo: the centre moves there.
+    w.window().dispatch_event(WindowEvent::PointerMoved {
+        position: at(0.25, 0.3),
+    });
+    w.window().dispatch_event(WindowEvent::PointerPressed {
+        position: at(0.25, 0.3),
+        button: PointerEventButton::Left,
+    });
+    w.window().dispatch_event(WindowEvent::PointerReleased {
+        position: at(0.25, 0.3),
+        button: PointerEventButton::Left,
+    });
+    {
+        let ev = events.borrow();
+        let (kind, x, y) = *ev.last().expect("pointer reported");
+        assert_eq!(kind, 0);
+        assert!((x - 0.25).abs() < 0.02 && (y - 0.3).abs() < 0.02, "{x} {y}");
+    }
+    // The width handle sits on the right edge of the ellipse (drawn from
+    // the properties, which the app would update; here they stay).
+    let handle = at(0.5 + 0.15, 0.5);
+    events.borrow_mut().clear();
+    w.window()
+        .dispatch_event(WindowEvent::PointerMoved { position: handle });
+    w.window().dispatch_event(WindowEvent::PointerPressed {
+        position: handle,
+        button: PointerEventButton::Left,
+    });
+    for dx in [10.0, 20.0, 40.0] {
+        w.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(handle.x + dx, handle.y),
+        });
+    }
+    w.window().dispatch_event(WindowEvent::PointerReleased {
+        position: LogicalPosition::new(handle.x + 40.0, handle.y),
+        button: PointerEventButton::Left,
+    });
+    let ev = events.borrow();
+    assert!(
+        ev.iter().all(|(k, ..)| *k == 1),
+        "the handle, not the centre: {ev:?}"
+    );
+    let (_, x, _) = *ev.last().expect("handle drag reported");
+    assert!(x > 0.65 + 30.0 / pic_w, "{x}");
+    drop(ev);
+    // Enter saves.
+    press_key(&w, Key::Return);
+    assert_eq!(*saved.borrow(), 1);
+}

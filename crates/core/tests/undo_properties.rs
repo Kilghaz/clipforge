@@ -23,6 +23,7 @@ fn media(kind: RefKind, duration: Option<Ticks>) -> MediaRef {
         hdr: false,
         name: "m".into(),
         rotate: Default::default(),
+        focus: None,
     }
 }
 
@@ -72,6 +73,8 @@ enum Op {
     Gaps(Vec<u8>, u8),
     Stretch(u8, u8),
     Info(u8),
+    InsertCollage(u8, u8, u8),
+    EditCollage(u8, u8, u8),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -99,6 +102,8 @@ fn op() -> impl Strategy<Value = Op> {
         (idx, 0u8..5).prop_map(|(i, g)| Op::Gaps(i, g)),
         (0u8..8, 0u8..5).prop_map(|(i, g)| Op::Stretch(i, g)),
         any::<u8>().prop_map(Op::Info),
+        (0u8..8, 2u8..7, 1u8..12).prop_map(|(i, n, d)| Op::InsertCollage(i, n, d)),
+        (0u8..8, any::<u8>(), 0u8..3).prop_map(|(i, s, sp)| Op::EditCollage(i, s, sp)),
     ]
 }
 
@@ -117,7 +122,50 @@ fn pick(indices: &[u8], len: usize) -> Vec<usize> {
 fn concrete(op: &Op, p: &Project) -> Option<Command> {
     let len = p.clips.len();
     let photo_id = p.media.values().find(|m| m.kind == RefKind::Photo)?.id;
+    let video_id = p
+        .media
+        .values()
+        .find(|m| m.kind == RefKind::Video)
+        .map(|m| m.id);
     Some(match op {
+        Op::InsertCollage(at, n, secs) => {
+            let n = usize::from(*n);
+            // Every second picture is the video when there is one.
+            let slots = (0..n)
+                .map(|k| {
+                    if k % 2 == 1 {
+                        video_id.unwrap_or(photo_id)
+                    } else {
+                        photo_id
+                    }
+                })
+                .collect();
+            let collage = clipforge_core::Collage {
+                layout: clipforge_core::CollageLayout::for_count(n)[0],
+                slots,
+                background: TitleBackground::Blue,
+                spacing: clipforge_core::CollageSpacing::Wide,
+            };
+            let clip = Clip::collage(collage, Ticks::from_seconds(i64::from(*secs)));
+            if p.collage_limit(&clip).is_some_and(|l| clip.duration() > l) {
+                return None;
+            }
+            Command::InsertClips {
+                entries: vec![(usize::from(*at) % (len + 1), clip)],
+                media: vec![],
+            }
+        }
+        Op::EditCollage(i, seed, spacing) => {
+            let index = usize::from(*i) % len.max(1);
+            let mut collage = p.clips.get(index)?.as_collage()?.clone();
+            // Rotate the slots, pick another layout of the same count.
+            let n = collage.slots.len();
+            collage.slots.rotate_left(usize::from(*seed) % n);
+            let layouts = clipforge_core::CollageLayout::for_count(n);
+            collage.layout = layouts[usize::from(*seed) % layouts.len()];
+            collage.spacing = clipforge_core::CollageSpacing::from_index(usize::from(*spacing));
+            Command::SetCollage { index, collage }
+        }
         Op::Insert(at) => Command::InsertClips {
             entries: vec![(
                 usize::from(*at) % (len + 1),
