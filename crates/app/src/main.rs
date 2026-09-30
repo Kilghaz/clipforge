@@ -99,7 +99,6 @@ fn main() -> Result<()> {
     ))));
     settings_window.set_language_index(language::picker_index(current.language));
     {
-        let store = store.clone();
         let main = window.as_weak();
         let weak = settings_window.as_weak();
         settings_window.on_language_selected(move |index| {
@@ -293,14 +292,8 @@ fn main() -> Result<()> {
     }
     drop::install(&window, &library_controller);
     let library_for_projects = Arc::clone(&library);
-    let editor_controller = editor_ui::EditorController::new(
-        &window,
-        library,
-        scheduler,
-        backends,
-        dirs.clone(),
-        crashed,
-    );
+    let editor_controller =
+        editor_ui::EditorController::new(&window, library, scheduler, backends, dirs, crashed);
     library_controller.connect_editor(
         editor_controller.add_media_handle(),
         editor_controller.preview_thumb_handle(),

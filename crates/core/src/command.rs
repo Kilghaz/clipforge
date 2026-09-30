@@ -196,13 +196,17 @@ impl Command {
             Command::RemoveClips { .. } => CommandLabel::Remove,
             Command::Reorder { .. } => CommandLabel::Reorder,
             Command::SetPhotoDuration { .. } => CommandLabel::Duration,
-            Command::SetTrim { .. } => CommandLabel::Trim,
-            Command::SetFit { .. } => CommandLabel::Fit,
-            Command::SetRotate { .. } => CommandLabel::Rotate,
-            Command::SetTransition { .. } => CommandLabel::Transition,
+            Command::SetTrim { .. } | Command::SetOffsets { .. } | Command::UpdateClips { .. } => {
+                CommandLabel::Trim
+            }
+            Command::SetFit { .. } | Command::RestoreClips { .. } => CommandLabel::Fit,
+            // Library fixes (rotation, date, focus) arrive as `UpdateMedia`.
+            Command::SetRotate { .. } | Command::UpdateMedia { .. } => CommandLabel::Rotate,
+            Command::SetTransition { .. } | Command::SetTransitionEach { .. } => {
+                CommandLabel::Transition
+            }
             Command::SetMuted { .. } | Command::SetVolume { .. } => CommandLabel::Mute,
             Command::SetMotion { .. } | Command::SetMotionEach { .. } => CommandLabel::Motion,
-            Command::SetTransitionEach { .. } => CommandLabel::Transition,
             Command::SetSettings { .. } | Command::SetProjectInfo { .. } => CommandLabel::Settings,
             Command::SetMusic { .. } => CommandLabel::Music,
             Command::InsertTexts { .. }
@@ -213,9 +217,6 @@ impl Command {
             Command::Batch { commands } => commands
                 .first()
                 .map_or(CommandLabel::Settings, Command::label),
-            Command::RestoreClips { .. } => CommandLabel::Fit,
-            Command::SetOffsets { .. } | Command::UpdateClips { .. } => CommandLabel::Trim,
-            Command::UpdateMedia { .. } => CommandLabel::Rotate,
         }
     }
 

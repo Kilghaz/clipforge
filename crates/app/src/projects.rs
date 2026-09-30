@@ -405,10 +405,7 @@ mod tests {
         let empty = Project::new();
         let full = project("", 1);
         assert_eq!(startup(None), Startup::Browser);
-        assert_eq!(
-            startup(Some((&Some(file.clone()), &empty))),
-            Startup::Resume
-        );
+        assert_eq!(startup(Some((&Some(file), &empty))), Startup::Resume);
         assert_eq!(
             startup(Some((&Some(dir.path().join("gone.clipforge.json")), &full))),
             Startup::Browser,

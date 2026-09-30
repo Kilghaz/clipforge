@@ -857,7 +857,7 @@ impl Inner {
 
     /// Enter: the selection goes to the timeline; with nothing selected,
     /// the focused item does.
-    fn grid_activate(&mut self) {
+    fn grid_activate(&self) {
         let mut ids = self.selection.ordered(&self.ids);
         if ids.is_empty()
             && let Some(id) = self.selection.focus.and_then(|f| self.ids.get(f))
@@ -911,7 +911,7 @@ impl Inner {
         self.download = Some(handle.token);
     }
 
-    fn cancel_download(&mut self) {
+    fn cancel_download(&self) {
         if let Some(token) = &self.download {
             token.cancel();
         }
@@ -1580,7 +1580,7 @@ fn inspector_info(r: &MediaRecord, tags: &[(Tag, u64)]) -> InspectorInfo {
         title: SharedString::from(r.file_name()),
         kind: kind_code(r.kind),
         dimensions: SharedString::from(
-            info.and_then(|i| i.display_size())
+            info.and_then(clipforge_media::MediaInfo::display_size)
                 .map(|(w, h)| format::dimensions(w, h))
                 .unwrap_or_default(),
         ),
@@ -1598,7 +1598,7 @@ fn inspector_info(r: &MediaRecord, tags: &[(Tag, u64)]) -> InspectorInfo {
             ProbeState::Failed(m) => m.clone(),
             _ => String::new(),
         }),
-        hdr: info.is_some_and(|i| i.is_hdr()),
+        hdr: info.is_some_and(clipforge_media::MediaInfo::is_hdr),
         tags: ModelRc::new(VecModel::from(
             r.organise
                 .tags

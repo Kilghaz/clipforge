@@ -216,7 +216,7 @@ mod tests {
             [0, 1, 0]
         );
         // Stored lanes are kept as they are.
-        let mut q = back.clone();
+        let mut q = back;
         q.texts[2].lane = 3;
         let again = Project::from_json(&q.to_json().unwrap()).unwrap();
         assert_eq!(again.texts[2].lane, 3);

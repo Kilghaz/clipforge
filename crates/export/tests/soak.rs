@@ -197,7 +197,7 @@ fn soak() {
     let mut h = History::new();
     let mut rng = Rng(0x5eed_c11f_f0e5);
     let renderer = best_renderer();
-    let exporter = Exporter::new(loc.ffmpeg.clone()).unwrap();
+    let exporter = Exporter::new(loc.ffmpeg).unwrap();
     let out_dir = tempfile::tempdir().unwrap();
     let csv_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/soak.csv");
     let mut csv = String::from("minute,rss_kib,threads,children,frames,edits,exports\n");

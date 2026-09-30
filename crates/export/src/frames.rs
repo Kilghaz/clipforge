@@ -229,7 +229,7 @@ mod tests {
             background: Default::default(),
             spacing: CollageSpacing::Thin,
         };
-        p.clips = vec![Clip::collage(collage.clone(), Ticks::from_seconds(2))];
+        p.clips = vec![Clip::collage(collage, Ticks::from_seconds(2))];
         let c = Compositor::new();
         let mut frames = TimelineFrames::new(&p, &c, &provider, RenderQuality::Preview);
         let new = (0..frames.len())

@@ -309,6 +309,7 @@ impl Library {
     pub fn rotate(&self, ids: &[MediaId], turns: i32) -> LibResult<()> {
         use clipforge_media::Rotation;
         let mut cat = lock(&self.shared.catalogue);
+        let mut stale = Vec::with_capacity(ids.len());
         for id in ids {
             let Ok(rec) = cat.get(*id) else { continue };
             let now = if turns == 0 {
@@ -323,9 +324,15 @@ impl Library {
                 Rotation::from_degrees((steps + turns).rem_euclid(4) * 90)
             };
             cat.set_rotation_override(&[*id], Some(now))?;
+            stale.push((*id, rec.fingerprint));
+        }
+        drop(cat);
+        // The turned thumbnails are made again; the files go without the
+        // catalogue lock held.
+        for (id, fingerprint) in stale {
             for level in [ThumbLevel::Small, ThumbLevel::Medium] {
-                let _ = std::fs::remove_file(self.shared.cache.path_for(rec.fingerprint, level));
-                lock(&self.shared.failed_thumbs).remove(&(*id, level));
+                let _ = std::fs::remove_file(self.shared.cache.path_for(fingerprint, level));
+                lock(&self.shared.failed_thumbs).remove(&(id, level));
             }
         }
         Ok(())
@@ -876,7 +883,7 @@ mod tests {
         std::fs::create_dir_all(&media).unwrap();
         std::fs::copy(fixtures().join("photo_landscape.jpg"), media.join("a.jpg")).unwrap();
         let lib = library(dir.path());
-        lib.import(vec![media.clone()]);
+        lib.import(vec![media]);
         run_all(&lib);
         let id = lib.catalogue().query_ids(&Query::all()).unwrap()[0];
         let real_fp = lib.catalogue().get(id).unwrap().fingerprint;
@@ -919,7 +926,7 @@ mod tests {
         let path = media.join("b.jpg");
         std::fs::copy(fixtures().join("photo_landscape.jpg"), &path).unwrap();
         let lib = library(dir.path());
-        lib.import(vec![media.clone()]);
+        lib.import(vec![media]);
         run_all(&lib);
         let id = lib.catalogue().query_ids(&Query::all()).unwrap()[0];
         lib.catalogue()
@@ -1214,7 +1221,7 @@ mod tests {
             std::fs::write(photos.join(format!("IMG_{i:05}.jpg")), bytes).unwrap();
         }
         let scheduler = Arc::new(Scheduler::new(
-            std::thread::available_parallelism().map_or(4, |n| n.get()),
+            std::thread::available_parallelism().map_or(4, std::num::NonZero::get),
         ));
         let lib = Library::with_parts(
             Catalogue::open(&dir.path().join("cat.sqlite")).unwrap(),
