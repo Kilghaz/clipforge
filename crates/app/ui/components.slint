@@ -1260,3 +1260,80 @@ export component CollageLayoutPicker inherits VerticalLayout {
     }
     Caption { text: root.name-of(root.selected-index); }
 }
+
+/// A collapsible inspector section (Spectrum "Accordion" with several
+/// sections open at once, Fluent "Expander"): a full-width header with a
+/// chevron and the title; collapsed, it shows a one-line summary of the
+/// current value on the right. Enter / Space toggle; the header is one tab
+/// stop and says whether it is expanded.
+export component AccordionSection inherits VerticalLayout {
+    in property <string> title;
+    /// Shown on the right of the header while collapsed.
+    in property <string> summary;
+    in-out property <bool> expanded: true;
+    /// Draw the focus ring without focus (gallery).
+    in property <bool> show-focus;
+    callback toggled(bool);
+    spacing: 0;
+    alignment: start;
+    function toggle() {
+        root.expanded = !root.expanded;
+        root.toggled(root.expanded);
+    }
+    Divider { }
+    header := Rectangle {
+        height: Theme.control-height + Theme.space-s;
+        background: touch.has-hover ? Theme.hover-tint : transparent;
+        accessible-role: button;
+        accessible-label: root.title;
+        accessible-description: root.expanded ? "" : root.summary;
+        accessible-expandable: true;
+        accessible-expanded: root.expanded;
+        accessible-action-default => { root.toggle(); }
+        accessible-action-expand => { root.toggle(); }
+        forward-focus: keys;
+        keys := FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.Return || event.text == Key.Space { root.toggle(); return accept; }
+                return reject;
+            }
+        }
+        touch := TouchArea { clicked => { root.toggle(); keys.focus(); } }
+        HorizontalLayout {
+            padding-right: Theme.space-xs;
+            spacing: Theme.space-s;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: root.expanded ? Icons.chevron-down : Icons.chevron-right;
+                    size: Theme.icon-s;
+                    color: Theme.text-secondary;
+                }
+            }
+            SectionLabel { text: root.title; color: Theme.text; }
+            Caption {
+                text: root.expanded ? "" : root.summary;
+                horizontal-stretch: 1;
+                horizontal-alignment: right;
+            }
+        }
+        if keys.has-focus || root.show-focus : Rectangle {
+            border-radius: Theme.radius-s;
+            border-width: 2px;
+            border-color: Theme.focus-ring;
+        }
+    }
+    // Hidden content leaves the tab order and takes no height.
+    content := Rectangle {
+        height: root.expanded ? body.preferred-height : 0px;
+        visible: root.expanded;
+        body := VerticalLayout {
+            width: parent.width;
+            padding-top: Theme.space-xs;
+            padding-bottom: Theme.space-l;
+            spacing: Theme.space-s;
+            alignment: start;
+            @children
+        }
+    }
+}

@@ -405,6 +405,17 @@ Things CI cannot verify. Run before tagging a milestone.
       window; title, event date and orientation apply at once and undo in
       the editor.
 
+## Inspector accordion (2026-09-30)
+
+- [ ] Every inspector section (clip, text, music) opens and closes from its
+      header by click and by Enter / Space; several stay open at once.
+- [ ] A closed section shows its value on the right (duration, transition,
+      motion …) and follows changes made elsewhere (timeline trim).
+- [ ] Selecting another clip, text or the music keeps which sections are
+      open; Tab skips the controls of closed sections.
+- [ ] T opens "Transition into clip" if it is closed and focuses the picker.
+- [ ] German: the summaries fit next to the titles or elide.
+
 ## Collages and focus points (2026-09-30)
 
 - [ ] Select three clips (one of them a portrait photo), press Cmd/Ctrl+G:

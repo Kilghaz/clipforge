@@ -1459,3 +1459,28 @@ msgstr "Collage hinzufügen"
 
 msgid "{} items left out: a collage holds up to 6 photos or videos, each once."
 msgstr "{} Elemente ausgelassen: Eine Collage fasst bis zu 6 Fotos oder Videos, jedes einmal."
+
+# Inspector section summaries (collapsed)
+msgid "Empty"
+msgstr "Leer"
+
+msgid "1 picture"
+msgstr "1 Bild"
+
+msgid "{} pictures"
+msgstr "{} Bilder"
+
+msgid "1 song"
+msgstr "1 Musikstück"
+
+msgid "{} songs"
+msgstr "{} Musikstücke"
+
+msgid "In {0} s · out {1} s"
+msgstr "Ein {0} s · aus {1} s"
+
+msgid "Loops"
+msgstr "Wiederholt"
+
+msgid "Plays once"
+msgstr "Einmal"

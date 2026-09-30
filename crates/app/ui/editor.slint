@@ -10,7 +10,7 @@ import "../../../assets/fonts/Caveat.ttf";
 import { Shell } from "shell.slint";
 import { LibraryState } from "library.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, CollageLayoutPicker, CollageCellView, CollageLayoutView } from "components.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView } from "components.slint";
 
 export { CollageCellView, CollageLayoutView }
 
@@ -1558,9 +1558,32 @@ export component CollageSlots inherits Rectangle {
     }
 }
 
+/// Which inspector sections are open (for the session; the sections are
+/// rebuilt when the selection changes, their state is kept here). Rarely
+/// used sections start closed.
+export global InspectorSections {
+    in-out property <bool> collage: true;
+    in-out property <bool> duration: true;
+    in-out property <bool> background: true;
+    in-out property <bool> audio: true;
+    in-out property <bool> framing: false;
+    in-out property <bool> transition: true;
+    in-out property <bool> motion: false;
+    in-out property <bool> text: true;
+    in-out property <bool> font: true;
+    in-out property <bool> colour: true;
+    in-out property <bool> timing: false;
+    in-out property <bool> enter: false;
+    in-out property <bool> exit: false;
+    in-out property <bool> songs: true;
+    in-out property <bool> volume: true;
+    in-out property <bool> fades: false;
+    in-out property <bool> length: false;
+}
+
 component Inspector inherits Rectangle {
     /// Keyboard: `T` jumps to the transition picker.
-    public function focus-transition() { transition-picker.focus(); }
+    public function focus-transition() { InspectorSections.transition = true; transition-picker.focus(); }
     background: Theme.surface-pane;
     width: 296px;
     // The music inspector covers the clip inspector while the music is
@@ -1570,11 +1593,12 @@ component Inspector inherits Rectangle {
         visible: !EditorState.music-selected && EditorState.text-selected-count == 0;
         VerticalLayout {
             padding: Theme.space-l;
-            spacing: Theme.space-xl;
+            spacing: 0;
             alignment: start;
             // Context line: what the controls below apply to.
             VerticalLayout {
                 spacing: Theme.space-xs;
+                padding-bottom: Theme.space-m;
                 Title {
                     text: EditorState.selected-count == 0
                         ? (EditorState.clip-count == 0 ? @tr("New clips") : @tr("All clips"))
@@ -1588,7 +1612,9 @@ component Inspector inherits Rectangle {
                     overflow: clip;
                 }
             }
-            if EditorState.has-collage-target : Section {
+            if EditorState.has-collage-target : AccordionSection {
+                expanded <=> InspectorSections.collage;
+                summary: EditorState.collage-cells.length == 0 ? @tr("Empty") : EditorState.collage-cells.length == 1 ? @tr("1 picture") : @tr("{} pictures", EditorState.collage-cells.length);
                 title: @tr("Collage");
                 if EditorState.collage-layouts.length > 1 : SecondaryText { text: @tr("Layout"); }
                 if EditorState.collage-layouts.length > 1 : CollageLayoutPicker {
@@ -1648,7 +1674,9 @@ component Inspector inherits Rectangle {
                 }
                 ActionButton { text: @tr("Split into clips"); enabled: EditorState.collage-cells.length > 0; clicked => { EditorState.split-collage(); } }
             }
-            if !EditorState.only-video-target : Section {
+            if !EditorState.only-video-target : AccordionSection {
+                expanded <=> InspectorSections.duration;
+                summary: round(EditorState.duration-seconds * 10) / 10 + " s";
                 title: EditorState.only-title-target ? @tr("Duration") : @tr("Photo duration");
                 ValueSlider {
                     minimum: 0.5;
@@ -1670,7 +1698,9 @@ component Inspector inherits Rectangle {
                     }
                 }
             }
-            if EditorState.has-title-target : Section {
+            if EditorState.has-title-target : AccordionSection {
+                expanded <=> InspectorSections.background;
+                summary: [@tr("Black"), @tr("Charcoal"), @tr("Blue"), @tr("Red"), @tr("White")][EditorState.title-background-index];
                 title: @tr("Background");
                 SwatchGroup {
                     label: @tr("Title background");
@@ -1680,7 +1710,9 @@ component Inspector inherits Rectangle {
                     changed(i) => { EditorState.title-background-changed(i); }
                 }
             }
-            if EditorState.has-video-target : Section {
+            if EditorState.has-video-target : AccordionSection {
+                expanded <=> InspectorSections.audio;
+                summary: EditorState.muted ? @tr("Muted") : round(EditorState.volume-percent) + " %";
                 title: @tr("Audio");
                 Switch {
                     text: @tr("Mute");
@@ -1699,7 +1731,9 @@ component Inspector inherits Rectangle {
                 }
                 Caption { text: @tr("Drag the edges of a video clip to trim it."); wrap: word-wrap; overflow: clip; }
             }
-            if !EditorState.only-title-target : Section {
+            if !EditorState.only-title-target : AccordionSection {
+                expanded <=> InspectorSections.framing;
+                summary: EditorState.fit-index == 1 ? @tr("Fill frame") : @tr("Fit inside");
                 title: @tr("Framing");
                 ChoiceGroup {
                     label: @tr("Framing");
@@ -1710,7 +1744,9 @@ component Inspector inherits Rectangle {
                 }
                 ActionButton { text: @tr("Rotate 90°"); icon: Icons.arrow-rotate-clockwise; clicked => { EditorState.rotate-selected(); } }
             }
-            Section {
+            AccordionSection {
+                expanded <=> InspectorSections.transition;
+                summary: [@tr("Cut"), @tr("Cross dissolve"), @tr("Fade through black"), @tr("Fade through white"), @tr("Slide left"), @tr("Slide right"), @tr("Slide up"), @tr("Slide down"), @tr("Wipe left"), @tr("Wipe right"), @tr("Wipe up"), @tr("Wipe down"), @tr("Zoom")][EditorState.transition-index] + (EditorState.transition-index == 0 ? "" : " · " + round(EditorState.transition-seconds * 10) / 10 + " s");
                 title: @tr("Transition into clip");
                 transition-picker := ComboBox {
                     height: Theme.control-height;
@@ -1740,7 +1776,9 @@ component Inspector inherits Rectangle {
                     overflow: clip;
                 }
             }
-            if EditorState.has-photo-target : Section {
+            if EditorState.has-photo-target : AccordionSection {
+                expanded <=> InspectorSections.motion;
+                summary: [@tr("None"), @tr("Zoom in"), @tr("Zoom out"), @tr("Pan left"), @tr("Pan right"), @tr("Pan up"), @tr("Pan down")][EditorState.motion-index];
                 title: @tr("Motion");
                 ComboBox {
                     height: Theme.control-height;
@@ -1767,14 +1805,17 @@ component Inspector inherits Rectangle {
     if EditorState.text-selected-count > 0 && !EditorState.music-selected : ScrollView {
         VerticalLayout {
             padding: Theme.space-l;
-            spacing: Theme.space-xl;
+            spacing: 0;
             alignment: start;
             VerticalLayout {
                 spacing: Theme.space-xs;
+                padding-bottom: Theme.space-m;
                 Title { text: EditorState.text-selected-count == 1 ? @tr("Text") : @tr("{} texts selected", EditorState.text-selected-count); }
                 Caption { text: @tr("Drag it on the preview to move it; double-click to edit it there."); wrap: word-wrap; overflow: clip; }
             }
-            Section {
+            AccordionSection {
+                expanded <=> InspectorSections.text;
+                summary: EditorState.text-content;
                 title: @tr("Text");
                 TextEdit {
                     height: 64px;
@@ -1786,7 +1827,9 @@ component Inspector inherits Rectangle {
                     changed has-focus => { if !self.has-focus { EditorState.text-typing-done(); } }
                 }
             }
-            Section {
+            AccordionSection {
+                expanded <=> InspectorSections.font;
+                summary: EditorState.text-font + " · " + EditorState.text-points + " " + @tr("pt");
                 title: @tr("Font");
                 FontPicker {
                     label: @tr("Font");
@@ -1848,7 +1891,9 @@ component Inspector inherits Rectangle {
                     }
                 }
             }
-            Section {
+            AccordionSection {
+                expanded <=> InspectorSections.colour;
+                summary: [@tr("White"), @tr("Black"), @tr("Yellow"), @tr("Orange"), @tr("Red"), @tr("Pink"), @tr("Blue"), @tr("Green")][EditorState.text-color-index];
                 title: @tr("Colour");
                 SwatchGroup {
                     label: @tr("Text colour");
@@ -1877,7 +1922,9 @@ component Inspector inherits Rectangle {
                     changed(i) => { EditorState.text-box-color-changed(i); }
                 }
             }
-            Section {
+            AccordionSection {
+                expanded <=> InspectorSections.timing;
+                summary: round(EditorState.text-duration * 10) / 10 + " s";
                 title: @tr("Timing");
                 SecondaryText { text: @tr("Duration"); }
                 ValueSlider {
@@ -1891,7 +1938,9 @@ component Inspector inherits Rectangle {
                 }
                 Caption { text: @tr("Drag the text's block on the timeline to move it; drag its edges to change when it starts or ends."); wrap: word-wrap; overflow: clip; }
             }
-            Section {
+            AccordionSection {
+                expanded <=> InspectorSections.enter;
+                summary: [@tr("None"), @tr("Fade"), @tr("Slide left"), @tr("Slide right"), @tr("Slide up"), @tr("Slide down"), @tr("Wipe left"), @tr("Wipe right"), @tr("Wipe up"), @tr("Wipe down"), @tr("Zoom")][EditorState.text-enter-index];
                 title: @tr("Animation in");
                 ComboBox {
                     height: Theme.control-height;
@@ -1911,7 +1960,9 @@ component Inspector inherits Rectangle {
                     released(v) => { EditorState.text-enter-changed(EditorState.text-enter-index, v); }
                 }
             }
-            Section {
+            AccordionSection {
+                expanded <=> InspectorSections.exit;
+                summary: [@tr("None"), @tr("Fade"), @tr("Slide left"), @tr("Slide right"), @tr("Slide up"), @tr("Slide down"), @tr("Wipe left"), @tr("Wipe right"), @tr("Wipe up"), @tr("Wipe down"), @tr("Zoom")][EditorState.text-exit-index];
                 title: @tr("Animation out");
                 ComboBox {
                     height: Theme.control-height;
@@ -1931,6 +1982,8 @@ component Inspector inherits Rectangle {
                     released(v) => { EditorState.text-exit-changed(EditorState.text-exit-index, v); }
                 }
             }
+            Divider { }
+            Rectangle { height: Theme.space-l; }
             ActionButton {
                 text: EditorState.text-selected-count > 1 ? @tr("Remove {} texts", EditorState.text-selected-count) : @tr("Remove text");
                 icon: Icons.delete;
@@ -1941,14 +1994,17 @@ component Inspector inherits Rectangle {
     if EditorState.music-selected : ScrollView {
         VerticalLayout {
             padding: Theme.space-l;
-            spacing: Theme.space-xl;
+            spacing: 0;
             alignment: start;
             VerticalLayout {
                 spacing: Theme.space-xs;
+                padding-bottom: Theme.space-m;
                 Title { text: @tr("Music"); }
                 Caption { text: @tr("Plays under the whole slideshow"); wrap: word-wrap; overflow: clip; }
             }
-            Section {
+            AccordionSection {
+                expanded <=> InspectorSections.songs;
+                summary: EditorState.songs.length == 1 ? @tr("1 song") : @tr("{} songs", EditorState.songs.length);
                 title: @tr("Songs");
                 if EditorState.songs.length == 0 : Caption { text: @tr("No songs yet. Add music or drop audio files from the library."); wrap: word-wrap; overflow: clip; }
                 for song[i] in EditorState.songs : SongRow {
@@ -1968,7 +2024,9 @@ component Inspector inherits Rectangle {
                     clicked => { EditorState.remove-all-songs(); }
                 }
             }
-            Section {
+            AccordionSection {
+                expanded <=> InspectorSections.volume;
+                summary: round(EditorState.music-volume) + " %";
                 title: @tr("Volume");
                 ValueSlider {
                     minimum: 0;
@@ -1986,7 +2044,9 @@ component Inspector inherits Rectangle {
                 }
                 Caption { text: @tr("Video and music add up to full volume: a video at 20 % leaves 80 % music."); wrap: word-wrap; overflow: clip; }
             }
-            Section {
+            AccordionSection {
+                expanded <=> InspectorSections.fades;
+                summary: @tr("In {0} s · out {1} s", round(EditorState.music-fade-in * 10) / 10, round(EditorState.music-fade-out * 10) / 10);
                 title: @tr("Fades");
                 SecondaryText { text: @tr("Fade in"); }
                 ValueSlider {
@@ -2009,7 +2069,9 @@ component Inspector inherits Rectangle {
                     released(v) => { EditorState.music-fades-changed(EditorState.music-fade-in, v); }
                 }
             }
-            Section {
+            AccordionSection {
+                expanded <=> InspectorSections.length;
+                summary: EditorState.music-loop ? @tr("Loops") : @tr("Plays once");
                 title: @tr("Length");
                 // Short label: std Switch text cannot wrap; the detail goes below.
                 Switch {

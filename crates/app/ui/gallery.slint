@@ -4,7 +4,7 @@
 // Not part of the app; nothing here is translated (labels are for us).
 import { Button, ComboBox, CheckBox, Slider, LineEdit, ProgressIndicator, Palette } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar, CollageLayoutPicker, CollageCellView, CollageLayoutView } from "components.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView } from "components.slint";
 import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView, FocusEditor } from "library.slint";
 import { ProjectCardView } from "projects_window.slint";
 import { ClipView, ValueSlider, TimelineClip, TimelineStrip, EditorState, MusicLane, TextLane, TextOverlay, CollageSlots } from "editor.slint";
@@ -460,6 +460,24 @@ export component GalleryWindow inherits Window {
                 }
                 height: strip-preview.height;
                 strip-preview := TimelineStrip { width: parent.width; }
+            }
+        }
+        Row {
+            title: "AccordionSection (inspector, 280 px): expanded; collapsed with its summary; collapsed with keyboard focus";
+            Rectangle {
+                width: 280px;
+                background: Theme.surface-pane;
+                VerticalLayout {
+                    padding: Theme.space-l;
+                    alignment: start;
+                    AccordionSection {
+                        title: "Photo duration";
+                        summary: "4 s";
+                        ChoiceGroup { label: "Duration"; options: ["2 s", "3 s", "4 s"]; selected-index: 2; }
+                    }
+                    AccordionSection { title: "Framing"; summary: "Fill frame"; expanded: false; Caption { text: "hidden"; } }
+                    AccordionSection { title: "Motion"; summary: "Zoom in"; expanded: false; show-focus: true; Caption { text: "hidden"; } }
+                }
             }
         }
         layouts-row := Row {

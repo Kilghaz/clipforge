@@ -936,3 +936,44 @@ fn the_focus_canvas_moves_the_point_and_its_handles_resize() {
     press_key(&w, Key::Return);
     assert_eq!(*saved.borrow(), 1);
 }
+
+#[test]
+fn inspector_sections_open_and_close_and_keep_their_state() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    s.set_selected_count(1);
+    let sections = w.global::<ui::InspectorSections>();
+    assert!(sections.get_transition(), "open by default");
+    assert!(!sections.get_motion(), "rarely used: closed");
+    let header = only(
+        ElementHandle::find_by_accessible_label(&w, "Transition into clip").filter(|e| {
+            e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button)
+        }),
+        "transition header",
+    );
+    assert_eq!(header.accessible_expanded(), Some(true));
+    let motion = || {
+        only(
+            ElementHandle::find_by_accessible_label(&w, "Motion").filter(|e| {
+                e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Button)
+            }),
+            "motion header",
+        )
+        .absolute_position()
+        .y
+    };
+    let below = motion();
+    header.mock_single_click(PointerEventButton::Left);
+    assert!(!sections.get_transition(), "a click closes it");
+    assert_eq!(header.accessible_expanded(), Some(false));
+    // Its controls take no room any more: the next section moves up.
+    assert!(motion() < below - 40.0, "{} -> {}", below, motion());
+    // Rebuilding the inspector (another selection) keeps the state.
+    s.set_selected_count(2);
+    s.set_selected_count(1);
+    assert!(!sections.get_transition());
+    // Enter on the focused header opens it again.
+    header.mock_single_click(PointerEventButton::Left);
+    assert!(sections.get_transition());
+}

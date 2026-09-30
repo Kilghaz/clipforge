@@ -44,7 +44,7 @@ combinations text fields do not, so typing is never affected.
 | Cmd/Ctrl+Z | Undo | M2 |
 | Shift+Cmd/Ctrl+Z, Ctrl+Y | Redo | M2 |
 | Esc | Clear the selection; cancel a trim or drag in progress | M3 |
-| T | Focus the transition picker in the inspector (↑ ↓ to choose, Return to apply) | M4 |
+| T | Focus the transition picker in the inspector, opening its section (↑ ↓ to choose, Return to apply) | M4 |
 | Cmd/Ctrl+T | Add a text at the playhead (selected; typing replaces the placeholder) | M5 |
 | Mouse wheel / trackpad over the timeline | Scroll the timeline sideways (dragging never scrolls; it moves, trims or scrubs) | M5 |
 | Alt/Option + mouse wheel / trackpad over the timeline | Zoom the timeline around the pointer | M8+ |
@@ -88,6 +88,7 @@ combinations text fields do not, so typing is never affected.
 | ← → ↑ ↓, Home / End | Choice groups, alignment group, colour swatches: move the selection | M3, M5 |
 | Font field: type, ↑ / ↓, Enter, Esc | Filter the fonts, move through the list, pick, close and restore | M5 |
 | Space / Enter on "Advanced" (export window) | Show or hide the advanced export settings | M6 |
+| Space / Enter on an inspector section header | Open or close the section (several can be open) | Accordion |
 | ← → ↑ ↓, Home / End (collage layouts) | Choose the previous / next layout; stops at the ends | Collage |
 | ← ↑ / → ↓, Home / End (collage pictures) | Move the focus to the previous / next picture in cell order | Collage |
 | Space / Enter (collage pictures) | Pick the focused picture; on another picture, swap the two | Collage |
