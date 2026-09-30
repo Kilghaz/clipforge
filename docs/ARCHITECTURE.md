@@ -14,8 +14,21 @@ Redrawn from the code after each milestone. Last update: collages and focus poin
 | `clipforge-jobs` | Background work | `Scheduler`, `Priority`, `CancellationToken`, `Progress`, `JobEvent` |
 | `clipforge-platform` | OS glue | `AppDirs`, `cloud_status`, `icloud_stub`, `hydrate`, `hevc_playback`, `open_uri`, `reveal_in_file_manager` |
 | `clipforge-i18n` | Languages | `Language`, `LanguagePreference` |
-| `clipforge-app` | Slint UI | `MainWindow` (library panel + editor, settings overlay), `LibraryState`/`EditorState`/`Shell` (Slint globals), `LibraryController`, `EditorController`, `Player` (frame fetchers + cpal audio), `editor_view`/`library_view` (pure), `SettingsStore` |
+| `clipforge-app` | Slint UI | `MainWindow` (library panel + editor), tool windows (`SettingsWindow`, `ExportWindow`, `ProjectSettingsWindow`, `ProjectsWindow`, `FocusWindow`, `AboutWindow`), `LibraryState`/`EditorState`/`Shell` (Slint globals), `LibraryController`, `EditorController`, `Player` (frame fetchers + cpal audio), `editor_view`/`library_view` (pure), `SettingsStore` |
 | `xtask` | Dev tasks | `check-deps`, `fixtures`, `icons` |
+
+### App layout
+
+The two controllers are split by area; every part is an `impl Inner` on
+the same state, the pure view models next to them are tested without a
+window.
+
+| Controller | Parts |
+|---|---|
+| `editor_ui` | the controller, commands and sync; `gestures` (trim, transition drag, clip press / drag), `texts`, `music_titles`, `collage`, `files` (projects, autosave, project settings window), `export` (export window and job) |
+| `editor_view` | timeline geometry, selection, media references; `collage` (make, fill, split, cell geometry) |
+| `library_ui` | the controller, grid sync and library events; `selection` (keyboard, marquee, drag and drop), `organise` (folders, tags, fixes), `focus` (focus point window) |
+| `library_view` | grid geometry, navigation, focus point geometry |
 
 ## Dependency graph
 
