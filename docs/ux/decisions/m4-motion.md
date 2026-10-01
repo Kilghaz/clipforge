@@ -111,3 +111,10 @@ Open for triage (not changed):
 
 "Shuffle transitions" was removed from the inspector: user feedback says
 people pick transitions deliberately. "Shuffle motion" stays.
+
+## Update (2026-10-01, audit W6)
+
+The "nothing selected = all clips and the defaults" scope is gone: the
+inspector acts on the selection only and shows an empty state otherwise.
+Select all (Cmd/Ctrl+A) and edit to change every clip. Changing a
+transition length keeps each clip's kind.

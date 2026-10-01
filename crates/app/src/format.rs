@@ -36,8 +36,6 @@ pub(crate) fn duration(t: Ticks) -> String {
     }
 }
 
-/// `2024-05-01 10:00` in UTC. Locale-aware formatting is a later step.
-#[must_use]
 /// A time for an editable field, to the hundredth of a second: `1:02.50`.
 #[must_use]
 pub(crate) fn time_field(t: Ticks) -> String {
@@ -62,6 +60,8 @@ pub(crate) fn parse_time(text: &str) -> Option<Ticks> {
     Some(Ticks::from_seconds_f64(f64::from(minutes) * 60.0 + seconds))
 }
 
+/// `2024-05-01 10:00` in UTC. Locale-aware formatting is a later step.
+#[must_use]
 pub(crate) fn date_time_utc(unix_ms: i64) -> String {
     let secs = unix_ms.div_euclid(1000);
     let days = secs.div_euclid(86_400);

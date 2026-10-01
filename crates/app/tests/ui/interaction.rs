@@ -1064,3 +1064,59 @@ fn the_text_lane_uses_the_same_keys_as_the_clips() {
     press_key(&w, Key::RightArrow);
     assert_eq!(*log.borrow(), ["nudge"]);
 }
+
+#[test]
+fn clips_cut_copy_and_paste_on_the_timeline_but_text_fields_keep_the_keys() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let log = Rc::new(RefCell::new(Vec::<&str>::new()));
+    let l = Rc::clone(&log);
+    s.on_cut_clips(move || l.borrow_mut().push("cut"));
+    let l = Rc::clone(&log);
+    s.on_copy_clips(move || l.borrow_mut().push("copy"));
+    let l = Rc::clone(&log);
+    s.on_paste_clips(move || l.borrow_mut().push("paste"));
+
+    only(
+        ElementHandle::find_by_accessible_label(&w, "Search the library"),
+        "search field",
+    )
+    .mock_single_click(PointerEventButton::Left);
+    press_with(&w, Key::Control, "c");
+    press_with(&w, Key::Control, "v");
+    assert!(log.borrow().is_empty(), "the search field copies its text");
+
+    only(
+        ElementHandle::find_by_accessible_label(&w, "Clip 0, 5.0 s"),
+        "clip",
+    )
+    .mock_single_click(PointerEventButton::Left);
+    press_with(&w, Key::Control, "x");
+    press_with(&w, Key::Control, "c");
+    press_with(&w, Key::Control, "v");
+    assert_eq!(*log.borrow(), ["cut", "copy", "paste"]);
+}
+
+#[test]
+fn a_click_on_empty_strip_space_clears_the_selection_and_a_scrub_does_not() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let cleared = Rc::new(RefCell::new(0));
+    let c = Rc::clone(&cleared);
+    s.on_clear_selection(move || *c.borrow_mut() += 1);
+    let clip = only(
+        ElementHandle::find_by_accessible_label(&w, "Clip 0, 5.0 s"),
+        "clip",
+    );
+    let p = centre(&clip);
+    // The 4 px gap between clip 0 and clip 1.
+    let gap = LogicalPosition::new(p.x + 100.0, p.y);
+    drag_along(&w, gap, &[0.0]);
+    assert_eq!(*cleared.borrow(), 1, "a click clears");
+    drag_along(&w, gap, &[20.0, 60.0]);
+    assert_eq!(*cleared.borrow(), 1, "scrubbing keeps the selection");
+    clip.mock_single_click(PointerEventButton::Left);
+    assert_eq!(*cleared.borrow(), 1, "a click on a clip does not clear");
+}

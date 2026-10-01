@@ -190,6 +190,10 @@ struct Inner {
     editing_text: Option<clipforge_core::TextId>,
     /// Keyboard focus on the text lane.
     text_focus: Option<clipforge_core::TextId>,
+    /// Clips cut or copied, with the media they show (for pasting into
+    /// another project too).
+    clipboard: Vec<clipforge_core::Clip>,
+    clipboard_media: Vec<clipforge_core::MediaRef>,
     /// The collage the inspector shows (a new one drops a picked cell).
     collage_shown: Option<clipforge_core::ClipId>,
     /// Lays texts out for hit boxes on the preview; created on first use
@@ -336,6 +340,8 @@ impl EditorController {
             shifted: None,
             transition_drag: None,
             collage_shown: None,
+            clipboard: Vec::new(),
+            clipboard_media: Vec::new(),
             trim: None,
             export: None,
             last_export: None,
@@ -555,6 +561,25 @@ impl EditorController {
         on!(on_text_lane_add_here, |i| i.text_lane_add_here());
         on!(on_clip_context, |i, idx| i.clip_context(idx));
         on!(on_trim_typed, |i, start, end| i.trim_typed(&start, &end));
+        on!(on_cut_clips, |i| i.cut_clips());
+        on!(on_copy_clips, |i| {
+            i.copy_clips();
+        });
+        on!(on_paste_clips, |i| i.paste_clips());
+        on!(on_sort_clips_by_date, |i| {
+            let indices = i.targets();
+            if let Some(cmd) = editor_view::sort_by_date(&i.project, &indices) {
+                i.apply(cmd);
+                i.preview_dirty = true;
+            }
+        });
+        on!(on_reverse_clips, |i| {
+            let indices = i.targets();
+            if let Some(cmd) = editor_view::reverse_order(i.project.clips.len(), &indices) {
+                i.apply(cmd);
+                i.preview_dirty = true;
+            }
+        });
         on!(on_text_start_typed, |i, text| i.text_start_typed(&text));
         on!(on_strip_menu_key, |i| {
             let focus = i
@@ -1179,6 +1204,73 @@ impl Inner {
         self.selection.focus = copies.first().copied();
         self.preview_dirty = true;
         self.sync_timeline();
+    }
+
+    /// Ctrl/Cmd+C: the selected clips (and their media) to the clipboard.
+    /// Returns whether anything was copied.
+    fn copy_clips(&mut self) -> bool {
+        let indices = self.targets();
+        if indices.is_empty() {
+            return false;
+        }
+        self.clipboard = indices
+            .iter()
+            .map(|&i| self.project.clips[i].clone())
+            .collect();
+        self.clipboard_media = self
+            .clipboard
+            .iter()
+            .flat_map(clipforge_core::Clip::media_ids)
+            .filter_map(|id| self.project.media.get(&id).cloned())
+            .collect();
+        if let Some(w) = self.state() {
+            w.global::<EditorState>().set_can_paste_clips(true);
+        }
+        true
+    }
+
+    /// Ctrl/Cmd+X: copy, then remove (one undo step).
+    fn cut_clips(&mut self) {
+        if self.copy_clips() {
+            self.delete_selected();
+        }
+    }
+
+    /// Ctrl/Cmd+V: copies of the clipboard after the selection (or the clip
+    /// under the playhead), selected; one undo step.
+    fn paste_clips(&mut self) {
+        if self.clipboard.is_empty() {
+            return;
+        }
+        let at = editor_view::paste_index(&self.project.clips, &self.targets(), self.playhead);
+        let clips: Vec<clipforge_core::Clip> = self
+            .clipboard
+            .iter()
+            .enumerate()
+            .map(|(k, c)| {
+                let mut c = c.duplicate();
+                if k == 0 {
+                    c.offset = None;
+                }
+                c
+            })
+            .collect();
+        let ids: Vec<_> = clips.iter().map(|c| c.id).collect();
+        self.apply(Command::InsertClips {
+            entries: clips
+                .into_iter()
+                .enumerate()
+                .map(|(k, c)| (at + k, c))
+                .collect(),
+            media: self.clipboard_media.clone(),
+        });
+        self.selection.clear();
+        self.selection.ids.extend(ids.iter().copied());
+        self.selection.anchor = ids.first().copied();
+        self.selection.focus = ids.first().copied();
+        self.preview_dirty = true;
+        self.sync_timeline();
+        self.reveal_focused_clip();
     }
 
     fn delete_selected(&mut self) {

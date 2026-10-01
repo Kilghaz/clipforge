@@ -340,10 +340,16 @@ pub(crate) fn new_text(
     new_text_at(text, start, texts)
 }
 
-/// A new text at `start` in the first lane that is free for it.
+/// A new text at `start` in the first lane that is free for it, styled,
+/// placed and animated like the text added last (so captions match).
 #[must_use]
 pub(crate) fn new_text_at(text: &str, start: Ticks, texts: &[TextItem]) -> TextItem {
     let mut item = TextItem::new(text, start, NEW_TEXT_DURATION);
+    if let Some(last) = texts.last() {
+        item.style = last.style.clone();
+        (item.x, item.y, item.width) = (last.x, last.y, last.width);
+        (item.enter, item.exit) = (last.enter, last.exit);
+    }
     item.lane = first_free_lane(texts, start, item.end());
     item
 }
@@ -438,6 +444,28 @@ mod tests {
             Ticks::from_seconds(start),
             Ticks::from_seconds(secs),
         )
+    }
+
+    #[test]
+    fn a_new_text_looks_like_the_last_one_added() {
+        let mut last = text(0, 2);
+        last.style.points = 96;
+        last.style.bold = true;
+        last.y = 8_500;
+        last.width = 6_000;
+        last.enter.duration = Ticks::from_seconds(1);
+        let first = text(10, 2);
+        let item = new_text_at("New", Ticks::from_seconds(20), &[first, last.clone()]);
+        assert_eq!(item.style, last.style);
+        assert_eq!((item.x, item.y, item.width), (last.x, last.y, last.width));
+        assert_eq!(item.enter, last.enter);
+        assert_eq!(item.text, "New");
+        assert_ne!(item.id, last.id);
+        let fresh = new_text_at("New", Ticks::ZERO, &[]);
+        assert_eq!(
+            fresh.style,
+            TextItem::new("", Ticks::ZERO, Ticks::ZERO).style
+        );
     }
 
     fn in_lane(start: i64, secs: i64, lane: u8) -> TextItem {

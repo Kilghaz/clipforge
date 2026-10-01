@@ -16,10 +16,15 @@ keys: `docs/ux/decisions/keyboard-navigation.md`. Tests:
 | Cmd/Ctrl+E | Export video… (opens or brings back the export window) | M8 |
 | Cmd/Ctrl+, | Settings | M8 |
 | Cmd/Ctrl+Q | Quit (Windows also Alt+F4) | M8 |
+| Cmd/Ctrl++ / Cmd/Ctrl+- | Zoom the timeline in / out | Audit |
+| Cmd/Ctrl+0 | Zoom the timeline so the whole show fits | Audit |
 | Tab / Shift+Tab | Move the keyboard focus through the controls | M1 |
+| Menu key, Shift+F10 | Open the context menu of the focused clip, library item or project card | Audit |
 
-These are caught before any control sees them and use only modifier
-combinations text fields do not, so typing is never affected.
+These are menu shortcuts (shown next to the menu items) and use only
+modifier combinations text fields do not, so typing is never affected. Undo,
+redo, cut, copy, paste and select all are left to the focused control
+first, so they edit text in a text field and clips on the timeline.
 
 ## Editor: playback and timeline
 
@@ -37,19 +42,22 @@ combinations text fields do not, so typing is never affected.
 | Enter (strip focused) | Toggle the focused clip | M3 |
 | Alt/Option + ← / → | Move the selected clips one place earlier / later (one undo step) | M3 |
 | Cmd/Ctrl+A | Select all clips | M2 |
+| Cmd/Ctrl+X / C / V | Cut / copy / paste the selected clips; pasting puts the copies after the selection (or the clip under the playhead) and selects them; also in the Edit menu | Audit |
 | Cmd/Ctrl+D | Duplicate the selected clips after the last of them (one undo step) | M8 |
 | Cmd/Ctrl+G | Make a collage of the 2–6 selected photo and video clips (one undo step) | Collage |
 | Shift+Cmd/Ctrl+G | Split the selected collage into one clip per picture | Collage |
 | Delete / Backspace | Remove the selected clips (or texts, or all songs when the music is selected) | M2 |
-| Cmd/Ctrl+Z | Undo | M2 |
-| Shift+Cmd/Ctrl+Z, Ctrl+Y | Redo | M2 |
+| Cmd/Ctrl+Z | Undo (also while the library has the focus) | M2 |
+| Shift+Cmd/Ctrl+Z, Ctrl+Y | Redo (also while the library has the focus) | M2 |
 | Esc | Clear the selection; cancel a trim or drag in progress | M3 |
-| T | Focus the transition picker in the inspector, opening its section (↑ ↓ to choose, Return to apply) | M4 |
+| T (clips selected) | Focus the transition picker in the inspector, opening its section (↑ ↓ to choose, Return to apply) | M4 |
 | Cmd/Ctrl+T | Add a text at the playhead (selected; typing replaces the placeholder) | M5 |
 | Mouse wheel / trackpad over the timeline | Scroll the timeline sideways (dragging never scrolls; it moves, trims or scrubs) | M5 |
 | Alt/Option + mouse wheel / trackpad over the timeline | Zoom the timeline around the pointer | M8+ |
 | Drag a clip (or one of several selected) | Move it / them in place; other clips stay | M8+ |
 | Drag a clip past the middle of another clip | Reorder at the insert marker (Alt/Option + drag: reorder right away) | M8+ |
+| Drag towards the edge of the timeline | Scroll the timeline while moving, trimming or dragging a transition or text | Audit |
+| Trim fields in the inspector (video clip selected) | Type the start and end in the video (`1:02.50` or `3.5`); Enter or leaving the field applies | Audit |
 
 ## Editor: music and texts
 
@@ -57,8 +65,13 @@ combinations text fields do not, so typing is never affected.
 |---|---|---|
 | Tab to the music lane, Enter / Space | Select the music (the inspector shows the playlist) | M5 |
 | Tab to the text lane, ← / → | Move the focus between texts in time order (the playhead follows) | M5 |
+| ↑ / ↓ (text lane) | Previous / next text, selected, playhead to its start; Shift extends the selection, Cmd/Ctrl moves the focus only (as for clips) | Audit |
+| Alt/Option + ← / → (texts selected, text lane) | Move the selected texts one frame earlier / later; with Shift ten frames (one undo step) | Audit |
+| Cmd/Ctrl+A (text lane) | Select all texts | Audit |
+| Shift+click on a text | Select the texts from the anchor to this one | Audit |
+| Start field in the inspector (text selected) | Type when the text starts | Audit |
 | Enter / Space (text lane) | Select the focused text; Enter again edits it in place | M5 |
-| ← → ↑ ↓ (texts selected) | Nudge the selected texts by 0.5 % of the frame; with Shift 5 % | M5 |
+| ← → ↑ ↓ (texts selected, preview clicked) | Nudge the selected texts by 0.5 % of the frame; with Shift 5 % | M5 |
 | Enter (one text selected) | Edit the text in place on the preview | M5 |
 | Esc (editing or dragging a text) | End editing / put the dragged text back | M5 |
 | (typing in a text field) | Letters, Space, Delete and arrows edit the text; editor keys wait until the field loses focus | M5 |
@@ -101,6 +114,7 @@ combinations text fields do not, so typing is never affected.
 |---|---|---|
 | Enter | Settings window: close. Export window: Export… (Close right after a finished export) | M3, M6 |
 | Esc, Cmd/Ctrl+W (settings window) | Close the settings window (changes already apply) | M3 |
+| Esc, Enter, Cmd/Ctrl+W (project settings window) | Apply what is typed and close | Audit |
 | Esc, Cmd/Ctrl+W (export window) | Close the export window; a running export keeps going | M6 |
 | ← → ↑ ↓ (focus point window) | Move the focus point by 1 % of the photo; with Shift 10 % | Collage |
 | Enter / Esc, Cmd/Ctrl+W (focus point window) | Save / cancel, close (cancel) | Collage |
@@ -112,5 +126,6 @@ combinations text fields do not, so typing is never affected.
 | ← → ↑ ↓ | Move the selection | M8+ |
 | Enter / double-click | Open the project | M8+ |
 | F2 | Rename (Enter keeps, Esc cancels) | M8+ |
+| Cmd/Ctrl+D | Duplicate the selected project | Audit |
 | Delete / Backspace | Delete… (asks first; Enter confirms, Esc cancels) | M8+ |
 | Esc, Cmd/Ctrl+W | Close the browser | M8+ |

@@ -170,3 +170,10 @@ Fixed after triage (the user asked for all findings):
 5. **nice** — the `title` scene now selects the title card.
 
 No open findings.
+
+## Update (2026-10-01, audit W1/W6)
+
+Captions and the title section act on the selection only (no bulk scope
+with nothing selected); "Add opening title" / "Add closing card" are in the
+Edit menu. Texts follow the clip under them (ADR-0017), and a new text takes
+the look of the text added last.

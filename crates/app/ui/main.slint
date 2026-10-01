@@ -86,7 +86,13 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Undo"); enabled: EditorState.can-undo; activated => { EditorState.undo(); } }
             MenuItem { title: @tr("Redo"); enabled: EditorState.can-redo; activated => { EditorState.redo(); } }
             MenuSeparator {}
+            MenuItem { title: @tr("Cut clips"); enabled: EditorState.selected-count > 0; activated => { EditorState.cut-clips(); } }
+            MenuItem { title: @tr("Copy clips"); enabled: EditorState.selected-count > 0; activated => { EditorState.copy-clips(); } }
+            MenuItem { title: @tr("Paste clips"); enabled: EditorState.can-paste-clips; activated => { EditorState.paste-clips(); } }
+            MenuSeparator {}
             MenuItem { title: @tr("Select all clips"); enabled: EditorState.clip-count > 0; activated => { EditorState.select-all(); } }
+            MenuItem { title: @tr("Sort selected clips by date"); enabled: EditorState.selected-count > 1; activated => { EditorState.sort-clips-by-date(); } }
+            MenuItem { title: @tr("Reverse selected clips"); enabled: EditorState.selected-count > 1; activated => { EditorState.reverse-clips(); } }
             MenuItem { title: @tr("Duplicate selected clips"); shortcut: @keys(Control + "d"); enabled: EditorState.selected-count > 0; activated => { EditorState.duplicate-selected(); } }
             MenuItem { title: @tr("Remove selected clips"); enabled: EditorState.selected-count > 0; activated => { EditorState.delete-selected(); } }
             MenuItem { title: @tr("Remove gaps"); enabled: EditorState.can-remove-gaps; activated => { EditorState.remove-gaps(); } }
@@ -143,6 +149,10 @@ export component MainWindow inherits Window {
                 title: Shell.library-visible ? @tr("Hide library") : @tr("Show library");
                 activated => { Shell.library-visible = !Shell.library-visible; }
             }
+            MenuSeparator {}
+            MenuItem { title: @tr("Zoom in"); shortcut: @keys(Control + Shift? + "+"); activated => { editor.zoom-by(1.5); } }
+            MenuItem { title: @tr("Zoom out"); shortcut: @keys(Control + "-"); activated => { editor.zoom-by(1 / 1.5); } }
+            MenuItem { title: @tr("Zoom to fit"); shortcut: @keys(Control + "0"); enabled: EditorState.clip-count > 0; activated => { editor.zoom-to-fit(); } }
         }
         Menu {
             title: @tr("Help");

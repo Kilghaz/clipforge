@@ -58,8 +58,9 @@ Things CI cannot verify. Run before tagging a milestone.
       Cmd/Ctrl+A selects all; Delete removes; Cmd/Ctrl+Z / Shift+Cmd/Ctrl+Z undo/redo.
 - [ ] Drag a clip (or a selection) to a new position; the accent-coloured marker
       shows the drop point.
-- [ ] With nothing selected, the duration slider changes every clip in one
-      undo step; with a selection, only those clips.
+- [ ] With nothing selected, the inspector shows "Nothing selected" and its
+      "Select all clips" action; with a selection, the duration slider
+      changes only those clips, in one undo step.
 - [ ] Cross dissolve applied to all: clips overlap in the strip; scrubbing
       through an overlap shows the blend; Space plays the show.
 - [ ] Fit "Fill frame" crops a portrait photo in a landscape project;
@@ -131,8 +132,9 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] Transition picker lists 13 kinds; each plays as named in the preview
       (scrub through an overlap): dissolve, fades through black and white,
       slides and wipes in all four directions, zoom from the centre.
-- [ ] With nothing selected, choosing a transition or motion changes every
-      clip in one undo step and becomes the default for clips added later.
+- [ ] With all clips selected (Cmd/Ctrl+A), choosing a transition or motion
+      changes every clip in one undo step; changing the transition length
+      keeps each clip's own kind.
 - [ ] "Shuffle motion" gives neighbouring clips
       different kinds, report "Shuffled … on N clips/photos" in the transport
       bar for ~5 s, and undo in one step. Each click gives a new mix.
@@ -465,3 +467,36 @@ Things CI cannot verify. Run before tagging a milestone.
       collage; disabled without a selected collage or without room.
 - [ ] The × on a cell (or Delete) removes the picture; removing the last
       one leaves "Drop photos or videos here"; Cmd/Ctrl+Z brings it back.
+
+## Audit fixes (2026-10-01)
+
+- [ ] Move, trim, remove and reorder clips under captions: each caption stays
+      over its picture; Cmd/Ctrl+Z puts clips and captions back in one step.
+      Drag a caption elsewhere: it now follows the clip under its new place.
+- [ ] The menus show their shortcuts (Cmd on macOS, Ctrl on Windows); typing
+      in a text field never triggers them; Cmd/Ctrl+Z works with the library
+      focused.
+- [ ] Menu key / Shift+F10 opens the context menu at the focused clip,
+      library item and project card.
+- [ ] Trim fields: type `0:01.50` / `1,5`; Enter applies; a wrong entry puts
+      the old value back.
+- [ ] Quit (Cmd/Ctrl+Q, the window's close button) during an export asks;
+      "Keep exporting" returns, "Cancel export and quit" stops the encode
+      (no ffmpeg left in Activity Monitor / Task Manager) and quits.
+- [ ] Deleting the open project in the browser: it does not come back.
+- [ ] With 300 clips: Cmd/Ctrl+0 fits the show, Cmd/Ctrl++ / - zoom; the
+      ruler labels stay readable; dragging a clip to the edge scrolls;
+      playing pages the strip along with the playhead.
+- [ ] Sort selected clips by date / Reverse selected clips reorder only the
+      selected clips' places, one undo step each.
+- [ ] Cut, copy and paste clips (also into another project): pasted clips
+      land after the selection and are selected.
+- [ ] Library > Show in timeline selects and reveals the clips using the
+      item.
+- [ ] Text lane: ↑/↓ moves between texts, Alt+←/→ moves them in time, Ctrl+A
+      selects all texts; arrows nudge in the frame only after clicking the
+      preview. A new text looks like the one added last.
+- [ ] A click on empty strip space clears the selection; a drag there scrubs
+      and keeps it.
+- [ ] Export, project settings and focus point windows stay above the main
+      window; Esc and Cmd/Ctrl+W close them after applying what was typed.

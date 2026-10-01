@@ -293,6 +293,18 @@ export global EditorState {
     callback clip-context(int);
     /// The Menu key on the strip: the focused clip's menu.
     callback strip-menu-key();
+    /// Clip clipboard (Ctrl/Cmd+X / C / V with the editor focused).
+    callback cut-clips();
+    callback copy-clips();
+    callback paste-clips();
+    in-out property <bool> can-paste-clips;
+    /// Selected clips in capture order / reversed, within their places.
+    callback sort-clips-by-date();
+    callback reverse-clips();
+    /// A drag on the strip (clip, edge, transition, text) is in progress,
+    /// the pointer at this window x: near the strip's edges it scrolls.
+    in-out property <float> drag-pointer-x;
+    in-out property <bool> drag-pointer-active;
     /// Exactly one video selected: its trim points as editable times.
     in-out property <bool> trim-visible;
     in-out property <string> trim-in-text;
@@ -428,9 +440,9 @@ export component ClipView inherits Rectangle {
                 root.pressed-any();
                 EditorState.clip-pressed(root.item.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta);
             } else if e.kind == PointerEventKind.move && self.pressed {
-                EditorState.clip-dragged(root.item.x + self.mouse-x / 1px, e.modifiers.alt);
+                EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.clip-dragged(root.item.x + self.mouse-x / 1px, e.modifiers.alt);
             } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                EditorState.clip-released(root.item.x + self.mouse-x / 1px, e.modifiers.alt);
+                EditorState.drag-pointer-active = false; EditorState.clip-released(root.item.x + self.mouse-x / 1px, e.modifiers.alt);
             }
         }
     }
@@ -542,9 +554,9 @@ export component ClipView inherits Rectangle {
         pointer-event(e) => {
             if e.kind == PointerEventKind.down { root.pressed-any(); }
             if e.kind == PointerEventKind.move && self.pressed {
-                EditorState.trim-dragged(root.item.index, true, root.item.x + self.mouse-x / 1px);
+                EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.trim-dragged(root.item.index, true, root.item.x + self.mouse-x / 1px);
             } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                EditorState.trim-released(root.item.index, true, root.item.x + self.mouse-x / 1px);
+                EditorState.drag-pointer-active = false; EditorState.trim-released(root.item.index, true, root.item.x + self.mouse-x / 1px);
             }
         }
         Rectangle { width: 4px; height: parent.height; x: 0; background: Theme.text; opacity: root.hovered || root.item.selected ? 0.7 : 0.25; animate opacity { duration: Theme.motion-fast; } }
@@ -556,9 +568,9 @@ export component ClipView inherits Rectangle {
         pointer-event(e) => {
             if e.kind == PointerEventKind.down { root.pressed-any(); }
             if e.kind == PointerEventKind.move && self.pressed {
-                EditorState.trim-dragged(root.item.index, false, root.item.x + (self.x + self.mouse-x) / 1px);
+                EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.trim-dragged(root.item.index, false, root.item.x + (self.x + self.mouse-x) / 1px);
             } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                EditorState.trim-released(root.item.index, false, root.item.x + (self.x + self.mouse-x) / 1px);
+                EditorState.drag-pointer-active = false; EditorState.trim-released(root.item.index, false, root.item.x + (self.x + self.mouse-x) / 1px);
             }
         }
         Rectangle { width: 4px; height: parent.height; x: parent.width - 4px; background: Theme.text; opacity: root.hovered || root.item.selected ? 0.7 : 0.25; animate opacity { duration: Theme.motion-fast; } }
@@ -574,9 +586,9 @@ export component ClipView inherits Rectangle {
         pointer-event(e) => {
             if e.kind == PointerEventKind.down { root.pressed-any(); }
             if e.kind == PointerEventKind.move && self.pressed {
-                EditorState.transition-dragged(root.item.index, root.item.x + (self.x + self.mouse-x) / 1px);
+                EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.transition-dragged(root.item.index, root.item.x + (self.x + self.mouse-x) / 1px);
             } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                EditorState.transition-released(root.item.index, root.item.x + (self.x + self.mouse-x) / 1px);
+                EditorState.drag-pointer-active = false; EditorState.transition-released(root.item.index, root.item.x + (self.x + self.mouse-x) / 1px);
             }
         }
     }
@@ -721,9 +733,9 @@ export component TextLane inherits Rectangle {
                     EditorState.text-lane-pressed(b.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta, 0, b.x + self.mouse-x / 1px, b.row);
                 } else if e.kind == PointerEventKind.move && self.pressed {
                     // The lane under the pointer (rows are row-height tall).
-                    EditorState.text-lane-dragged(b.x + self.mouse-x / 1px, floor((b.row * root.row-height + 2px + self.mouse-y) / root.row-height));
+                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.text-lane-dragged(b.x + self.mouse-x / 1px, floor((b.row * root.row-height + 2px + self.mouse-y) / root.row-height));
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                    EditorState.text-released();
+                    EditorState.drag-pointer-active = false; EditorState.text-released();
                 }
             }
         }
@@ -736,9 +748,9 @@ export component TextLane inherits Rectangle {
                     root.pressed-any();
                     EditorState.text-lane-pressed(b.index, false, false, edge + 1, b.x + self.x / 1px + self.mouse-x / 1px, b.row);
                 } else if e.kind == PointerEventKind.move && self.pressed {
-                    EditorState.text-lane-dragged(b.x + self.x / 1px + self.mouse-x / 1px, b.row);
+                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.text-lane-dragged(b.x + self.x / 1px + self.mouse-x / 1px, b.row);
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                    EditorState.text-released();
+                    EditorState.drag-pointer-active = false; EditorState.text-released();
                 }
             }
             if b.selected || body.has-hover : Rectangle {
@@ -790,7 +802,7 @@ component TextHandle inherits Rectangle {
             } else if e.kind == PointerEventKind.move && self.pressed {
                 EditorState.preview-text-dragged((root.box-x + root.x + self.x + self.mouse-x) / root.pic-w, (root.box-y + root.y + self.y + self.mouse-y) / root.pic-h);
             } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                EditorState.text-released();
+                EditorState.drag-pointer-active = false; EditorState.text-released();
             }
         }
     }
@@ -854,7 +866,7 @@ export component TextOverlay inherits Rectangle {
                 } else if e.kind == PointerEventKind.move && self.pressed {
                     EditorState.preview-text-dragged((parent.x - root.pic-x + self.mouse-x) / root.pic-w, (parent.y - root.pic-y + self.mouse-y) / root.pic-h);
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                    EditorState.text-released();
+                    EditorState.drag-pointer-active = false; EditorState.text-released();
                 }
             }
         }
@@ -1089,13 +1101,49 @@ export component TimelineStrip inherits Rectangle {
     property <length> clip-height: 100px;
     property <length> lane-top: self.clip-top + self.clip-height + Theme.space-xs;
     property <length> lane-height: Theme.bar-height;
-    // One tick per second; a label every `label-step` seconds so
-    // labels never crowd at low zoom.
-    property <int> label-step: EditorState.pixels-per-second >= 80 ? 1 : (EditorState.pixels-per-second >= 40 ? 2 : (EditorState.pixels-per-second >= 20 ? 5 : 10));
+    // A tick every `tick-step` seconds (one at normal zoom, coarser when
+    // zoomed far out for long shows) and a label every `label-step`
+    // seconds (a multiple of it), so neither crowds at any zoom.
+    property <float> pps: EditorState.pixels-per-second;
+    property <int> tick-step: self.pps >= 10 ? 1 : (self.pps >= 4 ? 5 : (self.pps >= 1.5 ? 15 : 60));
+    property <int> label-step: self.pps >= 80 ? 1 : (self.pps >= 40 ? 2 : (self.pps >= 20 ? 5 : (self.pps >= 10 ? 10 : (self.pps >= 4 ? 30 : (self.pps >= 1.5 ? 60 : 300)))));
     // Only the ticks in view exist (a one-hour show would otherwise make
-    // 7 200 ruler elements): the first visible second and how many fit.
-    property <int> first-tick: max(0, floor(-flick.content-x / (EditorState.pixels-per-second * 1px)) - 1);
-    property <int> tick-count: ceil(flick.width / (EditorState.pixels-per-second * 1px)) + 3;
+    // thousands of ruler elements): the first visible tick and how many fit.
+    property <int> first-tick: max(0, floor(-flick.content-x / (self.pps * self.tick-step * 1px)) - 1);
+    property <int> tick-count: ceil(flick.width / (self.pps * self.tick-step * 1px)) + 3;
+    // Drags near the left or right edge scroll the strip (long shows):
+    // clips, edges, transitions, texts, and library items over the strip.
+    property <float> edge-pointer: EditorState.drag-pointer-active ? EditorState.drag-pointer-x
+        : (Shell.drag-active && Shell.drag-over-timeline ? Shell.drag-x / 1px : -1);
+    property <length> edge-zone: 48px;
+    property <float> edge-speed: self.edge-pointer < 0 ? 0
+        : self.edge-pointer * 1px < self.absolute-position.x + self.edge-zone ? -(1 - (self.edge-pointer * 1px - self.absolute-position.x) / self.edge-zone)
+        : self.edge-pointer * 1px > self.absolute-position.x + self.width - self.edge-zone ? 1 - (self.absolute-position.x + self.width - self.edge-pointer * 1px) / self.edge-zone
+        : 0;
+    edge-timer := Timer {
+        interval: 16ms;
+        running: root.edge-speed != 0;
+        triggered => {
+            flick.content-x = max(flick.width - flick.content-width, min(0px, flick.content-x - clamp(root.edge-speed, -1, 1) * 24px));
+        }
+    }
+    /// Zoom to show the whole slideshow in the visible width.
+    public function zoom-to-fit() {
+        let seconds = max(1, (EditorState.strip-width - 8) / EditorState.pixels-per-second);
+        let new = clamp((flick.width / 1px - 2 * Theme.space-l / 1px) / seconds, 1, 200);
+        EditorState.pixels-per-second = new;
+        EditorState.zoom-changed(new);
+        flick.content-x = 0px;
+    }
+    /// Zoom by `factor` around the middle of the view.
+    public function zoom-by(factor: float) {
+        let old = EditorState.pixels-per-second;
+        let new = clamp(old * factor, 1, 200);
+        let centre = (flick.width / 2 - flick.content-x) / 1px / old;
+        EditorState.pixels-per-second = new;
+        EditorState.zoom-changed(new);
+        flick.content-x = max(flick.width - max(EditorState.strip-width * 1px + 200px, flick.width), min(0px, flick.width / 2 - centre * new * 1px));
+    }
     height: self.lane-top + self.lane-height + Theme.space-s;
     background: Theme.surface-window;
     /// Moves keyboard focus into the strip (the editor forwards ↑/↓ here).
@@ -1125,6 +1173,13 @@ export component TimelineStrip inherits Rectangle {
     }
     property <int> focus-token: EditorState.focus-token;
     changed focus-token => { root.reveal-focused-clip(); }
+    // While playing, the strip pages along when the playhead leaves the view.
+    property <float> follow-x: EditorState.playing ? EditorState.playhead-x : -1;
+    changed follow-x => {
+        if root.follow-x >= 0 && (root.follow-x * 1px > -flick.content-x + flick.width - Theme.space-xxl || root.follow-x * 1px < -flick.content-x) {
+            flick.content-x = max(flick.width - flick.content-width, min(0px, -(root.follow-x * 1px - Theme.space-xxl)));
+        }
+    }
     strip-focus := FocusScope {
         width: parent.width;
         height: parent.height;
@@ -1154,6 +1209,7 @@ export component TimelineStrip inherits Rectangle {
             // scrolls with the wheel or trackpad only.
             mouse-drag-pan-enabled: false;
             TouchArea {
+                property <length> press-x;
                 width: parent.content-width;
                 // A vertical wheel scrolls the timeline sideways; with
                 // Alt/Option it zooms around the pointer.
@@ -1162,7 +1218,7 @@ export component TimelineStrip inherits Rectangle {
                     if e.modifiers.alt {
                         let old = EditorState.pixels-per-second;
                         // Trackpads send many small steps: scale with the delta.
-                        let new = clamp(old * pow(1.0025, delta / 1px), 10, 200);
+                        let new = clamp(old * pow(1.0025, delta / 1px), 1, 200);
                         // The second under the pointer stays under the pointer.
                         let anchor = self.mouse-x / 1px / old;
                         let view-x = self.mouse-x + flick.content-x;
@@ -1183,9 +1239,17 @@ export component TimelineStrip inherits Rectangle {
                     if e.kind == PointerEventKind.down {
                         EditorState.focus-visible = false;
                         strip-focus.focus();
+                        self.press-x = self.mouse-x;
                     }
                     if (e.kind == PointerEventKind.down || e.kind == PointerEventKind.move) && self.pressed {
                         EditorState.scrub(self.mouse-x / 1px);
+                    }
+                    // A click (no drag) on empty space below the ruler
+                    // clears the selection; the inspector then shows its
+                    // empty state.
+                    if e.kind == PointerEventKind.up && e.button == PointerEventButton.left
+                            && abs(self.mouse-x - self.press-x) < 4px && self.mouse-y > root.ruler-height {
+                        EditorState.clear-selection();
                     }
                 }
             }
@@ -1198,7 +1262,8 @@ export component TimelineStrip inherits Rectangle {
                 background: Theme.surface-pane;
                 Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: Theme.border; }
                 for k in root.tick-count : Rectangle {
-                    property <int> i: root.first-tick + k;
+                    // The second this tick marks.
+                    property <int> i: (root.first-tick + k) * root.tick-step;
                     x: self.i * EditorState.pixels-per-second * 1px;
                     y: parent.height - self.height;
                     width: 1px;
@@ -1206,7 +1271,7 @@ export component TimelineStrip inherits Rectangle {
                     background: Theme.text-secondary;
                 }
                 for k in root.tick-count : Text {
-                    property <int> i: root.first-tick + k;
+                    property <int> i: (root.first-tick + k) * root.tick-step;
                     visible: mod(self.i, root.label-step) == 0;
                     x: self.i * EditorState.pixels-per-second * 1px + Theme.space-xs;
                     y: 2px;
@@ -2195,6 +2260,9 @@ component Inspector inherits Rectangle {
 }
 
 export component EditorPage inherits Rectangle {
+    /// View menu: zoom the timeline.
+    public function zoom-to-fit() { strip.zoom-to-fit(); }
+    public function zoom-by(factor: float) { strip.zoom-by(factor); }
     /// Width of the preview column (window minus the library pane and the
     /// 296 px inspector), for the compact toolbar. From the window width: a
     /// binding on this page's own width would loop through its layout.
@@ -2220,6 +2288,12 @@ export component EditorPage inherits Rectangle {
             }
             if strip.nav-key(event) { strip.focus-strip(); return accept; }
             if (event.modifiers.meta || event.modifiers.control) && event.text == "a" { EditorState.select-all(); return accept; }
+            // Clip clipboard: text fields handle these keys first.
+            if (event.modifiers.meta || event.modifiers.control) && !event.modifiers.alt {
+                if event.text == "x" || event.text == "X" { EditorState.cut-clips(); return accept; }
+                if event.text == "c" || event.text == "C" { EditorState.copy-clips(); return accept; }
+                if event.text == "v" || event.text == "V" { EditorState.paste-clips(); return accept; }
+            }
             if event.text == Key.Delete || event.text == Key.Backspace { EditorState.delete-selected(); return accept; }
             if event.text == Key.Space { EditorState.toggle-play(); return accept; }
             if event.text == "k" { EditorState.pause(); return accept; }
@@ -2416,7 +2490,7 @@ export component EditorPage inherits Rectangle {
                                 preferred-width: 120px;
                                 min-width: 64px;
                                 horizontal-stretch: 0;
-                                minimum: 10;
+                                minimum: 1;
                                 maximum: 200;
                                 value <=> EditorState.pixels-per-second;
                                 changed(v) => { EditorState.zoom-changed(v); }

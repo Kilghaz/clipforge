@@ -657,6 +657,59 @@ pub(crate) fn transition_capped(project: &Project, targets: &[usize], duration: 
     })
 }
 
+/// When a clip's pictures were taken: its media's capture time (a collage:
+/// its earliest picture); `None` for colour cards and undated media.
+fn captured_ms(project: &Project, clip: &Clip) -> Option<i64> {
+    clip.media_ids()
+        .iter()
+        .filter_map(|id| project.media.get(id).and_then(|m| m.captured_at_ms))
+        .min()
+}
+
+/// A `Reorder` that puts the clips at `indices` in capture order within
+/// the places they take now; clips without a date (colour cards, undated
+/// media) keep theirs. `None` when nothing moves.
+#[must_use]
+pub(crate) fn sort_by_date(project: &Project, indices: &[usize]) -> Option<Command> {
+    let mut dated: Vec<(usize, i64)> = indices
+        .iter()
+        .filter_map(|&i| Some((i, captured_ms(project, project.clips.get(i)?)?)))
+        .collect();
+    let mut places: Vec<usize> = dated.iter().map(|(i, _)| *i).collect();
+    places.sort_unstable();
+    dated.sort_by_key(|&(i, t)| (t, i));
+    permute(project.clips.len(), &places, dated.iter().map(|(i, _)| *i))
+}
+
+/// A `Reorder` that reverses the clips at `indices` within their places.
+#[must_use]
+pub(crate) fn reverse_order(len: usize, indices: &[usize]) -> Option<Command> {
+    let mut places: Vec<usize> = indices.iter().copied().filter(|&i| i < len).collect();
+    places.sort_unstable();
+    places.dedup();
+    let reversed: Vec<usize> = places.iter().rev().copied().collect();
+    permute(len, &places, reversed.into_iter())
+}
+
+/// `order[places[k]] = sources[k]`, the identity elsewhere.
+fn permute(len: usize, places: &[usize], sources: impl Iterator<Item = usize>) -> Option<Command> {
+    let mut order: Vec<usize> = (0..len).collect();
+    for (&place, source) in places.iter().zip(sources) {
+        order[place] = source;
+    }
+    (order.iter().enumerate().any(|(i, o)| i != *o)).then_some(Command::Reorder { order })
+}
+
+/// Where pasted clips go: after the last selected clip, else after the
+/// clip under the playhead, else at the end.
+#[must_use]
+pub(crate) fn paste_index(clips: &[Clip], selected: &[usize], playhead: Ticks) -> usize {
+    selected
+        .iter()
+        .max()
+        .map_or_else(|| collage_insert_index(clips, playhead), |&i| i + 1)
+}
+
 /// Indices of the clips that show any of `ids` (collage cells too).
 #[must_use]
 pub(crate) fn clips_using(clips: &[Clip], ids: &[clipforge_core::MediaId]) -> Vec<usize> {
@@ -1497,5 +1550,41 @@ mod tests {
         ));
         assert_eq!(clips_using(&with_collage, &[wanted]), vec![2, 3]);
         assert!(clips_using(&with_collage, &[clipforge_core::MediaId::new()]).is_empty());
+    }
+
+    #[test]
+    fn selected_clips_sort_by_date_and_reverse_within_their_places() {
+        let mut p = Project::new();
+        let mut refs = Vec::new();
+        for (k, t) in [Some(30), Some(10), None, Some(20)].iter().enumerate() {
+            let m = MediaRef {
+                captured_at_ms: *t,
+                ..MediaRef::new(MediaId::new(), RefKind::Photo, format!("/{k}.jpg"))
+            };
+            p.media.insert(m.id, m.clone());
+            refs.push(m);
+        }
+        p.clips = refs
+            .iter()
+            .map(|r| Clip::photo(r.id, Ticks::SECOND))
+            .collect();
+        p.clips.push(Clip::title(Default::default(), Ticks::SECOND));
+        let before: Vec<_> = p.clips.iter().map(|c| c.id).collect();
+        // All selected: dated clips sort, the undated photo and the card stay.
+        let cmd = sort_by_date(&p, &[0, 1, 2, 3, 4]).unwrap();
+        cmd.apply(&mut p).unwrap();
+        let after: Vec<_> = p.clips.iter().map(|c| c.id).collect();
+        assert_eq!(
+            after,
+            vec![before[1], before[3], before[2], before[0], before[4]]
+        );
+        assert!(sort_by_date(&p, &[0, 1, 3]).is_none(), "already in order");
+        // Reverse only the first two.
+        let cmd = reverse_order(p.clips.len(), &[1, 0]).unwrap();
+        cmd.apply(&mut p).unwrap();
+        assert_eq!(p.clips[0].id, before[3]);
+        assert!(reverse_order(p.clips.len(), &[2]).is_none());
+        assert_eq!(paste_index(&p.clips, &[1, 3], Ticks::ZERO), 4);
+        assert_eq!(paste_index(&p.clips, &[], Ticks::from_millis(1_500)), 2);
     }
 }
