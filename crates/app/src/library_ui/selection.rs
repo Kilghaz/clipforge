@@ -117,12 +117,18 @@ impl Inner {
         self.reveal_focus();
     }
 
-    pub(super) fn sync_selection_count(&self) {
+    pub(super) fn sync_selection_count(&mut self) {
+        // A new selection replaces an old result message.
+        if self.result_since.is_some() {
+            self.clear_result();
+        }
         if let Some(w) = self.state() {
             let s = w.global::<LibraryState>();
             s.set_selected_count(to_i32(self.selection.ids.len()));
             s.set_selected_cloud_count(to_i32(self.selected_placeholders().len()));
         }
+        // The Library menu follows the selection (not only the right-click).
+        self.sync_menu_flags();
     }
 
     /// Selected items whose bytes are still in the cloud.

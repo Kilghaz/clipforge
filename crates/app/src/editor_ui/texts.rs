@@ -44,6 +44,9 @@ pub(super) struct TextDrag {
     start: (f32, f32),
     originals: Vec<(usize, TextItem)>,
     current: Vec<(usize, TextItem)>,
+    /// The pointer has moved past the drag threshold (a click with a
+    /// little jitter changes nothing).
+    live: bool,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -84,7 +87,22 @@ impl Inner {
             return;
         };
         self.select_texts_only();
-        if shift || toggle {
+        if shift {
+            // A range in time order from the focused (or last picked) text,
+            // as on the clips.
+            let anchor = self
+                .text_focus
+                .or_else(|| self.text_selection.last().copied())
+                .and_then(|a| self.project.text_index(a));
+            self.text_selection = match anchor {
+                Some(a) => text_view::time_range(&self.project.texts, a, index)
+                    .into_iter()
+                    .map(|i| self.project.texts[i].id)
+                    .collect(),
+                None => vec![id],
+            };
+            self.text_focus = Some(id);
+        } else if toggle {
             if let Some(pos) = self.text_selection.iter().position(|s| *s == id) {
                 if toggle {
                     self.text_selection.remove(pos);
@@ -254,6 +272,7 @@ impl Inner {
             return;
         };
         self.end_inline_edit();
+        self.set_preview_focused(false);
         self.select_text(index, shift, toggle);
         let originals: Vec<(usize, TextItem)> = self
             .selected_text_indices()
@@ -266,6 +285,7 @@ impl Inner {
             start: (x, lane as f32),
             current: originals.clone(),
             originals,
+            live: false,
         });
         if let Some(t) = self.project.texts.get(index)
             && !t.visible_at(self.playhead)
@@ -283,6 +303,12 @@ impl Inner {
         let DragKind::Lane(gesture) = drag.kind else {
             return;
         };
+        #[allow(clippy::cast_possible_truncation)]
+        let same_lane = lane == drag.start.1 as i32;
+        if !drag.live && same_lane && (x - drag.start.0).abs() < editor_view::DRAG_THRESHOLD {
+            return;
+        }
+        drag.live = true;
         let boxes = layout(&self.project.clips, self.pps);
         let clips = &self.project.clips;
         let dt = editor_view::time_at_x(clips, &boxes, x)
@@ -322,6 +348,7 @@ impl Inner {
     // ----- preview gestures -------------------------------------------------
 
     pub(super) fn preview_text_pressed(&mut self, index: i32, code: i32, nx: f32, ny: f32) {
+        self.set_preview_focused(true);
         let Ok(index) = usize::try_from(index) else {
             return;
         };
@@ -342,6 +369,7 @@ impl Inner {
             start: (nx, ny),
             current: originals.clone(),
             originals,
+            live: false,
         });
         self.sync_all();
     }
@@ -436,6 +464,7 @@ impl Inner {
     /// Tab reached the text lane: focus the first selected text, else the
     /// first one in time.
     pub(super) fn text_lane_focus_entered(&mut self) {
+        self.set_preview_focused(false);
         let texts = &self.project.texts;
         let from_selection = self.selected_text_indices().first().copied();
         let focus = from_selection.or_else(|| text_view::text_nav(texts, None, true));
@@ -445,11 +474,20 @@ impl Inner {
 
     /// ←/→ on the focused lane: the previous / next text; the playhead
     /// follows so it shows on the preview.
-    pub(super) fn text_lane_navigate(&mut self, forward: bool) {
+    pub(super) fn text_lane_navigate(&mut self, forward: bool, mode: i32) {
         let focus = self.text_focus.and_then(|id| self.project.text_index(id));
         let Some(next) = text_view::text_nav(&self.project.texts, focus, forward) else {
             return;
         };
+        match mode {
+            1 => self.select_text(next, true, false),
+            2 => {}
+            _ => self.select_text(next, false, false),
+        }
+        if mode == 0 {
+            self.text_selection = vec![self.project.texts[next].id];
+        }
+        self.set_preview_focused(false);
         let t = &self.project.texts[next];
         self.text_focus = Some(t.id);
         if !t.visible_at(self.playhead) {
@@ -457,6 +495,35 @@ impl Inner {
             self.preview_dirty = true;
         }
         self.sync_all();
+    }
+
+    /// Alt+←/→ on the lane: the selected texts move in time (whole frames).
+    pub(super) fn text_shift_time(&mut self, frames: i32) {
+        let indices = self.selected_text_indices();
+        if indices.is_empty() {
+            return;
+        }
+        let delta = self.project.settings.frame_rate.frame_duration() * i64::from(frames);
+        let entries = text_view::moved_in_time(&self.project.texts, &indices, delta);
+        if entries.iter().all(|(i, t)| *t == self.project.texts[*i]) {
+            return;
+        }
+        self.apply(Command::SetTexts { entries });
+        self.preview_dirty = true;
+    }
+
+    /// Ctrl/Cmd+A on the lane: every text.
+    pub(super) fn text_select_all(&mut self) {
+        self.select_texts_only();
+        self.text_selection = self.project.texts.iter().map(|t| t.id).collect();
+        self.sync_all();
+    }
+
+    /// Whether arrows nudge texts in the frame (the preview has the keys).
+    pub(super) fn set_preview_focused(&self, on: bool) {
+        if let Some(w) = self.state() {
+            w.global::<EditorState>().set_preview_focused(on);
+        }
     }
 
     /// Enter / Space on the focused lane: select the focused text; Enter on
@@ -714,6 +781,40 @@ impl Inner {
         });
     }
 
+    /// A typed start time: the selected texts move there together (the
+    /// first one to the time, the others by the same amount), each into a
+    /// free lane if its own is taken. Unreadable input puts the old value back.
+    pub(super) fn text_start_typed(&mut self, text: &str) {
+        let indices = self.selected_text_indices();
+        let (Some(start), Some(&first)) = (crate::format::parse_time(text), indices.first()) else {
+            self.sync_texts();
+            return;
+        };
+        let delta = start - self.project.texts[first].start;
+        if delta == Ticks::ZERO {
+            self.sync_texts();
+            return;
+        }
+        let entries = text_view::moved_in_time(&self.project.texts, &indices, delta);
+        if entries.is_empty() {
+            self.sync_texts();
+            return;
+        }
+        self.apply(Command::SetTexts { entries });
+        self.preview_dirty = true;
+    }
+
+    /// The animation length sliders: every text keeps its own animation.
+    pub(super) fn text_enter_duration(&mut self, secs: f32) {
+        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.0)));
+        self.edit_texts(|t| t.enter.duration = duration);
+    }
+
+    pub(super) fn text_exit_duration(&mut self, secs: f32) {
+        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.0)));
+        self.edit_texts(|t| t.exit.duration = duration);
+    }
+
     // ----- display ----------------------------------------------------------
 
     /// Texts as shown: the project's, with a drag in progress applied.
@@ -872,6 +973,7 @@ impl Inner {
             #[allow(clippy::cast_possible_truncation)]
             {
                 s.set_text_duration(first.duration.as_seconds_f64() as f32);
+                s.set_text_start_text(crate::format::time_field(first.start).into());
                 s.set_text_enter_index(i32::try_from(first.enter.kind.index()).unwrap_or(1));
                 s.set_text_enter_seconds(first.enter.duration.as_seconds_f64() as f32);
                 s.set_text_exit_index(i32::try_from(first.exit.kind.index()).unwrap_or(1));

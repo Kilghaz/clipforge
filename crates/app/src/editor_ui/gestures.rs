@@ -263,6 +263,7 @@ impl Inner {
         }
         self.shifted = None;
         self.drag_from = None;
+        self.drag_live = false;
         if let Some(w) = self.state() {
             w.global::<EditorState>().set_drop_marker(-1);
         }
@@ -271,6 +272,7 @@ impl Inner {
     }
 
     pub(super) fn clip_pressed(&mut self, idx: i32, shift: bool, toggle: bool) {
+        self.set_preview_focused(false);
         let Ok(index) = usize::try_from(idx) else {
             return;
         };
@@ -290,6 +292,7 @@ impl Inner {
         }
         self.drag = Some((index, already_selected && !shift && !toggle));
         self.drag_from = None;
+        self.drag_live = false;
         self.shifted = None;
         // Move the playhead to the clip start for immediate feedback.
         if let Some(p) = clipforge_core::timeline::placements(&self.project.clips).get(index) {
@@ -317,7 +320,10 @@ impl Inner {
     /// clips stay); `None` before the first move or when nothing changes.
     pub(super) fn shift_for(&self, pressed: usize, x: f32) -> Option<Vec<clipforge_core::Clip>> {
         let from = self.drag_from?;
-        let dt = Ticks::from_seconds_f64(f64::from((x - from) / self.pps));
+        let dt = editor_view::whole_frames(
+            Ticks::from_seconds_f64(f64::from((x - from) / self.pps)),
+            self.project.settings.frame_rate,
+        );
         let moving = self.dragged_indices(pressed);
         let shown = editor_view::move_in_place(&self.project.clips, &moving, dt);
         (shown != self.project.clips).then_some(shown)
@@ -337,9 +343,12 @@ impl Inner {
         let Some((pressed, _)) = self.drag else {
             return;
         };
-        if self.drag_from.is_none() {
-            self.drag_from = Some(x);
+        let from = *self.drag_from.get_or_insert(x);
+        // A click with a little jitter is a click, not a move.
+        if !self.drag_live && (x - from).abs() < editor_view::DRAG_THRESHOLD {
+            return;
         }
+        self.drag_live = true;
         // In place (never pushing other clips) until the pointer passes the
         // middle of another clip; then the insert marker shows the reorder.
         let to = self.reorder_to(pressed, x, alt);
@@ -372,11 +381,12 @@ impl Inner {
             return;
         };
         self.shifted = None;
-        let dragged = self.drag_from.is_some();
+        let dragged = self.drag_live;
         if let Some(w) = self.state() {
             w.global::<EditorState>().set_drop_marker(-1);
         }
         if !dragged {
+            self.drag_from = None;
             // A plain click on an already selected clip makes it the only selection.
             if was_selected {
                 self.selection
@@ -387,6 +397,7 @@ impl Inner {
         }
         if let Some(to) = self.reorder_to(pressed_index, x, alt) {
             self.drag_from = None;
+            self.drag_live = false;
             let moving = self.dragged_indices(pressed_index);
             match editor_view::reorder_command(self.project.clips.len(), &moving, to) {
                 Some(cmd) => {
@@ -399,6 +410,7 @@ impl Inner {
         }
         let shown = self.shift_for(pressed_index, x);
         self.drag_from = None;
+        self.drag_live = false;
         match shown {
             Some(shown) => self.apply_edited(shown),
             None => self.sync_timeline(),

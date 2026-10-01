@@ -13,6 +13,20 @@ use clipforge_core::{Clip, ClipId, Command, MediaRef, Project, RefKind, Ticks};
 use clipforge_library::{MediaRecord, ProbeState};
 use clipforge_media::MediaKind;
 
+/// Pixels the pointer must move before a press on a clip or text becomes
+/// a drag (a click with a little jitter must not move anything).
+pub(crate) const DRAG_THRESHOLD: f32 = 4.0;
+
+/// `dt` rounded to whole frames of `rate` (moves never create sub-frame
+/// gaps or overlaps).
+#[must_use]
+pub(crate) fn whole_frames(dt: Ticks, rate: clipforge_core::FrameRate) -> Ticks {
+    let frame = rate.frame_duration().flicks().max(1);
+    let n = (dt.flicks() as f64 / frame as f64).round();
+    #[allow(clippy::cast_possible_truncation)]
+    Ticks::from_flicks(n as i64 * frame)
+}
+
 /// Default zoom.
 pub(crate) const DEFAULT_PIXELS_PER_SECOND: f32 = 40.0;
 
@@ -505,11 +519,6 @@ impl Selection {
             .map(|(i, _)| i)
             .collect()
     }
-
-    #[must_use]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.ids.is_empty()
-    }
 }
 
 /// The library's quarter turn as the project's.
@@ -646,6 +655,88 @@ pub(crate) fn transition_capped(project: &Project, targets: &[usize], duration: 
         }
         duration > cap
     })
+}
+
+/// When a clip's pictures were taken: its media's capture time (a collage:
+/// its earliest picture); `None` for colour cards and undated media.
+fn captured_ms(project: &Project, clip: &Clip) -> Option<i64> {
+    clip.media_ids()
+        .iter()
+        .filter_map(|id| project.media.get(id).and_then(|m| m.captured_at_ms))
+        .min()
+}
+
+/// A `Reorder` that puts the clips at `indices` in capture order within
+/// the places they take now; clips without a date (colour cards, undated
+/// media) keep theirs. `None` when nothing moves.
+#[must_use]
+pub(crate) fn sort_by_date(project: &Project, indices: &[usize]) -> Option<Command> {
+    let mut dated: Vec<(usize, i64)> = indices
+        .iter()
+        .filter_map(|&i| Some((i, captured_ms(project, project.clips.get(i)?)?)))
+        .collect();
+    let mut places: Vec<usize> = dated.iter().map(|(i, _)| *i).collect();
+    places.sort_unstable();
+    dated.sort_by_key(|&(i, t)| (t, i));
+    permute(project.clips.len(), &places, dated.iter().map(|(i, _)| *i))
+}
+
+/// A `Reorder` that reverses the clips at `indices` within their places.
+#[must_use]
+pub(crate) fn reverse_order(len: usize, indices: &[usize]) -> Option<Command> {
+    let mut places: Vec<usize> = indices.iter().copied().filter(|&i| i < len).collect();
+    places.sort_unstable();
+    places.dedup();
+    let reversed: Vec<usize> = places.iter().rev().copied().collect();
+    permute(len, &places, reversed.into_iter())
+}
+
+/// `order[places[k]] = sources[k]`, the identity elsewhere.
+fn permute(len: usize, places: &[usize], sources: impl Iterator<Item = usize>) -> Option<Command> {
+    let mut order: Vec<usize> = (0..len).collect();
+    for (&place, source) in places.iter().zip(sources) {
+        order[place] = source;
+    }
+    (order.iter().enumerate().any(|(i, o)| i != *o)).then_some(Command::Reorder { order })
+}
+
+/// Where pasted clips go: after the last selected clip, else after the
+/// clip under the playhead, else at the end.
+#[must_use]
+pub(crate) fn paste_index(clips: &[Clip], selected: &[usize], playhead: Ticks) -> usize {
+    selected
+        .iter()
+        .max()
+        .map_or_else(|| collage_insert_index(clips, playhead), |&i| i + 1)
+}
+
+/// Indices of the clips that show any of `ids` (collage cells too).
+#[must_use]
+pub(crate) fn clips_using(clips: &[Clip], ids: &[clipforge_core::MediaId]) -> Vec<usize> {
+    clips
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| ids.iter().any(|id| c.uses(*id)))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// A new transition length for the clips at `targets`, each keeping its
+/// own kind (cuts have no length and are left out).
+#[must_use]
+pub(crate) fn transition_durations(
+    clips: &[Clip],
+    targets: &[usize],
+    duration: Ticks,
+) -> Vec<(usize, clipforge_core::Transition)> {
+    targets
+        .iter()
+        .filter_map(|&i| {
+            let t = clips.get(i)?.transition_in;
+            (t.kind != clipforge_core::TransitionKind::Cut && t.duration != duration)
+                .then_some((i, clipforge_core::Transition { duration, ..t }))
+        })
+        .collect()
 }
 
 /// What a timeline clip card shows besides its picture.
@@ -1044,7 +1135,7 @@ mod tests {
         s.retain_existing(fewer);
         assert_eq!(s.indices(fewer), [0, 1]);
         s.clear();
-        assert!(s.is_empty());
+        assert!(s.ids.is_empty());
     }
 
     #[test]
@@ -1408,5 +1499,92 @@ mod tests {
         let mut video = record(MediaKind::Video, clipforge_media::ColorTransfer::Sdr);
         video.organise.focus = Some(f);
         assert_eq!(media_ref_for(&video).unwrap().focus, None);
+    }
+
+    #[test]
+    fn a_new_transition_length_keeps_every_clips_own_kind() {
+        let mut clips = photos(&[3, 3, 3]);
+        clips[1].transition_in = Transition {
+            kind: TransitionKind::WipeLeft,
+            duration: Ticks::SECOND,
+        };
+        clips[2].transition_in = Transition {
+            kind: TransitionKind::Zoom,
+            duration: Ticks::SECOND,
+        };
+        let e = transition_durations(&clips, &[0, 1, 2], Ticks::from_millis(500));
+        assert_eq!(e.len(), 2, "the cut is left out");
+        assert_eq!(e[0].1.kind, TransitionKind::WipeLeft);
+        assert_eq!(e[1].1.kind, TransitionKind::Zoom);
+        assert!(e.iter().all(|(_, t)| t.duration == Ticks::from_millis(500)));
+    }
+
+    #[test]
+    fn moves_snap_to_whole_frames() {
+        let rate = clipforge_core::FrameRate::default();
+        let frame = rate.frame_duration();
+        assert_eq!(
+            whole_frames(Ticks::from_flicks(frame.flicks() / 3), rate),
+            Ticks::ZERO
+        );
+        assert_eq!(
+            whole_frames(frame + Ticks::from_flicks(frame.flicks() * 2 / 3), rate),
+            frame * 2
+        );
+        assert_eq!(whole_frames(Ticks::ZERO - frame, rate), Ticks::ZERO - frame);
+    }
+
+    #[test]
+    fn show_in_timeline_finds_clips_and_collage_cells() {
+        let clips = photos(&[1, 1, 1]);
+        let wanted = clips[2].media;
+        let mut with_collage = clips.clone();
+        with_collage.push(Clip::collage(
+            clipforge_core::Collage {
+                layout: clipforge_core::CollageLayout::TwoSideBySide,
+                slots: vec![clips[0].media, wanted],
+                background: Default::default(),
+                spacing: Default::default(),
+            },
+            Ticks::SECOND,
+        ));
+        assert_eq!(clips_using(&with_collage, &[wanted]), vec![2, 3]);
+        assert!(clips_using(&with_collage, &[clipforge_core::MediaId::new()]).is_empty());
+    }
+
+    #[test]
+    fn selected_clips_sort_by_date_and_reverse_within_their_places() {
+        let mut p = Project::new();
+        let mut refs = Vec::new();
+        for (k, t) in [Some(30), Some(10), None, Some(20)].iter().enumerate() {
+            let m = MediaRef {
+                captured_at_ms: *t,
+                ..MediaRef::new(MediaId::new(), RefKind::Photo, format!("/{k}.jpg"))
+            };
+            p.media.insert(m.id, m.clone());
+            refs.push(m);
+        }
+        p.clips = refs
+            .iter()
+            .map(|r| Clip::photo(r.id, Ticks::SECOND))
+            .collect();
+        p.clips.push(Clip::title(Default::default(), Ticks::SECOND));
+        let before: Vec<_> = p.clips.iter().map(|c| c.id).collect();
+        // All selected: dated clips sort, the undated photo and the card stay.
+        let cmd = sort_by_date(&p, &[0, 1, 2, 3, 4]).unwrap();
+        cmd.apply(&mut p).unwrap();
+        let after: Vec<_> = p.clips.iter().map(|c| c.id).collect();
+        assert_eq!(
+            after,
+            vec![before[1], before[3], before[2], before[0], before[4]]
+        );
+        assert!(sort_by_date(&p, &[0, 1, 3]).is_none(), "already in order");
+        // Reverse only the first two.
+        let cmd = reverse_order(p.clips.len(), &[1, 0]).unwrap();
+        cmd.apply(&mut p).unwrap();
+        assert_eq!(p.clips[0].id, before[3]);
+        assert!(reverse_order(p.clips.len(), &[2]).is_none());
+        assert_eq!(paste_index(&p.clips, &[1, 3], Ticks::ZERO), 4);
+        assert_eq!(paste_index(&p.clips, &[], Ticks::from_millis(1_500)), 2);
     }
 }

@@ -340,12 +340,97 @@ pub(crate) fn new_text(
     new_text_at(text, start, texts)
 }
 
-/// A new text at `start` in the first lane that is free for it.
+/// A new text at `start` in the first lane that is free for it, styled,
+/// placed and animated like the text added last (so captions match).
 #[must_use]
 pub(crate) fn new_text_at(text: &str, start: Ticks, texts: &[TextItem]) -> TextItem {
     let mut item = TextItem::new(text, start, NEW_TEXT_DURATION);
+    if let Some(last) = texts.last() {
+        item.style = last.style.clone();
+        (item.x, item.y, item.width) = (last.x, last.y, last.width);
+        (item.enter, item.exit) = (last.enter, last.exit);
+    }
     item.lane = first_free_lane(texts, start, item.end());
     item
+}
+
+/// The texts from `a` to `b` in time order (both included): a Shift-click
+/// range on the text lane.
+#[must_use]
+pub(crate) fn time_range(texts: &[TextItem], a: usize, b: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..texts.len()).collect();
+    order.sort_by_key(|&i| (texts[i].start, i));
+    let (Some(pa), Some(pb)) = (
+        order.iter().position(|&i| i == a),
+        order.iter().position(|&i| i == b),
+    ) else {
+        return Vec::new();
+    };
+    order[pa.min(pb)..=pa.max(pb)].to_vec()
+}
+
+/// The texts at `indices` moved by `delta` in time (not before 0); a text
+/// whose lane is taken at its new time goes to the first free lane.
+#[must_use]
+pub(crate) fn moved_in_time(
+    texts: &[TextItem],
+    indices: &[usize],
+    delta: Ticks,
+) -> Vec<(usize, TextItem)> {
+    let mut all = texts.to_vec();
+    let mut out = Vec::new();
+    for &i in indices {
+        let Some(t) = all.get(i) else { continue };
+        let mut t = t.clone();
+        t.start = (t.start + delta).max(Ticks::ZERO);
+        if !lane_free(&all, t.lane, t.start, t.end(), indices) {
+            let others: Vec<TextItem> = all
+                .iter()
+                .enumerate()
+                .filter(|(k, _)| *k != i)
+                .map(|(_, o)| o.clone())
+                .collect();
+            t.lane = first_free_lane(&others, t.start, t.end());
+        }
+        all[i] = t.clone();
+        out.push((i, t));
+    }
+    out
+}
+
+/// Texts moved or resized in time by `command` lose their anchor, so the
+/// project anchors them to what they sit on now (moving a text is
+/// independent of its old clip); style and position edits keep it.
+#[must_use]
+pub(crate) fn reanchor_moved(
+    texts: &[TextItem],
+    command: clipforge_core::Command,
+) -> clipforge_core::Command {
+    use clipforge_core::Command;
+    match command {
+        Command::SetTexts { entries } => Command::SetTexts {
+            entries: entries
+                .into_iter()
+                .map(|(i, mut t)| {
+                    let moved = texts
+                        .iter()
+                        .find(|o| o.id == t.id)
+                        .is_none_or(|o| o.start != t.start || o.duration != t.duration);
+                    if moved {
+                        t.anchor = None;
+                    }
+                    (i, t)
+                })
+                .collect(),
+        },
+        Command::Batch { commands } => Command::Batch {
+            commands: commands
+                .into_iter()
+                .map(|c| reanchor_moved(texts, c))
+                .collect(),
+        },
+        other => other,
+    }
 }
 
 #[cfg(test)]
@@ -359,6 +444,28 @@ mod tests {
             Ticks::from_seconds(start),
             Ticks::from_seconds(secs),
         )
+    }
+
+    #[test]
+    fn a_new_text_looks_like_the_last_one_added() {
+        let mut last = text(0, 2);
+        last.style.points = 96;
+        last.style.bold = true;
+        last.y = 8_500;
+        last.width = 6_000;
+        last.enter.duration = Ticks::from_seconds(1);
+        let first = text(10, 2);
+        let item = new_text_at("New", Ticks::from_seconds(20), &[first, last.clone()]);
+        assert_eq!(item.style, last.style);
+        assert_eq!((item.x, item.y, item.width), (last.x, last.y, last.width));
+        assert_eq!(item.enter, last.enter);
+        assert_eq!(item.text, "New");
+        assert_ne!(item.id, last.id);
+        let fresh = new_text_at("New", Ticks::ZERO, &[]);
+        assert_eq!(
+            fresh.style,
+            TextItem::new("", Ticks::ZERO, Ticks::ZERO).style
+        );
     }
 
     fn in_lane(start: i64, secs: i64, lane: u8) -> TextItem {
@@ -623,5 +730,69 @@ mod tests {
             new_text("Hi", Ticks::ZERO, end, &[]).duration,
             NEW_TEXT_DURATION
         );
+    }
+
+    #[test]
+    fn texts_moved_in_time_lose_their_anchor_and_restyled_ones_keep_it() {
+        use clipforge_core::{ClipId, Command, TextAnchor};
+        let mut t = TextItem::new("a", Ticks::SECOND, Ticks::SECOND);
+        t.anchor = Some(TextAnchor {
+            clip: ClipId::new(),
+            offset: Ticks::ZERO,
+        });
+        let texts = vec![t.clone()];
+        let mut moved = t.clone();
+        moved.start = Ticks::from_seconds(2);
+        let mut restyled = t.clone();
+        restyled.style.bold = true;
+        let out = reanchor_moved(
+            &texts,
+            Command::Batch {
+                commands: vec![
+                    Command::SetTexts {
+                        entries: vec![(0, moved)],
+                    },
+                    Command::SetTexts {
+                        entries: vec![(0, restyled)],
+                    },
+                ],
+            },
+        );
+        let Command::Batch { commands } = out else {
+            panic!()
+        };
+        let anchor = |c: &Command| match c {
+            Command::SetTexts { entries } => entries[0].1.anchor,
+            _ => panic!(),
+        };
+        assert_eq!(anchor(&commands[0]), None, "moved: anchored anew");
+        assert_eq!(anchor(&commands[1]), t.anchor, "restyled: kept");
+    }
+
+    #[test]
+    fn texts_moved_in_time_keep_their_lane_or_take_a_free_one() {
+        let a = TextItem::new("a", Ticks::ZERO, Ticks::SECOND);
+        let b = TextItem::new("b", Ticks::from_seconds(3), Ticks::SECOND);
+        let texts = vec![a, b];
+        // b onto a's time: its lane is taken, it moves down one.
+        let out = moved_in_time(&texts, &[1], Ticks::ZERO - Ticks::from_seconds(3));
+        assert_eq!((out[0].1.start, out[0].1.lane), (Ticks::ZERO, 1));
+        // Into free time: the lane stays; never before 0.
+        let out = moved_in_time(&texts, &[0], Ticks::from_seconds(10));
+        assert_eq!(out[0].1.lane, 0);
+        let out = moved_in_time(&texts, &[1], Ticks::ZERO - Ticks::from_seconds(99));
+        assert_eq!(out[0].1.start, Ticks::ZERO);
+    }
+
+    #[test]
+    fn a_shift_click_range_follows_time_order() {
+        let texts: Vec<TextItem> = [4, 0, 2, 6]
+            .iter()
+            .map(|s| TextItem::new("t", Ticks::from_seconds(*s), Ticks::SECOND))
+            .collect();
+        // From the text at 0 s (index 1) to the one at 4 s (index 0).
+        assert_eq!(time_range(&texts, 1, 0), vec![1, 2, 0]);
+        assert_eq!(time_range(&texts, 3, 3), vec![3]);
+        assert!(time_range(&texts, 9, 0).is_empty());
     }
 }

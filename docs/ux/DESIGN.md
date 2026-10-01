@@ -115,8 +115,13 @@ not belong in a desktop app.
   their own non-modal windows (`ui/export_window.slint`,
   `ui/settings_window.slint`) so the editor stays usable next to them;
   the focus point editor has its own window too (`ui/focus_window.slint`);
-  Settings and Projects are owned by the main window (they stay above it,
-  not above other apps; `clipforge_platform::window::keep_above`). Button order follows the platform: Windows `[OK] [Cancel]`,
+  every tool window (Settings, Projects, Project settings, Export, Focus
+  point, About) is owned by the main window (it stays above it, not above
+  other apps; `clipforge_platform::window::keep_above`). **Tool window
+  rule:** Esc, Ctrl/Cmd+W and the title-bar close button close the window
+  and keep what already applied (a typed title too); Enter triggers the
+  default button; windows with explicit Save / Cancel (Focus point) treat
+  Esc and the close button as Cancel. Button order follows the platform: Windows `[OK] [Cancel]`,
   macOS `[Cancel] [OK]`; the primary action is named after the verb
   ("Export", not "OK").
 - **Empty states explain and offer the next step**: what this area is, why

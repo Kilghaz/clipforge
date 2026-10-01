@@ -30,11 +30,22 @@ export component ProjectSettingsWindow inherits Window {
     min-width: 380px;
     init => { Palette.color-scheme = ColorScheme.dark; }
 
+    /// Keeps a typed but not yet confirmed title (every way of closing
+    /// calls it; the title-bar close does so from Rust).
+    public function commit() {
+        if title-edit.text != root.project-name { root.name-edited(title-edit.text); }
+    }
+    function commit-and-close() {
+        root.commit();
+        root.close-window();
+    }
     keys := FocusScope {
         init => { self.focus(); }
+        // Tool window rule (DESIGN §3): Esc, Enter and Ctrl/Cmd+W close;
+        // changes have applied already.
         key-pressed(event) => {
-            if event.text == Key.Escape { root.close-window(); return accept; }
-            if (event.modifiers.meta || event.modifiers.control) && (event.text == "w" || event.text == "W") { root.close-window(); return accept; }
+            if event.text == Key.Escape || event.text == Key.Return { root.commit-and-close(); return accept; }
+            if (event.modifiers.meta || event.modifiers.control) && (event.text == "w" || event.text == "W") { root.commit-and-close(); return accept; }
             return reject;
         }
         VerticalLayout {
@@ -84,10 +95,7 @@ export component ProjectSettingsWindow inherits Window {
             DialogButtons {
                 macos: Shell.macos;
                 primary-text: @tr("Close");
-                primary => {
-                    if title-edit.text != root.project-name { root.name-edited(title-edit.text); }
-                    root.close-window();
-                }
+                primary => { root.commit-and-close(); }
             }
         }
     }

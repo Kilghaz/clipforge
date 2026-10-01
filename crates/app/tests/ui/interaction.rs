@@ -481,15 +481,13 @@ fn app_wide_shortcuts_work_from_anywhere_and_not_while_typing() {
     press_with(&w, Key::Control, "S");
     assert_eq!(saves.borrow().len(), 2);
 
-    // Duplicate belongs to the editor (focus there after Escape).
-    press_key(&w, Key::Escape);
-    let strip = only(
-        ElementHandle::find_by_accessible_label(&w, "Timeline clips"),
-        "timeline",
-    );
-    strip.mock_single_click(PointerEventButton::Left);
+    // Menu shortcuts work wherever the focus is, but only when their item
+    // is enabled: Duplicate needs a selected clip.
     press_with(&w, Key::Control, "d");
-    assert_eq!(*dups.borrow(), 1);
+    assert_eq!(*dups.borrow(), 0, "nothing selected: Duplicate is disabled");
+    e.set_selected_count(1);
+    press_with(&w, Key::Control, "d");
+    assert_eq!(*dups.borrow(), 1, "from the library's search field too");
 }
 
 fn right_click(w: &MainWindow, at: LogicalPosition) {
@@ -771,6 +769,8 @@ fn collage_inspector(s: &EditorState) {
         title: title.into(),
         ..Default::default()
     };
+    s.set_selected_count(1);
+    s.set_clip_count(1);
     s.set_has_collage_target(true);
     s.set_collage_cells(ModelRc::new(VecModel::from(vec![
         cell(0.0, 0.0, 0.5, 1.0, "a.jpg"),
@@ -984,4 +984,139 @@ fn inspector_sections_open_and_close_and_keep_their_state() {
     // Enter on the focused header opens it again.
     header.mock_single_click(PointerEventButton::Left);
     assert!(sections.get_transition());
+}
+
+#[test]
+fn the_menu_key_opens_context_menus_on_the_strip_and_in_the_library() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let strip_menus = Rc::new(RefCell::new(0));
+    let c = Rc::clone(&strip_menus);
+    s.on_strip_menu_key(move || *c.borrow_mut() += 1);
+    only(
+        ElementHandle::find_by_accessible_label(&w, "Clip 0, 5.0 s"),
+        "clip",
+    )
+    .mock_single_click(PointerEventButton::Left);
+    press_key(&w, Key::Menu);
+    assert_eq!(*strip_menus.borrow(), 1, "Menu key on the strip");
+    press_key(&w, Key::Escape); // closes the menu
+    press_with(&w, Key::Shift, &SharedString::from(Key::F10));
+    assert_eq!(*strip_menus.borrow(), 2, "Shift+F10 on the strip");
+
+    let l = w.global::<ui::LibraryState>();
+    let grid_menus = Rc::new(RefCell::new(0));
+    let g = Rc::clone(&grid_menus);
+    l.on_grid_menu_key(move || *g.borrow_mut() += 1);
+    let grid = only(
+        ElementHandle::find_by_accessible_label(&w, "Library items"),
+        "library grid",
+    );
+    press_key(&w, Key::Escape);
+    grid.mock_single_click(PointerEventButton::Left);
+    press_key(&w, Key::Menu);
+    assert_eq!(*grid_menus.borrow(), 1, "Menu key in the library");
+}
+
+#[test]
+fn the_text_lane_uses_the_same_keys_as_the_clips() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    s.set_text_blocks(ModelRc::new(VecModel::from(vec![TextBlockView {
+        index: 0,
+        x: 300.0,
+        width: 300.0,
+        row: 0,
+        title: "Summer".into(),
+        selected: true,
+        focused: false,
+    }])));
+    s.set_text_selected_count(1);
+    let log = Rc::new(RefCell::new(Vec::<String>::new()));
+    let l = Rc::clone(&log);
+    s.on_text_lane_navigate(move |fwd, mode| l.borrow_mut().push(format!("nav {fwd} {mode}")));
+    let l = Rc::clone(&log);
+    s.on_text_lane_shift_time(move |f| l.borrow_mut().push(format!("time {f}")));
+    let l = Rc::clone(&log);
+    s.on_text_nudge(move |_, _, _| l.borrow_mut().push("nudge".into()));
+    let l = Rc::clone(&log);
+    s.on_step_frames(move |n| l.borrow_mut().push(format!("frames {n}")));
+    let block = only(
+        ElementHandle::find_by_accessible_label(&w, "Summer"),
+        "text block",
+    );
+    block.mock_single_click(PointerEventButton::Left);
+    log.borrow_mut().clear();
+    press_key(&w, Key::DownArrow);
+    press_with(&w, Key::Alt, &SharedString::from(Key::RightArrow));
+    press_key(&w, Key::RightArrow);
+    let got = log.borrow().clone();
+    assert_eq!(
+        got,
+        ["nav true 0", "time 1", "frames 1"],
+        "no in-frame nudge from the lane"
+    );
+    // With the preview focused, arrows nudge the text in the frame.
+    s.set_preview_focused(true);
+    log.borrow_mut().clear();
+    press_key(&w, Key::RightArrow);
+    assert_eq!(*log.borrow(), ["nudge"]);
+}
+
+#[test]
+fn clips_cut_copy_and_paste_on_the_timeline_but_text_fields_keep_the_keys() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let log = Rc::new(RefCell::new(Vec::<&str>::new()));
+    let l = Rc::clone(&log);
+    s.on_cut_clips(move || l.borrow_mut().push("cut"));
+    let l = Rc::clone(&log);
+    s.on_copy_clips(move || l.borrow_mut().push("copy"));
+    let l = Rc::clone(&log);
+    s.on_paste_clips(move || l.borrow_mut().push("paste"));
+
+    only(
+        ElementHandle::find_by_accessible_label(&w, "Search the library"),
+        "search field",
+    )
+    .mock_single_click(PointerEventButton::Left);
+    press_with(&w, Key::Control, "c");
+    press_with(&w, Key::Control, "v");
+    assert!(log.borrow().is_empty(), "the search field copies its text");
+
+    only(
+        ElementHandle::find_by_accessible_label(&w, "Clip 0, 5.0 s"),
+        "clip",
+    )
+    .mock_single_click(PointerEventButton::Left);
+    press_with(&w, Key::Control, "x");
+    press_with(&w, Key::Control, "c");
+    press_with(&w, Key::Control, "v");
+    assert_eq!(*log.borrow(), ["cut", "copy", "paste"]);
+}
+
+#[test]
+fn a_click_on_empty_strip_space_clears_the_selection_and_a_scrub_does_not() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let cleared = Rc::new(RefCell::new(0));
+    let c = Rc::clone(&cleared);
+    s.on_clear_selection(move || *c.borrow_mut() += 1);
+    let clip = only(
+        ElementHandle::find_by_accessible_label(&w, "Clip 0, 5.0 s"),
+        "clip",
+    );
+    let p = centre(&clip);
+    // The 4 px gap between clip 0 and clip 1.
+    let gap = LogicalPosition::new(p.x + 100.0, p.y);
+    drag_along(&w, gap, &[0.0]);
+    assert_eq!(*cleared.borrow(), 1, "a click clears");
+    drag_along(&w, gap, &[20.0, 60.0]);
+    assert_eq!(*cleared.borrow(), 1, "scrubbing keeps the selection");
+    clip.mock_single_click(PointerEventButton::Left);
+    assert_eq!(*cleared.borrow(), 1, "a click on a clip does not clear");
 }

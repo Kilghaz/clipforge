@@ -159,6 +159,8 @@ struct Inner {
     drag: Option<(usize, bool)>,
     /// Pointer x of the first move of a clip drag.
     drag_from: Option<f32>,
+    /// The clip drag passed the threshold (`DRAG_THRESHOLD`).
+    drag_live: bool,
     /// A single clip moved within its free space (in place), shown live.
     shifted: Option<Vec<clipforge_core::Clip>>,
     /// Transition line drag in progress.
@@ -188,6 +190,10 @@ struct Inner {
     editing_text: Option<clipforge_core::TextId>,
     /// Keyboard focus on the text lane.
     text_focus: Option<clipforge_core::TextId>,
+    /// Clips cut or copied, with the media they show (for pasting into
+    /// another project too).
+    clipboard: Vec<clipforge_core::Clip>,
+    clipboard_media: Vec<clipforge_core::MediaRef>,
     /// The collage the inspector shows (a new one drops a picked cell).
     collage_shown: Option<clipforge_core::ClipId>,
     /// Lays texts out for hit boxes on the preview; created on first use
@@ -260,7 +266,9 @@ impl EditorController {
         if crashed {
             let report = session::latest_crash_report(&dirs.data, saved_at_ms);
             state.set_recovered_visible(true);
-            state.set_recovered_work(recovered_work);
+            // Only when a project actually came back (an empty session makes
+            // the browser show instead).
+            state.set_recovered_work(recovered_work && !startup_browser);
             state.set_crash_report_available(report.is_some());
             if let Some(path) = report {
                 state.on_show_crash_report(move || {
@@ -328,9 +336,12 @@ impl EditorController {
             status_since: None,
             drag: None,
             drag_from: None,
+            drag_live: false,
             shifted: None,
             transition_drag: None,
             collage_shown: None,
+            clipboard: Vec::new(),
+            clipboard_media: Vec::new(),
             trim: None,
             export: None,
             last_export: None,
@@ -391,6 +402,8 @@ impl EditorController {
         on!(on_redo, |i| i.redo());
         on!(on_duration_changed, |i, secs| i.set_duration(secs));
         on!(on_fit_changed, |i, idx| i.set_fit(idx));
+        on!(on_transition_duration_changed, |i, secs| i
+            .set_transition_duration(secs));
         on!(on_transition_changed, |i, idx, secs| i
             .set_transition(idx, secs));
         on!(on_rotate_selected, |i| i.rotate_selected());
@@ -460,7 +473,12 @@ impl EditorController {
             let target = Rc::clone(&inner);
             pw.on_close_window(move || run_or_defer(&target, Inner::close_project_settings));
             let target = Rc::clone(&inner);
+            let weak = pw.as_weak();
             pw.window().on_close_requested(move || {
+                // A typed title is kept, as with every other way of closing.
+                if let Some(pw) = weak.upgrade() {
+                    pw.invoke_commit();
+                }
                 if let Ok(i) = target.try_borrow() {
                     i.release_project_settings();
                 }
@@ -502,6 +520,7 @@ impl EditorController {
             let closing = Rc::clone(&inner);
             ew.window().on_close_requested(move || {
                 if let Ok(mut i) = closing.try_borrow_mut() {
+                    i.release_export_window();
                     i.export_window_visible = false;
                 }
                 slint::CloseRequestResponse::HideWindow
@@ -512,17 +531,23 @@ impl EditorController {
         {
             let closing = Rc::clone(&inner);
             window.window().on_close_requested(move || {
-                if let Ok(mut i) = closing.try_borrow_mut() {
-                    i.close_export();
-                }
-                let _ = slint::quit_event_loop();
-                slint::CloseRequestResponse::HideWindow
+                // Quits unless an export runs; then the question decides.
+                run_or_defer(&closing, Inner::request_quit);
+                slint::CloseRequestResponse::KeepWindowShown
             });
         }
+        {
+            let quitting = Rc::clone(&inner);
+            window.on_quit(move || run_or_defer(&quitting, Inner::request_quit));
+        }
+        on!(on_quit_cancel_export, |i| i.quit_cancel_export());
         on!(on_add_text, |i| i.add_text());
         on!(on_text_lane_focus_entered, |i| i.text_lane_focus_entered());
-        on!(on_text_lane_navigate, |i, forward| i
-            .text_lane_navigate(forward));
+        on!(on_text_lane_navigate, |i, forward, mode| i
+            .text_lane_navigate(forward, mode));
+        on!(on_text_lane_shift_time, |i, frames| i
+            .text_shift_time(frames));
+        on!(on_text_select_all, |i| i.text_select_all());
         on!(on_text_lane_activate, |i| i.text_lane_activate());
         on!(
             on_text_lane_pressed,
@@ -535,6 +560,35 @@ impl EditorController {
             .text_lane_context(idx, x, lane));
         on!(on_text_lane_add_here, |i| i.text_lane_add_here());
         on!(on_clip_context, |i, idx| i.clip_context(idx));
+        on!(on_trim_typed, |i, start, end| i.trim_typed(&start, &end));
+        on!(on_cut_clips, |i| i.cut_clips());
+        on!(on_copy_clips, |i| {
+            i.copy_clips();
+        });
+        on!(on_paste_clips, |i| i.paste_clips());
+        on!(on_sort_clips_by_date, |i| {
+            let indices = i.targets();
+            if let Some(cmd) = editor_view::sort_by_date(&i.project, &indices) {
+                i.apply(cmd);
+                i.preview_dirty = true;
+            }
+        });
+        on!(on_reverse_clips, |i| {
+            let indices = i.targets();
+            if let Some(cmd) = editor_view::reverse_order(i.project.clips.len(), &indices) {
+                i.apply(cmd);
+                i.preview_dirty = true;
+            }
+        });
+        on!(on_text_start_typed, |i, text| i.text_start_typed(&text));
+        on!(on_strip_menu_key, |i| {
+            let focus = i
+                .selection
+                .focus_index(&i.project.clips)
+                .and_then(|f| i32::try_from(f).ok())
+                .unwrap_or(-1);
+            i.clip_context(focus);
+        });
         on!(on_remove_gaps, |i| i.remove_gaps());
         on!(on_text_lane_shift, |i, delta| i.text_lane_shift(delta));
         on!(on_text_released, |i| i.text_released());
@@ -569,6 +623,10 @@ impl EditorController {
         on!(on_text_enter_changed, |i, idx, secs| i
             .text_enter(idx, secs));
         on!(on_text_exit_changed, |i, idx, secs| i.text_exit(idx, secs));
+        on!(on_text_enter_duration_changed, |i, secs| i
+            .text_enter_duration(secs));
+        on!(on_text_exit_duration_changed, |i, secs| i
+            .text_exit_duration(secs));
         on!(on_title_background_changed, |i, idx| i
             .title_background_changed(idx));
         on!(on_add_opening_title, |i| i.add_title(false));
@@ -633,6 +691,12 @@ impl EditorController {
     pub(crate) fn add_to_collage_handle(&self) -> crate::library_ui::CollageDropHook {
         let inner = Rc::clone(&self.inner);
         Rc::new(move |ids, at| run_or_defer(&inner, move |i| i.add_to_selected_collage(&ids, at)))
+    }
+
+    /// Library "Show in timeline": select the clips using the items.
+    pub(crate) fn show_in_timeline_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
+        let inner = Rc::clone(&self.inner);
+        Rc::new(move |ids| run_or_defer(&inner, move |i| i.show_in_timeline(&ids)))
     }
 
     /// Library drag over the collage canvas (highlight on / off).
@@ -713,8 +777,7 @@ impl EditorController {
             deleted: Rc::new(move |path| {
                 run_or_defer(&forget, move |i| {
                     if i.project_path.as_deref() == Some(path.as_path()) {
-                        i.project_path = None;
-                        i.new_project();
+                        i.discard_project();
                     }
                 });
             }),
@@ -766,6 +829,8 @@ impl Inner {
     // ----- commands -------------------------------------------------------
 
     fn apply(&mut self, command: Command) {
+        // Texts moved in time anchor to what they sit on now.
+        let command = crate::text_view::reanchor_moved(&self.project.texts, command);
         match self.history.apply(&mut self.project, command) {
             Ok(()) => {
                 self.selection.retain_existing(&self.project.clips);
@@ -779,11 +844,7 @@ impl Inner {
 
     /// Indices a bulk edit applies to: the selection, or every clip.
     fn targets(&self) -> Vec<usize> {
-        if self.selection.is_empty() {
-            (0..self.project.clips.len()).collect()
-        } else {
-            self.selection.indices(&self.project.clips)
-        }
+        self.selection.indices(&self.project.clips)
     }
 
     /// Library fixes for media of the open project: refreshed references
@@ -805,6 +866,29 @@ impl Inner {
             self.apply(Command::UpdateMedia { refs });
             self.preview_dirty = true;
         }
+    }
+
+    /// Selects every clip that shows one of `ids` (collage cells too),
+    /// moves the playhead to the first and scrolls it into view.
+    fn show_in_timeline(&mut self, ids: &[MediaId]) {
+        let hits = editor_view::clips_using(&self.project.clips, ids);
+        let Some(&first) = hits.first() else {
+            return;
+        };
+        self.leave_music();
+        self.leave_texts();
+        self.selection.clear();
+        self.selection
+            .ids
+            .extend(hits.iter().map(|&i| self.project.clips[i].id));
+        self.selection.anchor = Some(self.project.clips[first].id);
+        self.selection.focus = Some(self.project.clips[first].id);
+        if let Some(p) = clipforge_core::timeline::placements(&self.project.clips).get(first) {
+            self.playhead = p.start;
+        }
+        self.preview_dirty = true;
+        self.sync_timeline();
+        self.reveal_focused_clip();
     }
 
     /// Tells the library which media the project uses.
@@ -1040,6 +1124,7 @@ impl Inner {
     }
 
     fn strip_focus_entered(&mut self) {
+        self.set_preview_focused(false);
         if self.selection.focus_index(&self.project.clips).is_none()
             && let Some(i) = self.entry_clip()
         {
@@ -1121,6 +1206,73 @@ impl Inner {
         self.sync_timeline();
     }
 
+    /// Ctrl/Cmd+C: the selected clips (and their media) to the clipboard.
+    /// Returns whether anything was copied.
+    fn copy_clips(&mut self) -> bool {
+        let indices = self.targets();
+        if indices.is_empty() {
+            return false;
+        }
+        self.clipboard = indices
+            .iter()
+            .map(|&i| self.project.clips[i].clone())
+            .collect();
+        self.clipboard_media = self
+            .clipboard
+            .iter()
+            .flat_map(clipforge_core::Clip::media_ids)
+            .filter_map(|id| self.project.media.get(&id).cloned())
+            .collect();
+        if let Some(w) = self.state() {
+            w.global::<EditorState>().set_can_paste_clips(true);
+        }
+        true
+    }
+
+    /// Ctrl/Cmd+X: copy, then remove (one undo step).
+    fn cut_clips(&mut self) {
+        if self.copy_clips() {
+            self.delete_selected();
+        }
+    }
+
+    /// Ctrl/Cmd+V: copies of the clipboard after the selection (or the clip
+    /// under the playhead), selected; one undo step.
+    fn paste_clips(&mut self) {
+        if self.clipboard.is_empty() {
+            return;
+        }
+        let at = editor_view::paste_index(&self.project.clips, &self.targets(), self.playhead);
+        let clips: Vec<clipforge_core::Clip> = self
+            .clipboard
+            .iter()
+            .enumerate()
+            .map(|(k, c)| {
+                let mut c = c.duplicate();
+                if k == 0 {
+                    c.offset = None;
+                }
+                c
+            })
+            .collect();
+        let ids: Vec<_> = clips.iter().map(|c| c.id).collect();
+        self.apply(Command::InsertClips {
+            entries: clips
+                .into_iter()
+                .enumerate()
+                .map(|(k, c)| (at + k, c))
+                .collect(),
+            media: self.clipboard_media.clone(),
+        });
+        self.selection.clear();
+        self.selection.ids.extend(ids.iter().copied());
+        self.selection.anchor = ids.first().copied();
+        self.selection.focus = ids.first().copied();
+        self.preview_dirty = true;
+        self.sync_timeline();
+        self.reveal_focused_clip();
+    }
+
     fn delete_selected(&mut self) {
         if self.music_selected {
             self.remove_all_songs();
@@ -1158,6 +1310,46 @@ impl Inner {
         }
     }
 
+    /// Typed trim points of the one selected video; anything unreadable or
+    /// out of the video puts the old values back.
+    fn trim_typed(&mut self, start: &str, end: &str) {
+        let targets = self.targets();
+        let [index] = targets.as_slice() else { return };
+        let clip = &self.project.clips[*index];
+        let clipforge_core::ClipSource::Video {
+            in_point,
+            out_point,
+        } = clip.source
+        else {
+            return;
+        };
+        let (Some(a), Some(b)) = (format::parse_time(start), format::parse_time(end)) else {
+            self.sync_inspector();
+            return;
+        };
+        if (a, b) == (in_point, out_point) {
+            self.sync_inspector();
+            return;
+        }
+        let natural = self
+            .project
+            .media
+            .get(&clip.media)
+            .and_then(|m| m.duration)
+            .unwrap_or(out_point);
+        let b = b.min(natural);
+        if b - a < editor_view::MIN_TRIM {
+            self.sync_inspector();
+            return;
+        }
+        self.apply(Command::SetTrim {
+            index: *index,
+            in_point: a,
+            out_point: b,
+        });
+        self.preview_dirty = true;
+    }
+
     fn set_duration(&mut self, secs: f32) {
         let indices: Vec<usize> = self
             .targets()
@@ -1168,16 +1360,7 @@ impl Inner {
             return;
         }
         let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.1)));
-        // Also remember as the default for newly added photos when applied to all.
-        let mut commands = vec![Command::SetPhotoDuration { indices, duration }];
-        if self.selection.is_empty() {
-            let settings = ProjectSettings {
-                default_photo_duration: duration,
-                ..self.project.settings.clone()
-            };
-            commands.push(Command::SetSettings { settings });
-        }
-        self.apply(Command::Batch { commands });
+        self.apply(Command::SetPhotoDuration { indices, duration });
         self.preview_dirty = true;
     }
 
@@ -1187,16 +1370,7 @@ impl Inner {
         if indices.is_empty() {
             return;
         }
-        let mut commands = vec![Command::SetFit { indices, fit }];
-        if self.selection.is_empty() {
-            commands.push(Command::SetSettings {
-                settings: ProjectSettings {
-                    default_fit: fit,
-                    ..self.project.settings.clone()
-                },
-            });
-        }
-        self.apply(Command::Batch { commands });
+        self.apply(Command::SetFit { indices, fit });
         self.preview_dirty = true;
     }
 
@@ -1210,19 +1384,22 @@ impl Inner {
         if indices.is_empty() {
             return;
         }
-        let mut commands = vec![Command::SetTransition {
+        self.apply(Command::SetTransition {
             indices,
             transition,
-        }];
-        if self.selection.is_empty() {
-            commands.push(Command::SetSettings {
-                settings: ProjectSettings {
-                    default_transition: transition,
-                    ..self.project.settings.clone()
-                },
-            });
+        });
+        self.preview_dirty = true;
+    }
+
+    /// The transition length slider: every target keeps its own kind.
+    fn set_transition_duration(&mut self, secs: f32) {
+        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.1)));
+        let entries =
+            editor_view::transition_durations(&self.project.clips, &self.targets(), duration);
+        if entries.is_empty() {
+            return;
         }
-        self.apply(Command::Batch { commands });
+        self.apply(Command::SetTransitionEach { entries });
         self.preview_dirty = true;
     }
 
@@ -1230,22 +1407,10 @@ impl Inner {
         let motion = clipforge_core::Motion::from_index(usize::try_from(idx).unwrap_or(0));
         let targets = self.targets();
         let indices = editor_view::photo_targets(&self.project, &targets);
-        let mut commands = Vec::new();
-        if !indices.is_empty() {
-            commands.push(Command::SetMotion { indices, motion });
-        }
-        if self.selection.is_empty() {
-            commands.push(Command::SetSettings {
-                settings: ProjectSettings {
-                    default_motion: motion,
-                    ..self.project.settings.clone()
-                },
-            });
-        }
-        if commands.is_empty() {
+        if indices.is_empty() {
             return;
         }
-        self.apply(Command::Batch { commands });
+        self.apply(Command::SetMotion { indices, motion });
         self.preview_dirty = true;
     }
 
@@ -1624,6 +1789,23 @@ impl Inner {
     fn sync_inspector(&self) {
         let Some(w) = self.state() else { return };
         let s = w.global::<EditorState>();
+        // One video selected: its trim points as editable times.
+        let targets = self.targets();
+        let trim = match targets.as_slice() {
+            [i] => match self.project.clips[*i].source {
+                clipforge_core::ClipSource::Video {
+                    in_point,
+                    out_point,
+                } => Some((in_point, out_point)),
+                _ => None,
+            },
+            _ => None,
+        };
+        s.set_trim_visible(trim.is_some());
+        if let Some((a, b)) = trim {
+            s.set_trim_in_text(format::time_field(a).into());
+            s.set_trim_out_text(format::time_field(b).into());
+        }
         // Show the first target's values (or the defaults).
         let first = self
             .targets()
@@ -1689,8 +1871,6 @@ impl Inner {
         };
         s.set_project_title(title.into());
         self.sync_project_settings();
-        // Saved automatically (ADR-0014): no "unsaved" dot.
-        s.set_dirty(false);
         s.set_can_undo(self.history.can_undo());
         s.set_can_redo(self.history.can_redo());
         self.export_refresh();

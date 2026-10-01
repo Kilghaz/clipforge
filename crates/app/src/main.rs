@@ -206,9 +206,6 @@ fn main() -> Result<()> {
             }
         });
     }
-    window.on_quit(|| {
-        let _ = slint::quit_event_loop();
-    });
     let workers =
         std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1).max(2));
     // Reading the installed fonts takes a moment; do it while the window
@@ -301,6 +298,7 @@ fn main() -> Result<()> {
         editor_controller.drop_insert_handle(),
     );
     library_controller.connect_media_fixed(editor_controller.media_fixed_handle());
+    library_controller.connect_show_in_timeline(editor_controller.show_in_timeline_handle());
     library_controller.connect_collage(
         editor_controller.add_as_collage_handle(),
         editor_controller.add_to_collage_handle(),
@@ -315,10 +313,11 @@ fn main() -> Result<()> {
         Arc::clone(&library_for_projects),
         editor_controller.project_handles(),
     );
+    let mut browser_at_start = None;
     if let Some(pc) = &projects_controller {
         editor_controller.connect_browser(pc.show_handle());
         if editor_controller.wants_browser_at_start() {
-            pc.show();
+            browser_at_start = Some(pc.show_handle());
         }
     }
     // `clipforge <project>`: Windows "Open with", shortcuts, the command line.
@@ -335,6 +334,11 @@ fn main() -> Result<()> {
 
     window.show()?;
     window_chrome::dark_title_bar(window.window());
+    // The browser opens once the main window exists, so it can be owned by
+    // it (and does not open behind it).
+    if let Some(show) = browser_at_start {
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || show());
+    }
     slint::run_event_loop()?;
     let _ = window.hide();
     editor_controller.flush_autosave();

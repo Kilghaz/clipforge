@@ -36,6 +36,30 @@ pub(crate) fn duration(t: Ticks) -> String {
     }
 }
 
+/// A time for an editable field, to the hundredth of a second: `1:02.50`.
+#[must_use]
+pub(crate) fn time_field(t: Ticks) -> String {
+    let cs = (t.as_seconds_f64() * 100.0).round().max(0.0) as i64;
+    format!("{}:{:02}.{:02}", cs / 6000, cs / 100 % 60, cs % 100)
+}
+
+/// What a user typed into a time field: seconds (`12.5`, `12,5`) or
+/// minutes and seconds (`1:02.5`). `None` for anything else or a negative
+/// time.
+#[must_use]
+pub(crate) fn parse_time(text: &str) -> Option<Ticks> {
+    let text = text.trim().replace(',', ".");
+    let (minutes, seconds, colon) = match text.split_once(':') {
+        Some((m, s)) => (m.trim().parse::<u32>().ok()?, s.trim(), true),
+        None => (0, text.as_str(), false),
+    };
+    let seconds: f64 = seconds.parse().ok()?;
+    if !seconds.is_finite() || seconds < 0.0 || (colon && seconds >= 60.0) {
+        return None;
+    }
+    Some(Ticks::from_seconds_f64(f64::from(minutes) * 60.0 + seconds))
+}
+
 /// `2024-05-01 10:00` in UTC. Locale-aware formatting is a later step.
 #[must_use]
 pub(crate) fn date_time_utc(unix_ms: i64) -> String {
@@ -142,5 +166,26 @@ mod tests {
         }
         assert_eq!(unix_ms_utc(2024, 5, 1, 10, 0), 1_714_557_600_000);
         assert_eq!(date_utc(1_714_557_600_000), "2024-05-01");
+    }
+
+    #[test]
+    fn time_fields_round_trip_and_accept_both_decimal_marks() {
+        assert_eq!(time_field(Ticks::from_millis(62_500)), "1:02.50");
+        assert_eq!(time_field(Ticks::ZERO), "0:00.00");
+        let ms = |v| Some(Ticks::from_millis(v));
+        assert_eq!(parse_time("1:02.50"), ms(62_500));
+        assert_eq!(parse_time(" 12,5 "), ms(12_500));
+        assert_eq!(parse_time("3"), ms(3_000));
+        assert_eq!(
+            parse_time("0:75"),
+            None,
+            "seconds after a colon stay below 60"
+        );
+        assert_eq!(parse_time("-1"), None);
+        assert_eq!(parse_time("abc"), None);
+        assert_eq!(
+            parse_time(&time_field(Ticks::from_millis(4_250))),
+            ms(4_250)
+        );
     }
 }

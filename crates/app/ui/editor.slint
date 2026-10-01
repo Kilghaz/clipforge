@@ -1,4 +1,4 @@
-import { Button, ComboBox, Switch, Slider, ProgressIndicator, ScrollView, TextEdit, SpinBox } from "std-widgets.slint";
+import { Button, ComboBox, Switch, Slider, ProgressIndicator, ScrollView, TextEdit, SpinBox, LineEdit } from "std-widgets.slint";
 // The bundled text fonts, so the inline editor shows the same letters as
 // the rendered video (docs/ux/decisions/m5b-text-track.md).
 import "../../../assets/fonts/InterVariable.ttf";
@@ -187,7 +187,6 @@ export global EditorState {
 
     // Project
     in-out property <string> project-title;
-    in-out property <bool> dirty;
     in-out property <bool> can-undo;
     in-out property <bool> can-redo;
     in-out property <int> aspect-index;
@@ -235,6 +234,8 @@ export global EditorState {
     callback duration-changed(float);
     callback fit-changed(int);
     callback transition-changed(int, float);
+    /// The transition length slider: each clip keeps its own kind.
+    callback transition-duration-changed(float);
     callback motion-changed(int);
     callback shuffle-motion();
     callback rotate-selected();
@@ -269,7 +270,16 @@ export global EditorState {
     callback add-text();
     /// Keyboard on the text lane: Tab entered, ←/→, Enter / Space.
     callback text-lane-focus-entered();
-    callback text-lane-navigate(bool);
+    /// ↑/↓ on the text lane: previous / next text; mode 0 selects it, 1
+    /// extends the selection, 2 moves the focus only (as on the clips).
+    callback text-lane-navigate(bool, int);
+    /// Alt+←/→ on the text lane: the selected texts move in time by frames.
+    callback text-lane-shift-time(int);
+    /// Ctrl/Cmd+A on the text lane.
+    callback text-select-all();
+    /// The preview has the keyboard (a text was pressed there): arrows
+    /// nudge selected texts in the frame; elsewhere they step frames.
+    in-out property <bool> preview-focused;
     callback text-lane-activate();
     /// Lane press: text index, shift, ctrl/cmd, part (0 body, 1 left edge, 2 right edge), strip x.
     // Press / drag on the text track: index, modifiers, handle, x and the
@@ -281,6 +291,29 @@ export global EditorState {
     callback text-lane-context(int, float, int);
     // Right-click on the clip track (clip index or -1).
     callback clip-context(int);
+    /// The Menu key on the strip: the focused clip's menu.
+    callback strip-menu-key();
+    /// Clip clipboard (Ctrl/Cmd+X / C / V with the editor focused).
+    callback cut-clips();
+    callback copy-clips();
+    callback paste-clips();
+    in-out property <bool> can-paste-clips;
+    /// Selected clips in capture order / reversed, within their places.
+    callback sort-clips-by-date();
+    callback reverse-clips();
+    /// A drag on the strip (clip, edge, transition, text) is in progress,
+    /// the pointer at this window x: near the strip's edges it scrolls.
+    in-out property <float> drag-pointer-x;
+    in-out property <bool> drag-pointer-active;
+    /// Exactly one video selected: its trim points as editable times.
+    in-out property <bool> trim-visible;
+    in-out property <string> trim-in-text;
+    in-out property <string> trim-out-text;
+    /// Typed trim points (start, end in the video); the app parses them.
+    callback trim-typed(string, string);
+    /// The selected texts' start on the timeline, editable.
+    in-out property <string> text-start-text;
+    callback text-start-typed(string);
     in-out property <int> menu-clip-index: -1;
     in-out property <bool> menu-can-remove-gaps;
     /// The clip selection has gaps between its clips (timeline bar button).
@@ -321,6 +354,9 @@ export global EditorState {
     callback text-duration-changed(float);
     callback text-enter-changed(int, float);
     callback text-exit-changed(int, float);
+    /// Animation length sliders: each text keeps its own animation.
+    callback text-enter-duration-changed(float);
+    callback text-exit-duration-changed(float);
     callback title-background-changed(int);
     callback add-opening-title();
     callback add-closing-card();
@@ -357,6 +393,9 @@ export global EditorState {
     callback collage-drop(int, float, float);
     callback collage-spacing-changed(int);
     callback collage-background-changed(int);
+    /// Quitting while an export runs: the question is open.
+    in-out property <bool> quit-confirm-open;
+    callback quit-cancel-export();
     callback make-collage();
     callback split-collage();
     /// "Add collage": an empty collage after the clip under the playhead.
@@ -401,9 +440,9 @@ export component ClipView inherits Rectangle {
                 root.pressed-any();
                 EditorState.clip-pressed(root.item.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta);
             } else if e.kind == PointerEventKind.move && self.pressed {
-                EditorState.clip-dragged(root.item.x + self.mouse-x / 1px, e.modifiers.alt);
+                EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.clip-dragged(root.item.x + self.mouse-x / 1px, e.modifiers.alt);
             } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                EditorState.clip-released(root.item.x + self.mouse-x / 1px, e.modifiers.alt);
+                EditorState.drag-pointer-active = false; EditorState.clip-released(root.item.x + self.mouse-x / 1px, e.modifiers.alt);
             }
         }
     }
@@ -515,9 +554,9 @@ export component ClipView inherits Rectangle {
         pointer-event(e) => {
             if e.kind == PointerEventKind.down { root.pressed-any(); }
             if e.kind == PointerEventKind.move && self.pressed {
-                EditorState.trim-dragged(root.item.index, true, root.item.x + self.mouse-x / 1px);
+                EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.trim-dragged(root.item.index, true, root.item.x + self.mouse-x / 1px);
             } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                EditorState.trim-released(root.item.index, true, root.item.x + self.mouse-x / 1px);
+                EditorState.drag-pointer-active = false; EditorState.trim-released(root.item.index, true, root.item.x + self.mouse-x / 1px);
             }
         }
         Rectangle { width: 4px; height: parent.height; x: 0; background: Theme.text; opacity: root.hovered || root.item.selected ? 0.7 : 0.25; animate opacity { duration: Theme.motion-fast; } }
@@ -529,9 +568,9 @@ export component ClipView inherits Rectangle {
         pointer-event(e) => {
             if e.kind == PointerEventKind.down { root.pressed-any(); }
             if e.kind == PointerEventKind.move && self.pressed {
-                EditorState.trim-dragged(root.item.index, false, root.item.x + (self.x + self.mouse-x) / 1px);
+                EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.trim-dragged(root.item.index, false, root.item.x + (self.x + self.mouse-x) / 1px);
             } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                EditorState.trim-released(root.item.index, false, root.item.x + (self.x + self.mouse-x) / 1px);
+                EditorState.drag-pointer-active = false; EditorState.trim-released(root.item.index, false, root.item.x + (self.x + self.mouse-x) / 1px);
             }
         }
         Rectangle { width: 4px; height: parent.height; x: parent.width - 4px; background: Theme.text; opacity: root.hovered || root.item.selected ? 0.7 : 0.25; animate opacity { duration: Theme.motion-fast; } }
@@ -547,9 +586,9 @@ export component ClipView inherits Rectangle {
         pointer-event(e) => {
             if e.kind == PointerEventKind.down { root.pressed-any(); }
             if e.kind == PointerEventKind.move && self.pressed {
-                EditorState.transition-dragged(root.item.index, root.item.x + (self.x + self.mouse-x) / 1px);
+                EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.transition-dragged(root.item.index, root.item.x + (self.x + self.mouse-x) / 1px);
             } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                EditorState.transition-released(root.item.index, root.item.x + (self.x + self.mouse-x) / 1px);
+                EditorState.drag-pointer-active = false; EditorState.transition-released(root.item.index, root.item.x + (self.x + self.mouse-x) / 1px);
             }
         }
     }
@@ -596,6 +635,9 @@ export component TextLane inherits Rectangle {
     in property <length> viewport-width;
     /// Draw the keyboard focus ring on the focused block.
     in property <bool> show-focus;
+    /// A press on a text block (the lane takes the keyboard, as the strip
+    /// does for clips).
+    callback pressed-any();
     height: root.rows * root.row-height;
     background: Theme.surface-pane;
     border-radius: Theme.radius-m;
@@ -687,12 +729,13 @@ export component TextLane inherits Rectangle {
                     EditorState.text-lane-context(b.index, b.x + self.mouse-x / 1px, b.row);
                     lane-menu.show({ x: b.x * 1px + self.mouse-x, y: b.row * root.row-height + self.mouse-y });
                 } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.pressed-any();
                     EditorState.text-lane-pressed(b.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta, 0, b.x + self.mouse-x / 1px, b.row);
                 } else if e.kind == PointerEventKind.move && self.pressed {
                     // The lane under the pointer (rows are row-height tall).
-                    EditorState.text-lane-dragged(b.x + self.mouse-x / 1px, floor((b.row * root.row-height + 2px + self.mouse-y) / root.row-height));
+                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.text-lane-dragged(b.x + self.mouse-x / 1px, floor((b.row * root.row-height + 2px + self.mouse-y) / root.row-height));
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                    EditorState.text-released();
+                    EditorState.drag-pointer-active = false; EditorState.text-released();
                 }
             }
         }
@@ -702,11 +745,12 @@ export component TextLane inherits Rectangle {
             mouse-cursor: col-resize;
             pointer-event(e) => {
                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.pressed-any();
                     EditorState.text-lane-pressed(b.index, false, false, edge + 1, b.x + self.x / 1px + self.mouse-x / 1px, b.row);
                 } else if e.kind == PointerEventKind.move && self.pressed {
-                    EditorState.text-lane-dragged(b.x + self.x / 1px + self.mouse-x / 1px, b.row);
+                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.text-lane-dragged(b.x + self.x / 1px + self.mouse-x / 1px, b.row);
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                    EditorState.text-released();
+                    EditorState.drag-pointer-active = false; EditorState.text-released();
                 }
             }
             if b.selected || body.has-hover : Rectangle {
@@ -758,7 +802,7 @@ component TextHandle inherits Rectangle {
             } else if e.kind == PointerEventKind.move && self.pressed {
                 EditorState.preview-text-dragged((root.box-x + root.x + self.x + self.mouse-x) / root.pic-w, (root.box-y + root.y + self.y + self.mouse-y) / root.pic-h);
             } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                EditorState.text-released();
+                EditorState.drag-pointer-active = false; EditorState.text-released();
             }
         }
     }
@@ -822,7 +866,7 @@ export component TextOverlay inherits Rectangle {
                 } else if e.kind == PointerEventKind.move && self.pressed {
                     EditorState.preview-text-dragged((parent.x - root.pic-x + self.mouse-x) / root.pic-w, (parent.y - root.pic-y + self.mouse-y) / root.pic-h);
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                    EditorState.text-released();
+                    EditorState.drag-pointer-active = false; EditorState.text-released();
                 }
             }
         }
@@ -1057,13 +1101,49 @@ export component TimelineStrip inherits Rectangle {
     property <length> clip-height: 100px;
     property <length> lane-top: self.clip-top + self.clip-height + Theme.space-xs;
     property <length> lane-height: Theme.bar-height;
-    // One tick per second; a label every `label-step` seconds so
-    // labels never crowd at low zoom.
-    property <int> label-step: EditorState.pixels-per-second >= 80 ? 1 : (EditorState.pixels-per-second >= 40 ? 2 : (EditorState.pixels-per-second >= 20 ? 5 : 10));
+    // A tick every `tick-step` seconds (one at normal zoom, coarser when
+    // zoomed far out for long shows) and a label every `label-step`
+    // seconds (a multiple of it), so neither crowds at any zoom.
+    property <float> pps: EditorState.pixels-per-second;
+    property <int> tick-step: self.pps >= 10 ? 1 : (self.pps >= 4 ? 5 : (self.pps >= 1.5 ? 15 : 60));
+    property <int> label-step: self.pps >= 80 ? 1 : (self.pps >= 40 ? 2 : (self.pps >= 20 ? 5 : (self.pps >= 10 ? 10 : (self.pps >= 4 ? 30 : (self.pps >= 1.5 ? 60 : 300)))));
     // Only the ticks in view exist (a one-hour show would otherwise make
-    // 7 200 ruler elements): the first visible second and how many fit.
-    property <int> first-tick: max(0, floor(-flick.content-x / (EditorState.pixels-per-second * 1px)) - 1);
-    property <int> tick-count: ceil(flick.width / (EditorState.pixels-per-second * 1px)) + 3;
+    // thousands of ruler elements): the first visible tick and how many fit.
+    property <int> first-tick: max(0, floor(-flick.content-x / (self.pps * self.tick-step * 1px)) - 1);
+    property <int> tick-count: ceil(flick.width / (self.pps * self.tick-step * 1px)) + 3;
+    // Drags near the left or right edge scroll the strip (long shows):
+    // clips, edges, transitions, texts, and library items over the strip.
+    property <float> edge-pointer: EditorState.drag-pointer-active ? EditorState.drag-pointer-x
+        : (Shell.drag-active && Shell.drag-over-timeline ? Shell.drag-x / 1px : -1);
+    property <length> edge-zone: 48px;
+    property <float> edge-speed: self.edge-pointer < 0 ? 0
+        : self.edge-pointer * 1px < self.absolute-position.x + self.edge-zone ? -(1 - (self.edge-pointer * 1px - self.absolute-position.x) / self.edge-zone)
+        : self.edge-pointer * 1px > self.absolute-position.x + self.width - self.edge-zone ? 1 - (self.absolute-position.x + self.width - self.edge-pointer * 1px) / self.edge-zone
+        : 0;
+    edge-timer := Timer {
+        interval: 16ms;
+        running: root.edge-speed != 0;
+        triggered => {
+            flick.content-x = max(flick.width - flick.content-width, min(0px, flick.content-x - clamp(root.edge-speed, -1, 1) * 24px));
+        }
+    }
+    /// Zoom to show the whole slideshow in the visible width.
+    public function zoom-to-fit() {
+        let seconds = max(1, (EditorState.strip-width - 8) / EditorState.pixels-per-second);
+        let new = clamp((flick.width / 1px - 2 * Theme.space-l / 1px) / seconds, 1, 200);
+        EditorState.pixels-per-second = new;
+        EditorState.zoom-changed(new);
+        flick.content-x = 0px;
+    }
+    /// Zoom by `factor` around the middle of the view.
+    public function zoom-by(factor: float) {
+        let old = EditorState.pixels-per-second;
+        let new = clamp(old * factor, 1, 200);
+        let centre = (flick.width / 2 - flick.content-x) / 1px / old;
+        EditorState.pixels-per-second = new;
+        EditorState.zoom-changed(new);
+        flick.content-x = max(flick.width - max(EditorState.strip-width * 1px + 200px, flick.width), min(0px, flick.width / 2 - centre * new * 1px));
+    }
     height: self.lane-top + self.lane-height + Theme.space-s;
     background: Theme.surface-window;
     /// Moves keyboard focus into the strip (the editor forwards ↑/↓ here).
@@ -1093,6 +1173,13 @@ export component TimelineStrip inherits Rectangle {
     }
     property <int> focus-token: EditorState.focus-token;
     changed focus-token => { root.reveal-focused-clip(); }
+    // While playing, the strip pages along when the playhead leaves the view.
+    property <float> follow-x: EditorState.playing ? EditorState.playhead-x : -1;
+    changed follow-x => {
+        if root.follow-x >= 0 && (root.follow-x * 1px > -flick.content-x + flick.width - Theme.space-xxl || root.follow-x * 1px < -flick.content-x) {
+            flick.content-x = max(flick.width - flick.content-width, min(0px, -(root.follow-x * 1px - Theme.space-xxl)));
+        }
+    }
     strip-focus := FocusScope {
         width: parent.width;
         height: parent.height;
@@ -1107,6 +1194,12 @@ export component TimelineStrip inherits Rectangle {
         key-pressed(event) => {
             if root.nav-key(event) { return accept; }
             if event.text == Key.Return { EditorState.focus-visible = true; EditorState.toggle-focused-clip(); return accept; }
+            // Menu key / Shift+F10: the clip menu at the focused clip (Fluent).
+            if event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10) {
+                EditorState.strip-menu-key();
+                strip-menu.show({ x: EditorState.focus-clip-x * 1px + Theme.space-l, y: root.clip-top + Theme.space-xl });
+                return accept;
+            }
             return reject;
         }
         flick := Flickable {
@@ -1116,6 +1209,7 @@ export component TimelineStrip inherits Rectangle {
             // scrolls with the wheel or trackpad only.
             mouse-drag-pan-enabled: false;
             TouchArea {
+                property <length> press-x;
                 width: parent.content-width;
                 // A vertical wheel scrolls the timeline sideways; with
                 // Alt/Option it zooms around the pointer.
@@ -1124,7 +1218,7 @@ export component TimelineStrip inherits Rectangle {
                     if e.modifiers.alt {
                         let old = EditorState.pixels-per-second;
                         // Trackpads send many small steps: scale with the delta.
-                        let new = clamp(old * pow(1.0025, delta / 1px), 10, 200);
+                        let new = clamp(old * pow(1.0025, delta / 1px), 1, 200);
                         // The second under the pointer stays under the pointer.
                         let anchor = self.mouse-x / 1px / old;
                         let view-x = self.mouse-x + flick.content-x;
@@ -1145,9 +1239,17 @@ export component TimelineStrip inherits Rectangle {
                     if e.kind == PointerEventKind.down {
                         EditorState.focus-visible = false;
                         strip-focus.focus();
+                        self.press-x = self.mouse-x;
                     }
                     if (e.kind == PointerEventKind.down || e.kind == PointerEventKind.move) && self.pressed {
                         EditorState.scrub(self.mouse-x / 1px);
+                    }
+                    // A click (no drag) on empty space below the ruler
+                    // clears the selection; the inspector then shows its
+                    // empty state.
+                    if e.kind == PointerEventKind.up && e.button == PointerEventButton.left
+                            && abs(self.mouse-x - self.press-x) < 4px && self.mouse-y > root.ruler-height {
+                        EditorState.clear-selection();
                     }
                 }
             }
@@ -1160,7 +1262,8 @@ export component TimelineStrip inherits Rectangle {
                 background: Theme.surface-pane;
                 Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: Theme.border; }
                 for k in root.tick-count : Rectangle {
-                    property <int> i: root.first-tick + k;
+                    // The second this tick marks.
+                    property <int> i: (root.first-tick + k) * root.tick-step;
                     x: self.i * EditorState.pixels-per-second * 1px;
                     y: parent.height - self.height;
                     width: 1px;
@@ -1168,7 +1271,7 @@ export component TimelineStrip inherits Rectangle {
                     background: Theme.text-secondary;
                 }
                 for k in root.tick-count : Text {
-                    property <int> i: root.first-tick + k;
+                    property <int> i: (root.first-tick + k) * root.tick-step;
                     visible: mod(self.i, root.label-step) == 0;
                     x: self.i * EditorState.pixels-per-second * 1px + Theme.space-xs;
                     y: 2px;
@@ -1189,9 +1292,18 @@ export component TimelineStrip inherits Rectangle {
                     }
                 }
                 key-pressed(event) => {
-                    if event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                    // Same keys as the clip track (docs/ux/keyboard.md).
+                    if event.text == Key.UpArrow || event.text == Key.DownArrow {
                         EditorState.focus-visible = true;
-                        EditorState.text-lane-navigate(event.text == Key.RightArrow);
+                        EditorState.text-lane-navigate(event.text == Key.DownArrow, event.modifiers.shift ? 1 : ((event.modifiers.control || event.modifiers.meta) ? 2 : 0));
+                        return accept;
+                    }
+                    if event.modifiers.alt && (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+                        EditorState.text-lane-shift-time((event.text == Key.RightArrow ? 1 : -1) * (event.modifiers.shift ? 10 : 1));
+                        return accept;
+                    }
+                    if (event.modifiers.control || event.modifiers.meta) && (event.text == "a" || event.text == "A") {
+                        EditorState.text-select-all();
                         return accept;
                     }
                     if event.text == Key.Return || event.text == Key.Space {
@@ -1202,6 +1314,10 @@ export component TimelineStrip inherits Rectangle {
                     return reject;
                 }
                 TextLane {
+                    pressed-any => {
+                        EditorState.focus-visible = false;
+                        text-focus.focus();
+                    }
                     width: parent.width;
                     rows: EditorState.text-rows;
                     row-height: root.text-row-height;
@@ -1566,6 +1682,7 @@ export global InspectorSections {
     in-out property <bool> duration: true;
     in-out property <bool> background: true;
     in-out property <bool> audio: true;
+    in-out property <bool> trim: true;
     in-out property <bool> framing: false;
     in-out property <bool> transition: true;
     in-out property <bool> motion: false;
@@ -1589,8 +1706,21 @@ component Inspector inherits Rectangle {
     // The music inspector covers the clip inspector while the music is
     // selected; the clip inspector stays in the tree so `T` can reach the
     // transition picker.
+    // Nothing selected: the inspector explains how to get something to edit
+    // (no implicit "all clips" mode; Ctrl+A is one key away).
+    if EditorState.selected-count == 0 && !EditorState.music-selected && EditorState.text-selected-count == 0 : EmptyState {
+        width: parent.width;
+        height: parent.height;
+        icon: Icons.image-multiple;
+        title: @tr("Nothing selected");
+        description: Shell.macos
+            ? @tr("Select clips, a text or the music on the timeline to change them here. ⌘A selects all clips.")
+            : @tr("Select clips, a text or the music on the timeline to change them here. Ctrl+A selects all clips.");
+        action-text: EditorState.clip-count > 0 ? @tr("Select all clips") : "";
+        action() => { EditorState.select-all(); }
+    }
     ScrollView {
-        visible: !EditorState.music-selected && EditorState.text-selected-count == 0;
+        visible: EditorState.selected-count > 0 && !EditorState.music-selected && EditorState.text-selected-count == 0;
         // Fades in when the inspector switches back to clips.
         opacity: self.visible ? 1 : 0;
         animate opacity { duration: Theme.motion-fast; easing: ease-out; }
@@ -1603,14 +1733,10 @@ component Inspector inherits Rectangle {
                 spacing: Theme.space-xs;
                 padding-bottom: Theme.space-m;
                 Title {
-                    text: EditorState.selected-count == 0
-                        ? (EditorState.clip-count == 0 ? @tr("New clips") : @tr("All clips"))
-                        : (EditorState.selected-count == 1 ? @tr("1 clip selected") : @tr("{} clips selected", EditorState.selected-count));
+                    text: EditorState.selected-count == 1 ? @tr("1 clip selected") : @tr("{} clips selected", EditorState.selected-count);
                 }
                 Caption {
-                    text: EditorState.selected-count == 0
-                        ? (EditorState.clip-count == 0 ? @tr("Defaults for clips you add") : @tr("Nothing selected: changes apply to all {} clips", EditorState.clip-count))
-                        : @tr("Changes apply to the selection");
+                    text: @tr("Changes apply to the selection");
                     wrap: word-wrap;
                     overflow: clip;
                 }
@@ -1732,7 +1858,29 @@ component Inspector inherits Rectangle {
                     label: @tr("Volume");
                     released(v) => { EditorState.volume-changed(v); }
                 }
-                Caption { text: @tr("Drag the edges of a video clip to trim it."); wrap: word-wrap; overflow: clip; }
+            }
+            // Trim points by keyboard (dragging the clip's edges does the same).
+            if EditorState.trim-visible : AccordionSection {
+                expanded <=> InspectorSections.trim;
+                summary: EditorState.trim-in-text + " – " + EditorState.trim-out-text;
+                title: @tr("Trim");
+                SecondaryText { text: @tr("Start in the video"); }
+                trim-in := LineEdit {
+                    height: Theme.control-height;
+                    text <=> EditorState.trim-in-text;
+                    accessible-label: @tr("Start in the video");
+                    accepted(t) => { EditorState.trim-typed(t, trim-out.text); }
+                    changed has-focus => { if !self.has-focus { EditorState.trim-typed(self.text, trim-out.text); } }
+                }
+                SecondaryText { text: @tr("End in the video"); }
+                trim-out := LineEdit {
+                    height: Theme.control-height;
+                    text <=> EditorState.trim-out-text;
+                    accessible-label: @tr("End in the video");
+                    accepted(t) => { EditorState.trim-typed(trim-in.text, t); }
+                    changed has-focus => { if !self.has-focus { EditorState.trim-typed(trim-in.text, self.text); } }
+                }
+                Caption { text: @tr("Times like 1:02.50 or 3.5. Dragging the clip's edges trims it too."); wrap: word-wrap; overflow: clip; }
             }
             if !EditorState.only-title-target : AccordionSection {
                 expanded <=> InspectorSections.framing;
@@ -1771,7 +1919,7 @@ component Inspector inherits Rectangle {
                     value <=> EditorState.transition-seconds;
                     value-text: round(EditorState.transition-seconds * 10) / 10 + " s";
                     label: @tr("Transition duration");
-                    released(v) => { EditorState.transition-changed(EditorState.transition-index, v); }
+                    released(v) => { EditorState.transition-duration-changed(v); }
                 }
                 if EditorState.transition-capped && EditorState.transition-index != 0 : Caption {
                     text: @tr("Shortened where clips are too short");
@@ -1933,6 +2081,14 @@ component Inspector inherits Rectangle {
                 expanded <=> InspectorSections.timing;
                 summary: round(EditorState.text-duration * 10) / 10 + " s";
                 title: @tr("Timing");
+                SecondaryText { text: @tr("Start"); }
+                LineEdit {
+                    height: Theme.control-height;
+                    text <=> EditorState.text-start-text;
+                    accessible-label: @tr("Text start");
+                    accepted(t) => { EditorState.text-start-typed(t); }
+                    changed has-focus => { if !self.has-focus { EditorState.text-start-typed(self.text); } }
+                }
                 SecondaryText { text: @tr("Duration"); }
                 ValueSlider {
                     minimum: 0.5;
@@ -1964,7 +2120,7 @@ component Inspector inherits Rectangle {
                     value <=> EditorState.text-enter-seconds;
                     value-text: round(EditorState.text-enter-seconds * 10) / 10 + " s";
                     label: @tr("Animation in duration");
-                    released(v) => { EditorState.text-enter-changed(EditorState.text-enter-index, v); }
+                    released(v) => { EditorState.text-enter-duration-changed(v); }
                 }
             }
             AccordionSection {
@@ -1986,7 +2142,7 @@ component Inspector inherits Rectangle {
                     value <=> EditorState.text-exit-seconds;
                     value-text: round(EditorState.text-exit-seconds * 10) / 10 + " s";
                     label: @tr("Animation out duration");
-                    released(v) => { EditorState.text-exit-changed(EditorState.text-exit-index, v); }
+                    released(v) => { EditorState.text-exit-duration-changed(v); }
                 }
             }
             Divider { }
@@ -2104,6 +2260,9 @@ component Inspector inherits Rectangle {
 }
 
 export component EditorPage inherits Rectangle {
+    /// View menu: zoom the timeline.
+    public function zoom-to-fit() { strip.zoom-to-fit(); }
+    public function zoom-by(factor: float) { strip.zoom-by(factor); }
     /// Width of the preview column (window minus the library pane and the
     /// 296 px inspector), for the compact toolbar. From the window width: a
     /// binding on this page's own width would loop through its layout.
@@ -2120,20 +2279,20 @@ export component EditorPage inherits Rectangle {
             if (event.modifiers.meta || event.modifiers.control) && event.text == "y" { EditorState.redo(); return accept; }
             // ↑/↓ and Alt+←/→ work anywhere in the editor and move focus into the strip.
             // Texts selected: arrows nudge them, Enter edits in place.
-            if EditorState.text-selected-count > 0 {
+            if EditorState.text-selected-count > 0 && EditorState.preview-focused {
                 if event.text == Key.LeftArrow { EditorState.text-nudge(-1, 0, event.modifiers.shift); return accept; }
                 if event.text == Key.RightArrow { EditorState.text-nudge(1, 0, event.modifiers.shift); return accept; }
                 if event.text == Key.UpArrow { EditorState.text-nudge(0, -1, event.modifiers.shift); return accept; }
                 if event.text == Key.DownArrow { EditorState.text-nudge(0, 1, event.modifiers.shift); return accept; }
                 if event.text == Key.Return { EditorState.edit-selected-text(); return accept; }
             }
-            if (event.modifiers.meta || event.modifiers.control) && (event.text == "t" || event.text == "T") { EditorState.add-text(); return accept; }
             if strip.nav-key(event) { strip.focus-strip(); return accept; }
             if (event.modifiers.meta || event.modifiers.control) && event.text == "a" { EditorState.select-all(); return accept; }
-            if (event.modifiers.meta || event.modifiers.control) && (event.text == "d" || event.text == "D") { EditorState.duplicate-selected(); return accept; }
-            if (event.modifiers.meta || event.modifiers.control) && (event.text == "g" || event.text == "G") {
-                if event.modifiers.shift { EditorState.split-collage(); } else { EditorState.make-collage(); }
-                return accept;
+            // Clip clipboard: text fields handle these keys first.
+            if (event.modifiers.meta || event.modifiers.control) && !event.modifiers.alt {
+                if event.text == "x" || event.text == "X" { EditorState.cut-clips(); return accept; }
+                if event.text == "c" || event.text == "C" { EditorState.copy-clips(); return accept; }
+                if event.text == "v" || event.text == "V" { EditorState.paste-clips(); return accept; }
             }
             if event.text == Key.Delete || event.text == Key.Backspace { EditorState.delete-selected(); return accept; }
             if event.text == Key.Space { EditorState.toggle-play(); return accept; }
@@ -2143,8 +2302,9 @@ export component EditorPage inherits Rectangle {
             if event.text == Key.LeftArrow { EditorState.step-frames(event.modifiers.shift ? -10 : -1); return accept; }
             if event.text == Key.RightArrow { EditorState.step-frames(event.modifiers.shift ? 10 : 1); return accept; }
             if event.text == Key.Home { EditorState.scrub(0); return accept; }
-            if event.text == "t" && !event.modifiers.control && !event.modifiers.meta {
-                if EditorState.music-selected { EditorState.clear-selection(); }
+            // T: the transition picker of the selected clips (not while texts
+            // or the music are selected: the clip inspector is hidden then).
+            if event.text == "t" && !event.modifiers.control && !event.modifiers.meta && EditorState.selected-count > 0 && EditorState.text-selected-count == 0 && !EditorState.music-selected {
                 inspector.focus-transition();
                 return accept;
             }
@@ -2166,7 +2326,7 @@ export component EditorPage inherits Rectangle {
                             clicked => { Shell.library-visible = !Shell.library-visible; }
                         }
                         BodyText {
-                            text: EditorState.project-title + (EditorState.dirty ? " •" : "");
+                            text: EditorState.project-title;
                             horizontal-stretch: 1;
                             horizontal-alignment: center;
                             min-width: 0;
@@ -2330,7 +2490,7 @@ export component EditorPage inherits Rectangle {
                                 preferred-width: 120px;
                                 min-width: 64px;
                                 horizontal-stretch: 0;
-                                minimum: 10;
+                                minimum: 1;
                                 maximum: 200;
                                 value <=> EditorState.pixels-per-second;
                                 changed(v) => { EditorState.zoom-changed(v); }

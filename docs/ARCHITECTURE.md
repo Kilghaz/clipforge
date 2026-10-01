@@ -168,6 +168,21 @@ everywhere. Videos in a collage are silent: the audio mixer only mixes
 `ClipSource::Video`. Export keeps `sources::reader_limit` readers and
 stills (the two busiest neighbouring clips).
 
+## Texts follow clips (ADR-0017)
+
+Each text carries an optional `TextAnchor` (clip and offset from the
+clip's origin). `Command::apply` moves anchored texts after every step and
+records their old state in the inverse; `InsertTexts`/`SetTexts` anchor
+new or moved texts to the clip under most of their span.
+
+## Inspector and tool windows (audit 2026-09)
+
+The inspector acts on the selection only: with nothing selected it shows
+an empty state and changes nothing. Tool windows (export, project settings,
+focus point) stay above the main window (`window_chrome::keep_above_main`),
+close on Esc / Cmd/Ctrl+W after applying what was typed, and are released
+when they close. Quitting with a running export asks first.
+
 ## Data at rest
 
 - Settings: `<config>/settings.json` (atomic write).

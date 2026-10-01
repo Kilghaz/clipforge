@@ -112,6 +112,13 @@ export global LibraryState {
     /// Free cells of the collage selected in the editor (-1: none selected).
     in-out property <int> collage-room: -1;
     callback add-selection-to-collage();
+    /// The Menu key in the grid: the focused item joins the selection and
+    /// the menu learns what applies.
+    callback grid-menu-key();
+    /// Some selected item is used in the open project.
+    in-out property <bool> menu-can-show-in-timeline;
+    /// Selects the clips that use the selected items and shows them.
+    callback show-in-timeline();
     in-out property <[GridRow]> rows;
     in-out property <int> total-count;
     // 0 idle, 1 scanning, 2 importing, 3 import finished,
@@ -965,6 +972,15 @@ export component LibraryPage inherits Rectangle {
                 if event.text == Key.PageDown { root.grid-nav(7, event.modifiers); return accept; }
                 if event.text == Key.Space { LibraryState.focus-visible = true; LibraryState.grid-toggle-focused(); return accept; }
                 if event.text == Key.Return { LibraryState.grid-activate(); return accept; }
+                // Menu key / Shift+F10: the item menu at the focused row (Fluent).
+                if event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10) {
+                    LibraryState.grid-menu-key();
+                    cell-menu.show({
+                        x: lv.absolute-position.x - root.absolute-position.x + Theme.space-xl,
+                        y: lv.absolute-position.y - root.absolute-position.y + lv.content-y + (LibraryState.focused-row + 0.5) * root.row-h,
+                    });
+                    return accept;
+                }
                 return reject;
             }
             lv := ListView {
@@ -1294,6 +1310,11 @@ export component LibraryPage inherits Rectangle {
                 title: @tr("Add as collage");
                 enabled: LibraryState.menu-can-collage;
                 activated => { LibraryState.add-selection-as-collage(); }
+            }
+            MenuItem {
+                title: @tr("Show in timeline");
+                enabled: LibraryState.menu-can-show-in-timeline;
+                activated => { LibraryState.show-in-timeline(); }
             }
             MenuItem {
                 title: @tr("Add to collage");

@@ -472,6 +472,16 @@ fn default_volume() -> u16 {
     100
 }
 
+/// Where a clip's time starts for anchored texts: its start, or for a
+/// video the start of its source (front trims keep captions on their
+/// frames).
+fn clip_origin(clip: &Clip, start: Ticks) -> Ticks {
+    match clip.source {
+        ClipSource::Video { in_point, .. } => start - in_point,
+        _ => start,
+    }
+}
+
 /// Highest volume for clips and music: 100 %, the source level. Louder
 /// would only clip the audio.
 pub const MAX_VOLUME_PERCENT: u16 = 100;
@@ -941,6 +951,66 @@ impl Project {
             return Err("duplicate text ids".to_owned());
         }
         Ok(())
+    }
+
+    /// The anchor a text over `start..end` gets: the clip under most of that
+    /// time (the earlier one on a tie); `None` over gaps only.
+    #[must_use]
+    pub fn text_anchor(&self, start: Ticks, end: Ticks) -> Option<crate::text::TextAnchor> {
+        let places = crate::timeline::placements(&self.clips);
+        let mut best: Option<(Ticks, usize)> = None;
+        for p in &places {
+            let covered = p.end.min(end) - p.start.max(start);
+            if covered > Ticks::ZERO && best.is_none_or(|(b, _)| covered > b) {
+                best = Some((covered, p.index));
+            }
+        }
+        let (_, i) = best?;
+        let clip = &self.clips[i];
+        Some(crate::text::TextAnchor {
+            clip: clip.id,
+            offset: start - clip_origin(clip, places[i].start),
+        })
+    }
+
+    /// Moves every anchored text to its clip (after clips were edited) and
+    /// gives texts that now collide in a lane a free lane. Returns the texts
+    /// as they were before, for the inverse of the edit.
+    pub(crate) fn follow_text_anchors(&mut self) -> Vec<(usize, TextItem)> {
+        let places = crate::timeline::placements(&self.clips);
+        let origins: std::collections::HashMap<ClipId, Ticks> = self
+            .clips
+            .iter()
+            .zip(&places)
+            .map(|(c, p)| (c.id, clip_origin(c, p.start)))
+            .collect();
+        let mut before = Vec::new();
+        for (i, t) in self.texts.iter_mut().enumerate() {
+            let Some(a) = t.anchor else { continue };
+            let Some(origin) = origins.get(&a.clip) else {
+                continue; // the clip is gone (undo brings it back)
+            };
+            let start = (*origin + a.offset).max(Ticks::ZERO);
+            if start != t.start {
+                before.push((i, t.clone()));
+                t.start = start;
+            }
+        }
+        if before.is_empty() {
+            return before;
+        }
+        // Texts that moved into another text of their lane take a free lane.
+        let moved: Vec<usize> = before.iter().map(|(i, _)| *i).collect();
+        for &i in &moved {
+            let (lane, start, end) = (self.texts[i].lane, self.texts[i].start, self.texts[i].end());
+            if !crate::text::lane_free(&self.texts, lane, start, end, &[i]) {
+                let free = (0..crate::text::MAX_LANES)
+                    .find(|l| crate::text::lane_free(&self.texts, *l, start, end, &[i]))
+                    .unwrap_or(lane);
+                self.texts[i].lane = free;
+            }
+        }
+        before
     }
 
     /// Index of the text with `id`.

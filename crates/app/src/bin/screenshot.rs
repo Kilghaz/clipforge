@@ -82,6 +82,7 @@ const SCENES: &[&str] = &[
     "collage",
     "narrow-collage",
     "collage-empty",
+    "quit-export",
     "focus",
     "gallery",
 ];
@@ -328,12 +329,23 @@ fn populate_export(export: &ExportWindow, scene: &str) {
 
 fn render(window: &Rc<MinimalSoftwareWindow>, w: u32, h: u32, path: &Path) -> Result<()> {
     let mut pixels = vec![Rgb8Pixel::default(); (w * h) as usize];
-    for _ in 0..3 {
+    for frame in 0..3 {
         slint::platform::update_timers_and_animations();
         window.draw_if_needed(|renderer| {
             renderer.render(&mut pixels, w as usize);
         });
+        if frame == 0 {
+            // Let panel animations (sections opening, fades) finish, so the
+            // picture shows the settled state the user sees.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
     }
+    // Draw the settled frame even if nothing asked for a redraw.
+    window.request_redraw();
+    slint::platform::update_timers_and_animations();
+    window.draw_if_needed(|renderer| {
+        renderer.render(&mut pixels, w as usize);
+    });
     save_png(path, w, h, &pixels)?;
     println!("{}", path.display());
     Ok(())
@@ -576,7 +588,6 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
     ])));
     editor.set_text_rows(1);
     editor.set_can_undo(true);
-    editor.set_dirty(true);
 
     match scene {
         // Export running in the background: the toolbar status button.
@@ -723,7 +734,8 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             editor.set_crash_report_available(true);
         }
         "text" | "text-edit" => {
-            editor.set_selected_count(0);
+            // Texts and clips are never selected together.
+            deselect_clips(&editor);
             editor.set_text_selected_count(1);
             editor.set_text_content("Summer in Italy".into());
             editor.set_text_font("Playfair Display".into());
@@ -762,6 +774,8 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             }
             editor.set_strip_width(x as f32 + 100.0);
             editor.set_text_rows(2);
+            deselect_clips(&editor);
+            editor.set_text_selected_count(1);
             editor.set_text_blocks(ModelRc::new(VecModel::from(vec![
                 TextBlockView {
                     index: 0,
@@ -785,10 +799,16 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
         }
         "music" => {
             editor.set_music_selected(true);
-            editor.set_selected_count(0);
+            deselect_clips(&editor);
             editor.set_music_fade_out(3.0);
         }
         "collage" | "narrow-collage" => populate_collage(app, fixtures)?,
+        // Quitting while an export runs in the background.
+        "quit-export" => {
+            editor.set_export_status(1);
+            editor.set_export_progress(0.42);
+            editor.set_quit_confirm_open(true);
+        }
         "collage-empty" => {
             // A new empty collage, a library drag over its canvas.
             populate_collage(app, fixtures)?;
@@ -827,6 +847,18 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
         _ => {}
     }
     Ok(())
+}
+
+/// No clip selected (texts or the music are, which excludes clips).
+fn deselect_clips(editor: &EditorState<'_>) {
+    let clips = editor.get_clips();
+    for i in 0..clips.row_count() {
+        if let Some(mut c) = clips.row_data(i) {
+            c.selected = false;
+            clips.set_row_data(i, c);
+        }
+    }
+    editor.set_selected_count(0);
 }
 
 /// A selected three-picture collage: timeline card, inspector section and a
