@@ -98,6 +98,9 @@ pub(crate) fn parse_commit(c: &Commit) -> Option<Conventional> {
         rest = after;
     }
     let description = rest.strip_prefix(": ")?.trim();
+    if description.is_empty() {
+        return None;
+    }
     let footer = c.body.lines().any(|l| {
         let l = l.trim_start();
         l.starts_with("BREAKING CHANGE:") || l.starts_with("BREAKING-CHANGE:")
@@ -213,8 +216,8 @@ pub(crate) fn release_notes(commits: &[Commit], ffmpeg_version: &str) -> String 
     out
 }
 
-pub(crate) fn plan_output(previous: Option<Version>, next: Option<Version>) -> String {
-    let previous_tag = previous.map(|v| format!("v{v}")).unwrap_or_default();
+pub(crate) fn plan_output(previous_tag: Option<&str>, next: Option<Version>) -> String {
+    let previous_tag = previous_tag.unwrap_or_default();
     match next {
         Some(v) => format!(
             "release=true\nversion={v}\ntag=v{v}\nprevious_tag={previous_tag}\nprerelease={}\n",
@@ -226,10 +229,11 @@ pub(crate) fn plan_output(previous: Option<Version>, next: Option<Version>) -> S
     }
 }
 
-pub(crate) fn latest_tag(tags: &[String]) -> Option<Version> {
+/// The highest semver tag, with the tag name exactly as git lists it.
+pub(crate) fn latest_tag(tags: &[String]) -> Option<(Version, String)> {
     tags.iter()
-        .filter_map(|t| Version::parse_tag(t.trim()))
-        .max()
+        .filter_map(|t| Some((Version::parse_tag(t.trim())?, t.trim().to_string())))
+        .max_by_key(|(v, _)| *v)
 }
 
 pub(crate) fn set_workspace_version(cargo_toml: &str, version: &Version) -> Result<String> {
@@ -247,8 +251,10 @@ pub(crate) fn set_workspace_version(cargo_toml: &str, version: &Version) -> Resu
                 .is_some_and(|r| r.trim_start().starts_with('='));
         if is_version {
             done = true;
-            let eol = &line[line.trim_end_matches(['\r', '\n']).len()..];
-            out.push_str(&format!("version = \"{version}\"{eol}"));
+            let body = line.trim_end_matches(['\r', '\n']);
+            let eol = &line[body.len()..];
+            let rest = value_range(body).map_or("", |(_, end)| &body[end..]);
+            out.push_str(&format!("version = \"{version}\"{rest}{eol}"));
         } else {
             out.push_str(line);
         }
@@ -257,6 +263,13 @@ pub(crate) fn set_workspace_version(cargo_toml: &str, version: &Version) -> Resu
         bail!("no version line found in [workspace.package]");
     }
     Ok(out)
+}
+
+/// Byte range of a quoted value (first two quotes, quotes included at the end).
+fn value_range(line: &str) -> Option<(usize, usize)> {
+    let start = line.find('"')? + 1;
+    let end = start + line[start..].find('"')?;
+    Some((start, end + 1))
 }
 
 fn workspace_version(cargo_toml: &str) -> Result<Version> {
@@ -269,7 +282,7 @@ fn workspace_version(cargo_toml: &str) -> Result<Version> {
             && let Some(rest) = t.strip_prefix("version")
             && let Some(value) = rest.trim_start().strip_prefix('=')
         {
-            let v = value.trim().trim_matches('"');
+            let v = value_range(value).map_or("", |(s, e)| &value[s..e - 1]);
             return Version::parse(v).with_context(|| format!("malformed workspace version {v:?}"));
         }
     }
@@ -315,18 +328,22 @@ pub(crate) fn parse_log(log: &str) -> Vec<Commit> {
 }
 
 pub(crate) fn run(args: &[String]) -> Result<()> {
-    let notes_path = args
-        .iter()
-        .position(|a| a == "--notes")
-        .and_then(|i| args.get(i + 1))
-        .map_or("target/release-notes.md", String::as_str);
+    let mut notes_path = "target/release-notes.md";
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--notes" => notes_path = it.next().context("--notes needs a file")?,
+            other => bail!("unknown argument {other:?}"),
+        }
+    }
     let root = fixtures::workspace_root()?;
     let tags: Vec<String> = git(&root, &["tag", "--list", "v*", "--merged", "HEAD"])?
         .lines()
         .map(str::to_string)
         .collect();
-    let previous = latest_tag(&tags);
-    let range = previous.map(|v| format!("v{v}..HEAD"));
+    let latest = latest_tag(&tags);
+    let previous = latest.as_ref().map(|(v, _)| *v);
+    let range = latest.as_ref().map(|(_, t)| format!("{t}..HEAD"));
     let mut log_args = vec!["log", "--reverse", "--format=%H%x1f%P%x1f%s%x1f%b%x1e"];
     if let Some(r) = &range {
         log_args.push(r);
@@ -342,7 +359,10 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
         }
         std::fs::write(&path, release_notes(&commits, ffmpeg_bundle::VERSION))?;
     }
-    print!("{}", plan_output(previous, next));
+    print!(
+        "{}",
+        plan_output(latest.as_ref().map(|(_, t)| t.as_str()), next)
+    );
     Ok(())
 }
 
@@ -376,7 +396,7 @@ mod tests {
         let prev = prev.map(v);
         let major = prev.unwrap_or_else(|| v(ws)).major;
         let next = next_version(prev, v(ws), bump_for(commits, major));
-        plan_output(prev, next)
+        plan_output(prev.map(|v| format!("v{v}")).as_deref(), next)
     }
 
     #[test]
@@ -392,7 +412,14 @@ mod tests {
     fn breaking_bumps_minor_below_one_and_major_from_one() {
         let mut footer = c("fix: y");
         footer.body = "details\n\nBREAKING CHANGE: z".into();
-        for list in [vec![c("feat!: x")], vec![footer]] {
+        let mut hyphen = c("fix: y");
+        hyphen.body = "BREAKING-CHANGE: z".into();
+        for list in [
+            vec![c("feat!: x")],
+            vec![footer],
+            vec![hyphen],
+            vec![c("refactor!: x")],
+        ] {
             assert!(plan(Some("0.2.0"), "0.2.0", &list).contains("version=0.3.0\n"));
             assert!(plan(Some("1.4.2"), "1.4.2", &list).contains("version=2.0.0\n"));
         }
@@ -437,8 +464,10 @@ mod tests {
         d.hash = "dddddddd44".into();
         let mut e = c("docs: notes");
         e.hash = "eeeeeeee55".into();
-        let notes = release_notes(&[a, b, d, e], "9.0.2");
-        let expected = "## Features\n\n- **Breaking:** **app:** x (bbbbbbb)\n- plain (ddddddd)\n\n## Fixes\n\n- **text lane:** y (aaaaaaa)\n\n## Other\n\n- docs: notes (eeeeeee)\n\n## Bundled ffmpeg\n\nThe Windows installer bundles ffmpeg 9.0.2 (GPL-3.0, gyan.dev essentials build). Source code: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz\n";
+        let mut f = c("refactor!: big");
+        f.hash = "ffffffff66".into();
+        let notes = release_notes(&[a, b, d, e, f], "9.0.2");
+        let expected = "## Features\n\n- **Breaking:** **app:** x (bbbbbbb)\n- plain (ddddddd)\n\n## Fixes\n\n- **text lane:** y (aaaaaaa)\n\n## Other\n\n- docs: notes (eeeeeee)\n- **Breaking:** refactor!: big (fffffff)\n\n## Bundled ffmpeg\n\nThe Windows installer bundles ffmpeg 9.0.2 (GPL-3.0, gyan.dev essentials build). Source code: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz\n";
         assert_eq!(notes, expected);
     }
 
@@ -447,7 +476,10 @@ mod tests {
         let tags: Vec<String> = ["v0.2.0", "v0.10.0", "v0.9.1", "vfoo"]
             .map(String::from)
             .into();
-        assert_eq!(latest_tag(&tags), Some(v("0.10.0")));
+        assert_eq!(
+            latest_tag(&tags),
+            Some((v("0.10.0"), "v0.10.0".to_string()))
+        );
         assert_eq!(latest_tag(&[]), None);
     }
 
@@ -461,6 +493,12 @@ mod tests {
         assert_eq!(Version::parse("1.x.3"), None);
         assert_eq!(Version::parse("1.2.3.4"), None);
         assert_eq!(workspace_version(toml).unwrap(), v("0.2.0"));
+        let commented = "[workspace.package]\nversion = \"0.1.0\" # keep\n";
+        assert_eq!(workspace_version(commented).unwrap(), v("0.1.0"));
+        assert_eq!(
+            set_workspace_version(commented, &v("0.2.0")).unwrap(),
+            "[workspace.package]\nversion = \"0.2.0\" # keep\n"
+        );
     }
 
     #[test]
@@ -472,6 +510,8 @@ mod tests {
         assert!(parse_commit(&c("feat:x")).is_none());
         assert!(parse_commit(&c("Feat: x")).is_none());
         assert!(parse_commit(&c(": x")).is_none());
+        assert!(parse_commit(&c("feat: ")).is_none());
+        assert!(parse_commit(&c("feat:  ")).is_none());
     }
 
     #[test]
