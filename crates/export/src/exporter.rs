@@ -2,7 +2,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use clipforge_jobs::{CancellationToken, Cancelled};
@@ -130,7 +130,7 @@ impl Exporter {
         }
         let argv = args::build(plan, &encoder, output, audio);
         tracing::info!(encoder = encoder.name, ?output, "starting ffmpeg");
-        let mut child = Command::new(&self.ffmpeg)
+        let mut child = clipforge_media::quiet_command(&self.ffmpeg)
             .args(&argv)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -300,7 +300,7 @@ fn hardware_works(ffmpeg: &Path, encoder: &Encoder, format: crate::plan::PixelFo
 }
 
 fn run_probe(ffmpeg: &Path, argv: &[String]) -> bool {
-    let Ok(mut child) = Command::new(ffmpeg)
+    let Ok(mut child) = clipforge_media::quiet_command(ffmpeg)
         .args(argv)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

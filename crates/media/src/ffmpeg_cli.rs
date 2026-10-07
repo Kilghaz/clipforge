@@ -5,7 +5,7 @@
 //! read (HEIC/HEIF, AVIF, camera RAW previews).
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use clipforge_core::{FrameRate, Ticks};
@@ -59,7 +59,7 @@ impl FfmpegLocation {
     }
 
     fn works(&self) -> bool {
-        Command::new(&self.ffprobe)
+        crate::quiet_command(&self.ffprobe)
             .arg("-version")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -102,7 +102,7 @@ impl FfmpegCli {
             .and_then(|s| s.to_str())
             .unwrap_or("ffmpeg")
             .to_owned();
-        let mut cmd = Command::new(program);
+        let mut cmd = crate::quiet_command(program);
         cmd.args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
