@@ -65,6 +65,9 @@ impl Project {
         if needs_lanes || migrated_captions {
             crate::text::assign_lanes(&mut project.texts);
         }
+        for (i, t) in crate::text::compact_lanes(&project.texts) {
+            project.texts[i] = t;
+        }
         let mut project = migrate(project);
         // Texts from before anchors were stored follow the clip under them
         // (captions converted above are new texts and count as such).
@@ -217,6 +220,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn lane_gaps_are_closed_on_load() {
+        let mut p = Project::new();
+        for (i, lane) in [0u8, 3].into_iter().enumerate() {
+            let mut t = crate::TextItem::new("x", Ticks::from_seconds(i as i64), Ticks::SECOND);
+            t.lane = lane;
+            p.texts.push(t);
+        }
+        let back = Project::from_json(&p.to_json().unwrap()).unwrap();
+        assert_eq!(
+            back.texts.iter().map(|t| t.lane).collect::<Vec<_>>(),
+            [0, 1]
+        );
+        assert_eq!(back.texts[1].id, p.texts[1].id);
+        let again = Project::from_json(&back.to_json().unwrap()).unwrap();
+        assert_eq!(again, back, "compact lanes load unchanged");
+    }
+
+    #[test]
     fn texts_from_before_anchors_follow_the_clip_under_them() {
         let mut p = Project::new();
         let m = crate::project::MediaRef::new(crate::MediaId::new(), crate::RefKind::Photo, "/p");
@@ -260,11 +281,11 @@ mod tests {
             back.texts.iter().map(|t| t.lane).collect::<Vec<_>>(),
             [0, 1, 0]
         );
-        // Stored lanes are kept as they are.
+        // Stored lanes are kept, apart from closing gaps (lane 3 -> 2).
         let mut q = back;
         q.texts[2].lane = 3;
         let again = Project::from_json(&q.to_json().unwrap()).unwrap();
-        assert_eq!(again.texts[2].lane, 3);
+        assert_eq!(again.texts[2].lane, 2);
     }
 
     #[test]
