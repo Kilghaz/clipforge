@@ -146,3 +146,35 @@ docs/PLAN.md     the plan                          docs/adr/        decisions
 docs/ARCHITECTURE.md  living overview              fixtures/        generated test media
 docs/ux/DESIGN.md     design + usability guide    docs/ux/         keyboard map, manual checks
 ```
+
+<!-- ticket-system:begin -->
+## Ticket system
+
+Tickets for this project live in **GitHub Issues** at `Kilghaz/clipforge`
+(configured with `/setup-ticket-system` on 2026-10-07). Refine tickets with
+`/refine-ticket <id>`, plan new work with `/describe-features`.
+
+| Key | Value |
+|---|---|
+| System | `github` |
+| Location | `Kilghaz/clipforge` |
+| Access | `gh CLI` |
+| Ticket IDs | `#123` |
+| Story / task | labels `story` / `task` (bugs: `bug`) |
+| Feature grouping | label `feature:<slug>` |
+| Ready for development | label `ready-for-dev` (drafts carry `needs-refinement`) |
+| In progress, in review, done | labels `in-progress`, `in-review`; done = issue closed |
+| Milestones | GitHub milestones |
+
+Read a ticket: `gh issue view <N> --repo Kilghaz/clipforge --json number,title,body,labels,state,comments`.
+Create one: `gh issue create --repo Kilghaz/clipforge --title "<title>" --body-file body.md --label story,needs-refinement,feature:<slug>`.
+### Ticket format
+
+Learned by `/create-ticket` from tickets #1, #5 on 2026-10-07; delete this subsection to relearn.
+
+- Titles: English, short noun phrase in user wording, no prefix, optional detail in parentheses (e.g. "Relink missing media (moved folders, another computer)").
+- Story sections: User story, Context, Acceptance criteria, Out of scope, Open questions, Related (templates.md; older issues used free-form "What we want" / "Notes").
+- Task sections: Goal, Background, Scope, Out of scope, Done when, Risks and notes, Related (#1 used Goal, Why, Scope checklist, Out of scope, References).
+- Markers: `story` / `task` / `bug` label, `feature:<slug>` label, `needs-refinement` on drafts, `ready-for-dev` when refined; `enhancement` / `performance` / `accessibility` used as topic labels.
+- Drafts: template sections filled from the description, unknowns under Open questions, label `needs-refinement`.
+<!-- ticket-system:end -->
