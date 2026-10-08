@@ -2,8 +2,11 @@
 //! and media-reference building. No Slint here.
 
 mod collage;
+mod thumb;
 
 pub(crate) use collage::*;
+#[allow(unused_imports)] // wired by ST-19 / ST-21
+pub(crate) use thumb::*;
 
 use std::collections::BTreeSet;
 
