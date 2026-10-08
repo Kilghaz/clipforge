@@ -491,6 +491,7 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             is_collage: false,
             cells: ModelRc::default(),
             collage_bg: slint::Color::default(),
+            crop: Default::default(),
         });
         x += width - 40.0 + 4.0;
     }
