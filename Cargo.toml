@@ -36,6 +36,8 @@ cargo_metadata = "0.23"
 rusqlite = { version = "0.40", default-features = false, features = ["bundled", "cache"] }
 crossbeam-channel = "0.5"
 walkdir = "2"
+# App icon rasterizer for cargo xtask icons (#9); already in the tree via Slint.
+resvg = { version = "0.48", default-features = false }
 # Watched library folders (ADR-0013): FSEvents / ReadDirectoryChangesW / inotify.
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "bmp"] }
