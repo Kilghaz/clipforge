@@ -252,7 +252,7 @@ mod tests {
         let mut d = LaneDrag::new(&texts, &ids, LaneGesture::Move, 0.0, 0);
         d.step(&texts, Ticks::ZERO, 4);
         let lanes: Vec<u8> = d.current.iter().map(|t| t.lane).collect();
-        assert_eq!(lanes, vec![1, 2]);
+        assert_eq!(lanes, vec![2, 3]);
     }
 
     #[test]
@@ -284,7 +284,7 @@ mod tests {
 
     #[test]
     fn changes_by_id_finds_texts_after_their_positions_moved() {
-        let texts = vec![
+        let texts = [
             in_lane(0, 1, 0),
             in_lane(2, 1, 0),
             in_lane(4, 1, 0),

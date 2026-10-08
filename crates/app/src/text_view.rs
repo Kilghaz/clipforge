@@ -9,6 +9,7 @@ use clipforge_core::{Clip, Ticks};
 use crate::editor_view::{ClipBox, x_at_time};
 
 mod drag;
+#[allow(unused_imports)] // wired by ST-17 (texts.rs)
 pub(crate) use drag::*;
 
 /// Snap distance, in frame units.
