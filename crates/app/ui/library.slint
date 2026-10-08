@@ -251,6 +251,20 @@ export global LibraryState {
     /// move so the row scrolls into view even when it did not change.
     in-out property <int> focused-row: -1;
     in-out property <int> focus-token;
+    // Picture menu for one picture outside the library (collage cells, #10).
+    // Filled by LibraryController::picture_menu_handle() before the menu opens;
+    // every item acts on that picture only, never on the library selection.
+    in-out property <bool> picture-can-focus;
+    in-out property <[TagView]> picture-tags;
+    callback picture-open-focus();
+    /// -1 left, 1 right.
+    callback picture-rotate(int);
+    callback picture-toggle-tag(int);
+    callback picture-reveal();
+    callback picture-show-in-library();
+    /// Bumped to open the "New tag" popup in assign mode (after
+    /// picture-show-in-library made the picture the library selection).
+    in-out property <int> new-tag-request;
 }
 
 /// Media type / status badge in the thumbnail corner.
@@ -784,6 +798,12 @@ export component LibraryPage inherits Rectangle {
         }
     }
     property <int> focus-token: LibraryState.focus-token;
+    // #10: the picture menu asks for the "New tag" popup in assign mode.
+    property <int> new-tag-request: LibraryState.new-tag-request;
+    changed new-tag-request => {
+        LibraryState.tag-assign-mode = true;
+        tags-popup.show();
+    }
     changed focus-token => { root.ensure-row-visible(LibraryState.focused-row); }
 
     keys := FocusScope {

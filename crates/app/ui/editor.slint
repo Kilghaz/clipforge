@@ -406,6 +406,18 @@ export global EditorState {
     in-out property <StripRect> collage-drop-rect;
     /// A library drag is over the collage canvas.
     in-out property <bool> collage-drop-hover;
+    // Picture menu of a collage cell (#10).
+    /// Inspector: cell `i` of the selected collage asks for its menu.
+    callback collage-cell-context(int);
+    /// Timeline: right-click on clip `index` at (x, y) px in the card's own
+    /// coordinates. Rust does what `clip-context` does and finds the cell.
+    callback clip-context-at(int, float, float);
+    /// The cell the picture menu is for; -1 = none (empty cell, plain clip).
+    in-out property <int> menu-cell: -1;
+    /// File name of that picture (title of the timeline submenu).
+    in-out property <string> menu-cell-title;
+    /// "Remove from collage" in the timeline submenu.
+    callback cell-menu-remove();
 }
 
 /// Timeline clip: Spectrum "Card" with a type colour, selection ring,
