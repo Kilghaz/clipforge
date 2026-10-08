@@ -8,6 +8,9 @@ use clipforge_core::{Clip, Ticks};
 
 use crate::editor_view::{ClipBox, x_at_time};
 
+mod drag;
+pub(crate) use drag::*;
+
 /// Snap distance, in frame units.
 pub(crate) const SNAP_UNITS: i32 = 120;
 /// Safe margin from the frame edges (5 %), in frame units.
