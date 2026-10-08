@@ -108,6 +108,10 @@ impl Inner {
     /// Adds the tag to every selected item, or removes it when all have it.
     pub(super) fn toggle_tag_on_selection(&mut self, tag: TagId) {
         let ids = self.selection.ordered(&self.ids);
+        self.toggle_tag_for(&ids, tag);
+    }
+
+    pub(super) fn toggle_tag_for(&mut self, ids: &[MediaId], tag: TagId) {
         if ids.is_empty() {
             return;
         }
@@ -116,7 +120,7 @@ impl Inner {
             ids.iter()
                 .all(|id| cat.get(*id).is_ok_and(|r| r.organise.tags.contains(&tag)))
         };
-        let _ = self.library.catalogue().set_tag(&ids, tag, !all);
+        let _ = self.library.catalogue().set_tag(ids, tag, !all);
         self.refresh();
     }
 
@@ -137,16 +141,20 @@ impl Inner {
 
     pub(super) fn rotate_selection(&mut self, turns: i32) {
         let ids = self.selection.ordered(&self.ids);
+        self.rotate_ids(&ids, turns);
+    }
+
+    pub(super) fn rotate_ids(&mut self, ids: &[MediaId], turns: i32) {
         if ids.is_empty() {
             return;
         }
-        if let Err(e) = self.library.rotate(&ids, turns) {
+        if let Err(e) = self.library.rotate(ids, turns) {
             warn!(error = %e, "cannot rotate");
         }
-        for id in &ids {
+        for id in ids {
             self.images.remove(id);
         }
-        self.fixed(&ids);
+        self.fixed(ids);
         self.refresh();
     }
 
@@ -192,12 +200,13 @@ impl Inner {
     }
 
     pub(super) fn reveal_selected(&self) {
-        if let Some(record) = self
-            .selection
-            .ids
-            .iter()
-            .next()
-            .and_then(|id| self.library.catalogue().get(*id).ok())
+        if let Some(id) = self.selection.ids.iter().next().copied() {
+            self.reveal_id(id);
+        }
+    }
+
+    pub(super) fn reveal_id(&self, id: MediaId) {
+        if let Some(record) = self.library.catalogue().get(id).ok()
             && let Err(e) = clipforge_platform::reveal_in_file_manager(&record.path)
         {
             warn!(error = %e, "reveal failed");

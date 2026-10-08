@@ -37,6 +37,7 @@ const REFRESH_INTERVAL: Duration = Duration::from_millis(150);
 
 mod focus;
 mod organise;
+mod picture;
 mod selection;
 
 pub(crate) struct LibraryController {
@@ -57,6 +58,8 @@ struct Inner {
     /// Decoded small thumbnails for cells inside the thumb window.
     images: HashMap<MediaId, slint::Image>,
     selection: GridSelection,
+    /// The picture the editor's picture menu acts on (collage cell).
+    picture: Option<MediaId>,
     /// Cell that currently carries `focused` in the model.
     shown_focus: Option<usize>,
     dirty: bool,
@@ -145,6 +148,7 @@ impl LibraryController {
             thumbs: ThumbWindow::new(THUMB_WINDOW),
             images: HashMap::new(),
             selection: GridSelection::default(),
+            picture: None,
             shown_focus: None,
             dirty: true,
             last_refresh: Instant::now() - REFRESH_INTERVAL,
@@ -290,6 +294,12 @@ impl LibraryController {
             }
         });
         on!(on_open_focus, |i| i.open_focus());
+        on!(on_picture_open_focus, |i| i.picture_open_focus());
+        on!(on_picture_rotate, |i, turns| i.picture_rotate(turns));
+        on!(on_picture_toggle_tag, |i, id| i
+            .picture_toggle_tag(TagId(i64::from(id))));
+        on!(on_picture_reveal, |i| i.picture_reveal());
+        on!(on_picture_show_in_library, |i| i.picture_show_in_library());
         on!(on_add_all_to_timeline, |i| {
             if let Some(hook) = i.add_to_timeline.clone() {
                 hook(i.ids.clone());
@@ -448,6 +458,15 @@ impl LibraryController {
     pub(crate) fn used_handle(&self) -> Rc<dyn Fn(HashSet<MediaId>)> {
         let inner = Rc::clone(&self.inner);
         Rc::new(move |used| run_or_defer(&inner, move |i| i.set_used(used)))
+    }
+
+    /// Prepares the picture menu for `id` (a collage cell in the editor):
+    /// fills `picture-can-focus` / `picture-tags` and remembers the picture
+    /// the `picture-*` callbacks act on. Deferred when the library is busy.
+    #[allow(dead_code)] // wired by ST-24 (main.rs)
+    pub(crate) fn picture_menu_handle(&self) -> Rc<dyn Fn(MediaId)> {
+        let inner = Rc::clone(&self.inner);
+        Rc::new(move |id| run_or_defer(&inner, move |i| i.prepare_picture(id)))
     }
 
     /// A cloneable closure that starts an import; for event hooks that
