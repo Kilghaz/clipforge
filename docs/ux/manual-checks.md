@@ -500,3 +500,33 @@ Things CI cannot verify. Run before tagging a milestone.
       and keeps it.
 - [ ] Export, project settings and focus point windows stay above the main
       window; Esc and Cmd/Ctrl+W close them after applying what was typed.
+
+## Milestone v0.2 (2026-10)
+
+### Text snapping (#7)
+
+- [ ] _Filled in by ST-22._
+
+### No console window on Windows (#8)
+
+- [ ] _Filled in by ST-12._
+
+### App icon on Windows and macOS (#9)
+
+- [ ] _Filled in by ST-14._
+
+### Picture menu in collages (#10)
+
+- [ ] _Filled in by ST-24._
+
+### Text lanes while dragging (#11)
+
+- [ ] _Filled in by ST-17._
+
+### Timeline thumbnails (#12)
+
+- [ ] _Filled in by ST-19._
+
+### Releases (#13, after the merge to main)
+
+- [ ] _Filled in by ST-15._

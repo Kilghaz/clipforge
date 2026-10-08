@@ -227,7 +227,7 @@ fn main() -> Result<()> {
         if scene == "about" {
             let about = ui::AboutWindow::new()?;
             about.global::<Shell>().set_macos(false);
-            about.set_app_version("0.1.0".into());
+            about.set_app_version(env!("CARGO_PKG_VERSION").into());
             about.set_licences_available(true);
             about.show()?;
             let (w, h) = (420, 300);

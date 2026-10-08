@@ -779,7 +779,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clipforge-core",
@@ -811,7 +811,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "serde",
@@ -822,7 +822,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-export"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clipforge-core",
  "clipforge-jobs",
@@ -837,7 +837,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-i18n"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -846,7 +846,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-jobs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossbeam-channel",
  "tracing",
@@ -854,7 +854,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-library"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clipforge-core",
  "clipforge-jobs",
@@ -874,7 +874,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-media"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clipforge-core",
  "fast_image_resize",
@@ -890,7 +890,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "directories",
  "objc2 0.5.2",
@@ -902,7 +902,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "clipforge-core",
@@ -6366,7 +6366,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "cargo_metadata",
