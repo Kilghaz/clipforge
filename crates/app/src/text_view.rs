@@ -18,6 +18,9 @@ pub(crate) const SAFE_MARGIN: i32 = 500;
 /// Length of a new text.
 pub(crate) const NEW_TEXT_DURATION: Ticks = Ticks::from_seconds(4);
 
+mod compact;
+pub(crate) use compact::*;
+
 /// One text on the lane.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TextBlock {

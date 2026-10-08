@@ -180,6 +180,9 @@ clip's origin). `Command::apply` moves anchored texts after every step and
 records their old state in the inverse; `InsertTexts`/`SetTexts` anchor
 new or moved texts to the clip under most of their span.
 
+Text lanes stay compact (no empty lanes): every text command is followed,
+in the same undo step, by `compact_lanes`; projects compact on load.
+
 ## Inspector and tool windows (audit 2026-09)
 
 The inspector acts on the selection only: with nothing selected it shows

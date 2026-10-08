@@ -870,6 +870,9 @@ impl Inner {
     fn apply(&mut self, command: Command) {
         // Texts moved in time anchor to what they sit on now.
         let command = crate::text_view::reanchor_moved(&self.project.texts, command);
+        // Text commands also close the lanes they leave empty, in the same
+        // undo step (the one place for this: undo and redo replay inverses).
+        let command = crate::text_view::compact_after(&self.project, command);
         match self.history.apply(&mut self.project, command) {
             Ok(()) => {
                 self.selection.retain_existing(&self.project.clips);
