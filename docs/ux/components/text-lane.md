@@ -41,6 +41,11 @@ Gallery rows: "TextLane (28 px rows): texts, a selected one, overlaps stacked in
 | double-click empty space adds a 4 s text there | efficiency | `text-lane-double-clicked` | ✅ | manual-checks M5 |
 | double-click a block edits it in place | | `preview-text-double-clicked` | ✅ | |
 | Delete removes, Escape cancels a drag | Fluent | `delete_selected`, `cancel_text_drag` | ✅ | keyboard.md |
+| the lane under the pointer comes from the lane area (row position), not from the block | #11 | `lane_from_row`, callbacks report `(pointer y - lane area top) / row height` | ✅ | `the_text_lane_reports_rows_from_the_lane_area_not_the_block` |
+| a body drag reaches at most one lane below the last lane the other texts use (drag and "Move to lane below") | #11 | `reach_limit`, `LaneDrag::step`, `Inner::lane_shift` | ✅ | `a_single_text_dragged_down_and_back_shows_at_most_two_rows` |
+| rows stay stable while dragging (no row closes under the pointer) | #11 | `LaneDrag::rows` in `sync_texts` | ✅ | `a_single_text_dragged_down_and_back_shows_at_most_two_rows` |
+| empty lanes close in the same undo step and on load | #11 | ST-02 `compact_lanes`, ST-16 `compact_after` | ✅ | ST-02 / ST-16 tests |
+| the drag ends when the project changes (apply, undo, redo); the release afterwards changes nothing | #11 | `retain_text_selection` drops `text_drag`; drag holds `TextId`s | ✅ | `changes_by_id_finds_texts_after_their_positions_moved`, manual-checks "Text lanes while dragging (#11)" |
 | Tab reaches the lane; ←/→ move the focus between texts in time order (playhead follows); Enter / Space selects, Enter again edits in place | DESIGN §3 (everything by keyboard), Fluent list keyboard | `text-focus` FocusScope, `text_nav`, `text_lane_activate`; 2 px `focus-ring` on the focused block | ✅ | `keyboard_moves_between_texts_in_time_order`, gallery focus row |
 
 ## Accessibility

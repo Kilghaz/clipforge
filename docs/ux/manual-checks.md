@@ -523,7 +523,7 @@ Things CI cannot verify. Run before tagging a milestone.
 
 ### Text lanes while dragging (#11)
 
-- [ ] _Filled in by ST-17._
+- [ ] macOS and Windows: add several texts in higher lanes, remove texts until one is left, drag it along its lane and up and down: no flicker, at most one extra lane while dragging below the last lane, no empty lanes after release; Cmd/Ctrl+Z restores lanes exactly; press Delete or Cmd/Ctrl+Z during a drag: the release afterwards changes nothing and nothing breaks.
 
 ### Timeline thumbnails (#12)
 

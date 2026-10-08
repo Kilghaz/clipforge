@@ -36,23 +36,22 @@ pub(crate) const TEXT_COLORS: [[u8; 3]; 8] = [
 /// Opacity of the box behind a text.
 const BOX_ALPHA: u8 = 170;
 
-/// A preview or lane drag in progress: the items as they were and as they
-/// are shown now.
+/// A preview or lane drag in progress. Texts are held by `TextId`, never by
+/// position: the project can change underneath a drag (#11).
 #[derive(Debug)]
-pub(super) struct TextDrag {
-    kind: DragKind,
-    start: (f32, f32),
-    originals: Vec<(usize, TextItem)>,
-    current: Vec<(usize, TextItem)>,
-    /// The pointer has moved past the drag threshold (a click with a
-    /// little jitter changes nothing).
-    live: bool,
-}
-
-#[derive(Copy, Clone, Debug)]
-enum DragKind {
-    Preview(TextGesture),
-    Lane(LaneGesture),
+pub(super) enum TextDrag {
+    /// A drag on the text lane (pure state in `text_view`).
+    Lane(text_view::LaneDrag),
+    /// A drag on the preview: the texts as they were and as shown now.
+    Preview {
+        gesture: TextGesture,
+        start: (f32, f32),
+        originals: Vec<TextItem>,
+        current: Vec<TextItem>,
+        /// The pointer has moved past the drag threshold (a click with a
+        /// little jitter changes nothing).
+        live: bool,
+    },
 }
 
 impl Inner {
@@ -207,9 +206,7 @@ impl Inner {
             .into_iter()
             .map(|i| (i, self.project.texts[i].clone()))
             .collect();
-        let can = |d| {
-            target.is_some() && text_view::shift_lanes(&self.project.texts, &moving, d).is_some()
-        };
+        let can = |d| target.is_some() && self.lane_shift(&moving, d).is_some();
         if let Some(w) = self.state() {
             let s = w.global::<EditorState>();
             s.set_menu_text_index(index);
@@ -242,7 +239,7 @@ impl Inner {
             .into_iter()
             .map(|i| (i, self.project.texts[i].clone()))
             .collect();
-        let Some(lanes) = text_view::shift_lanes(&self.project.texts, &moving, delta) else {
+        let Some(lanes) = self.lane_shift(&moving, delta) else {
             return;
         };
         let entries = moving
@@ -257,6 +254,15 @@ impl Inner {
         self.preview_dirty = true;
     }
 
+    /// `shift_lanes` for the selection, refusing lanes beyond the reach
+    /// rule (one lane below the last lane the other texts use).
+    fn lane_shift(&self, moving: &[(usize, TextItem)], delta: i32) -> Option<Vec<u8>> {
+        let ids: Vec<TextId> = moving.iter().map(|(_, t)| t.id).collect();
+        let limit = text_view::reach_limit(&self.project.texts, &ids);
+        text_view::shift_lanes(&self.project.texts, moving, delta)
+            .filter(|lanes| lanes.iter().all(|l| *l <= limit))
+    }
+
     // ----- lane gestures ----------------------------------------------------
 
     pub(super) fn text_lane_pressed(
@@ -268,27 +274,25 @@ impl Inner {
         x: f32,
         row: f32,
     ) {
-        #[allow(clippy::cast_possible_truncation)]
-        let lane = (row.floor() as i32).max(0);
+        let lane = text_view::lane_from_row(row);
         let Ok(index) = usize::try_from(index) else {
             return;
         };
         self.end_inline_edit();
         self.set_preview_focused(false);
         self.select_text(index, shift, toggle);
-        let originals: Vec<(usize, TextItem)> = self
+        let ids: Vec<TextId> = self
             .selected_text_indices()
             .into_iter()
-            .map(|i| (i, self.project.texts[i].clone()))
+            .map(|i| self.project.texts[i].id)
             .collect();
-        self.text_drag = Some(TextDrag {
-            kind: DragKind::Lane(LaneGesture::from_code(code)),
-            #[allow(clippy::cast_precision_loss)]
-            start: (x, lane as f32),
-            current: originals.clone(),
-            originals,
-            live: false,
-        });
+        self.text_drag = Some(TextDrag::Lane(text_view::LaneDrag::new(
+            &self.project.texts,
+            &ids,
+            LaneGesture::from_code(code),
+            x,
+            lane,
+        )));
         if let Some(t) = self.project.texts.get(index)
             && !t.visible_at(self.playhead)
         {
@@ -299,53 +303,22 @@ impl Inner {
     }
 
     pub(super) fn text_lane_dragged(&mut self, x: f32, row: f32, invert_snap: bool) {
-        #[allow(clippy::cast_possible_truncation)]
-        let lane = (row.floor() as i32).max(0);
+        let lane = text_view::lane_from_row(row);
         let _ = invert_snap; // snapping: ST-22
-        let Some(drag) = self.text_drag.as_mut() else {
+        let Some(TextDrag::Lane(drag)) = self.text_drag.as_mut() else {
             return;
         };
-        let DragKind::Lane(gesture) = drag.kind else {
-            return;
-        };
-        #[allow(clippy::cast_possible_truncation)]
-        let same_lane = lane == drag.start.1 as i32;
-        if !drag.live && same_lane && (x - drag.start.0).abs() < editor_view::DRAG_THRESHOLD {
+        // An edge drag that crosses a row boundary is still in its lane.
+        let same_lane = drag.gesture != LaneGesture::Move || lane == drag.press_lane;
+        if !drag.live && same_lane && (x - drag.press_x).abs() < editor_view::DRAG_THRESHOLD {
             return;
         }
         drag.live = true;
         let boxes = layout(&self.project.clips, self.pps);
         let clips = &self.project.clips;
         let dt = editor_view::time_at_x(clips, &boxes, x)
-            - editor_view::time_at_x(clips, &boxes, drag.start.0);
-        // Texts stay in their lane and stop at their neighbours there; a
-        // body drag up or down moves them to another lane where they fit.
-        let texts = &self.project.texts;
-        let dt = text_view::clamp_lane_drag(texts, &drag.originals, gesture, dt);
-        #[allow(clippy::cast_possible_truncation)]
-        let delta = lane - drag.start.1 as i32;
-        let lanes = (gesture == LaneGesture::Move && delta != 0)
-            .then(|| {
-                let shifted: Vec<(usize, TextItem)> = drag
-                    .originals
-                    .iter()
-                    .map(|(i, t)| (*i, text_view::lane_drag(t, gesture, dt)))
-                    .collect();
-                text_view::shift_lanes(texts, &shifted, delta)
-            })
-            .flatten();
-        drag.current = drag
-            .originals
-            .iter()
-            .enumerate()
-            .map(|(k, (i, t))| {
-                let mut moved = text_view::lane_drag(t, gesture, dt);
-                if let Some(l) = lanes.as_ref().and_then(|l| l.get(k)) {
-                    moved.lane = *l;
-                }
-                (*i, moved)
-            })
-            .collect();
+            - editor_view::time_at_x(clips, &boxes, drag.press_x);
+        drag.step(&self.project.texts, dt, lane);
         self.preview_dirty = true;
         self.refresh_texts();
     }
@@ -364,13 +337,13 @@ impl Inner {
         if code == 0 {
             self.select_text(index, false, false);
         }
-        let originals: Vec<(usize, TextItem)> = self
+        let originals: Vec<TextItem> = self
             .selected_text_indices()
             .into_iter()
-            .map(|i| (i, self.project.texts[i].clone()))
+            .map(|i| self.project.texts[i].clone())
             .collect();
-        self.text_drag = Some(TextDrag {
-            kind: DragKind::Preview(TextGesture::from_code(code)),
+        self.text_drag = Some(TextDrag::Preview {
+            gesture: TextGesture::from_code(code),
             start: (nx, ny),
             current: originals.clone(),
             originals,
@@ -382,26 +355,25 @@ impl Inner {
     pub(super) fn preview_text_dragged(&mut self, nx: f32, ny: f32) {
         let aspect = self.frame_aspect();
         // Taken out while computing (snapping needs `self`), put back below.
-        let Some(mut drag) = self.text_drag.take() else {
+        let Some(TextDrag::Preview {
+            gesture,
+            start,
+            originals,
+            current: _,
+            live,
+        }) = self.text_drag.take()
+        else {
             return;
         };
-        let DragKind::Preview(gesture) = drag.kind else {
-            self.text_drag = Some(drag);
-            return;
-        };
-        drag.current = drag
-            .originals
+        let mut current: Vec<TextItem> = originals
             .iter()
-            .map(|(i, t)| {
-                let moved = text_view::apply_gesture(t, gesture, drag.start, (nx, ny), aspect).0;
-                (*i, moved)
-            })
+            .map(|t| text_view::apply_gesture(t, gesture, start, (nx, ny), aspect).0)
             .collect();
         // Moving snaps the first dragged text (centre to the frame centre or
         // another text, edges to the safe margin); the others keep formation.
         let mut guides = text_view::Guides::default();
         if gesture == TextGesture::Move
-            && let Some((_, primary)) = drag.current.first()
+            && let Some(primary) = current.first()
         {
             let frame =
                 clipforge_render::RenderQuality::Preview.frame_size(self.project.settings.aspect);
@@ -411,23 +383,27 @@ impl Inner {
                 (b.width / 2.0 / f64::from(frame.0) * f64::from(FRAME_UNITS)) as i32,
                 (b.height / 2.0 / f64::from(frame.1) * f64::from(FRAME_UNITS)) as i32,
             );
-            let dragged: Vec<usize> = drag.current.iter().map(|(i, _)| *i).collect();
             let others: Vec<(i32, i32)> = self
                 .project
                 .texts
                 .iter()
-                .enumerate()
-                .filter(|(i, t)| !dragged.contains(i) && t.visible_at(self.playhead))
-                .map(|(_, t)| (t.x, t.y))
+                .filter(|t| !current.iter().any(|c| c.id == t.id) && t.visible_at(self.playhead))
+                .map(|t| (t.x, t.y))
                 .collect();
             let (dx, dy, g) = text_view::snap(primary, half, &others);
-            for (_, t) in &mut drag.current {
+            for t in &mut current {
                 t.x += dx;
                 t.y += dy;
             }
             guides = g;
         }
-        self.text_drag = Some(drag);
+        self.text_drag = Some(TextDrag::Preview {
+            gesture,
+            start,
+            originals,
+            current,
+            live,
+        });
         self.show_guides(guides);
         self.preview_dirty = true;
         self.refresh_texts();
@@ -439,13 +415,13 @@ impl Inner {
             return;
         };
         self.show_guides(text_view::Guides::default());
-        let changed: Vec<(usize, TextItem)> = drag
-            .current
-            .into_iter()
-            .zip(&drag.originals)
-            .filter(|((_, now), (_, before))| now != before)
-            .map(|(c, _)| c)
-            .collect();
+        let (originals, current) = match drag {
+            TextDrag::Lane(d) => (d.originals, d.current),
+            TextDrag::Preview {
+                originals, current, ..
+            } => (originals, current),
+        };
+        let changed = text_view::changes_by_id(&self.project.texts, &originals, &current);
         if changed.is_empty() {
             self.refresh_texts();
             return;
@@ -824,15 +800,12 @@ impl Inner {
 
     /// Texts as shown: the project's, with a drag in progress applied.
     pub(super) fn display_texts(&self) -> Vec<TextItem> {
-        let mut texts = self.project.texts.clone();
-        if let Some(drag) = &self.text_drag {
-            for (i, t) in &drag.current {
-                if let Some(slot) = texts.get_mut(*i) {
-                    *slot = t.clone();
-                }
-            }
+        let texts = &self.project.texts;
+        match &self.text_drag {
+            Some(TextDrag::Lane(d)) => text_view::overlay_by_id(texts, &d.current),
+            Some(TextDrag::Preview { current, .. }) => text_view::overlay_by_id(texts, current),
+            None => texts.clone(),
         }
-        texts
     }
 
     fn measure(&self) -> &clipforge_render::text::TextRenderer {
@@ -871,6 +844,12 @@ impl Inner {
         let clips = self.display_clips();
         let boxes = self.display_boxes();
         let (blocks, rows) = text_view::text_blocks(&texts, &clips, &boxes);
+        // While a lane drag is live the rows do not jump: no row closes
+        // under the pointer and at most one extra shows below.
+        let rows = match &self.text_drag {
+            Some(TextDrag::Lane(d)) if d.live => d.rows(&self.project.texts),
+            _ => rows,
+        };
         let selected = |i: usize| {
             texts
                 .get(i)
@@ -989,6 +968,11 @@ impl Inner {
 
     /// Ids of all texts (after undo some may be gone).
     pub(super) fn retain_text_selection(&mut self) {
+        // The project changed underneath the drag (apply, undo, redo): it
+        // ends, and the release that follows changes nothing (#11).
+        if self.text_drag.take().is_some() {
+            self.show_guides(text_view::Guides::default());
+        }
         let ids: Vec<TextId> = self.project.texts.iter().map(|t| t.id).collect();
         self.text_selection.retain(|id| ids.contains(id));
         if self.editing_text.is_some_and(|id| !ids.contains(&id)) {

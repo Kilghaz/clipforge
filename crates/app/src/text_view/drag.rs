@@ -1,8 +1,6 @@
 //! Drag state of the text lane, keyed by `TextId` so that a text removed
 //! during a drag (undo, delete) cannot make a release hit another text.
 
-#![allow(dead_code)] // wired by ST-17 (texts.rs)
-
 use clipforge_core::Ticks;
 use clipforge_core::text::{MAX_LANES, TextId, TextItem};
 

@@ -162,19 +162,21 @@ fn the_text_lane_reports_rows_from_the_lane_area_not_the_block() {
     let s = w.global::<EditorState>();
     many_clips(&s);
     s.set_text_rows(3);
-    s.set_text_blocks(ModelRc::new(VecModel::from(vec![TextBlockView {
+    let block_at = |row: i32| TextBlockView {
         index: 0,
         x: 300.0,
         width: 300.0,
-        row: 0,
+        row,
         title: "Summer".into(),
         selected: true,
         focused: false,
-    }])));
+    };
+    let model = Rc::new(VecModel::from(vec![block_at(0)]));
+    s.set_text_blocks(ModelRc::from(Rc::clone(&model)));
     let pressed = Rc::new(RefCell::new(Vec::new()));
     let dragged = Rc::new(RefCell::new(Vec::new()));
     let p = Rc::clone(&pressed);
-    s.on_text_lane_pressed(move |_, _, _, _, _, row| p.borrow_mut().push(row));
+    s.on_text_lane_pressed(move |_, _, _, code, _, row| p.borrow_mut().push((code, row)));
     let d = Rc::clone(&dragged);
     s.on_text_lane_dragged(move |_, row, invert| d.borrow_mut().push((row, invert)));
     let block = only(
@@ -182,31 +184,41 @@ fn the_text_lane_reports_rows_from_the_lane_area_not_the_block() {
         "text block",
     );
     let from = centre(&block);
-    w.window()
-        .dispatch_event(WindowEvent::PointerMoved { position: from });
-    w.window().dispatch_event(WindowEvent::PointerPressed {
-        position: from,
-        button: PointerEventButton::Left,
-    });
-    for step in 1..=4 {
-        w.window().dispatch_event(WindowEvent::PointerMoved {
-            position: LogicalPosition::new(from.x, from.y + 14.0 * step as f32),
+    // A body drag, then a drag on the right edge handle.
+    for (grab, expected_code) in [(from, 0), (LogicalPosition::new(from.x + 146.0, from.y), 2)] {
+        model.set_row_data(0, block_at(0));
+        pressed.borrow_mut().clear();
+        dragged.borrow_mut().clear();
+        w.window()
+            .dispatch_event(WindowEvent::PointerMoved { position: grab });
+        w.window().dispatch_event(WindowEvent::PointerPressed {
+            position: grab,
+            button: PointerEventButton::Left,
         });
+        for step in 1..=4 {
+            w.window().dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(grab.x, grab.y + 14.0 * step as f32),
+            });
+            // Rust moves the block to the row it last got, as the editor does.
+            let last = dragged.borrow().last().map_or(0.0, |d: &(f32, bool)| d.0);
+            model.set_row_data(0, block_at(last.floor() as i32));
+        }
+        w.window().dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(grab.x, grab.y + 56.0),
+            button: PointerEventButton::Left,
+        });
+        let pressed = pressed.borrow();
+        assert_eq!(pressed[0].0, expected_code, "{pressed:?}");
+        assert!((0.0..1.0).contains(&pressed[0].1), "{pressed:?}");
+        let dragged = dragged.borrow();
+        let last = dragged.last().expect("moves").0;
+        assert!((2.0..3.0).contains(&last), "{dragged:?}");
+        assert!(
+            dragged.windows(2).all(|w| w[0].0 <= w[1].0),
+            "rows grow with the pointer: {dragged:?}"
+        );
+        assert!(dragged.iter().all(|d| !d.1), "no modifier: {dragged:?}");
     }
-    w.window().dispatch_event(WindowEvent::PointerReleased {
-        position: LogicalPosition::new(from.x, from.y + 56.0),
-        button: PointerEventButton::Left,
-    });
-    let pressed = pressed.borrow();
-    assert!((0.0..1.0).contains(&pressed[0]), "{pressed:?}");
-    let dragged = dragged.borrow();
-    let last = dragged.last().expect("moves").0;
-    assert!((2.0..3.0).contains(&last), "{dragged:?}");
-    assert!(
-        dragged.windows(2).all(|w| w[0].0 <= w[1].0),
-        "rows grow with the pointer: {dragged:?}"
-    );
-    assert!(dragged.iter().all(|d| !d.1), "no modifier: {dragged:?}");
 }
 
 #[test]
