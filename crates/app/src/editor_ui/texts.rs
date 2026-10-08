@@ -304,21 +304,40 @@ impl Inner {
 
     pub(super) fn text_lane_dragged(&mut self, x: f32, row: f32, invert_snap: bool) {
         let lane = text_view::lane_from_row(row);
-        let _ = invert_snap; // snapping: ST-22
-        let Some(TextDrag::Lane(drag)) = self.text_drag.as_mut() else {
+        let Some(TextDrag::Lane(mut drag)) = self.text_drag.take() else {
             return;
         };
         // An edge drag that crosses a row boundary is still in its lane.
         let same_lane = drag.gesture != LaneGesture::Move || lane == drag.press_lane;
         if !drag.live && same_lane && (x - drag.press_x).abs() < editor_view::DRAG_THRESHOLD {
+            self.text_drag = Some(TextDrag::Lane(drag));
             return;
         }
         drag.live = true;
-        let boxes = layout(&self.project.clips, self.pps);
-        let clips = &self.project.clips;
-        let dt = editor_view::time_at_x(clips, &boxes, x)
-            - editor_view::time_at_x(clips, &boxes, drag.press_x);
-        drag.step(&self.project.texts, dt, lane);
+        let snap = self.snapping != invert_snap;
+        let clips = self.display_clips();
+        let boxes = self.display_boxes();
+        let raw_dt = editor_view::time_at_x(&clips, &boxes, x)
+            - editor_view::time_at_x(&clips, &boxes, drag.press_x);
+        let edges = text_view::clip_edges(&clips);
+        let s = text_view::snap_lane_dt(
+            &drag.originals,
+            drag.gesture,
+            raw_dt,
+            &edges,
+            self.pps,
+            self.project.settings.frame_rate,
+            snap,
+        );
+        drag.step(&self.project.texts, s.dt, lane);
+        // The guide shows only when the clamped edge really sits on the clip edge.
+        let guide = s
+            .edge
+            .filter(|e| text_view::guide_holds(&drag.current, drag.gesture, *e))
+            .map(|e| editor_view::x_at_time(&clips, &boxes, e));
+        drop(clips);
+        self.show_snap_guide(guide);
+        self.text_drag = Some(TextDrag::Lane(drag));
         self.preview_dirty = true;
         self.refresh_texts();
     }
@@ -415,6 +434,7 @@ impl Inner {
             return;
         };
         self.show_guides(text_view::Guides::default());
+        self.show_snap_guide(None);
         let (originals, current) = match drag {
             TextDrag::Lane(d) => (d.originals, d.current),
             TextDrag::Preview {
@@ -533,7 +553,7 @@ impl Inner {
             return false;
         }
         self.show_guides(text_view::Guides::default());
-
+        self.show_snap_guide(None);
         self.preview_dirty = true;
         self.refresh_texts();
         true
@@ -972,6 +992,7 @@ impl Inner {
         // ends, and the release that follows changes nothing (#11).
         if self.text_drag.take().is_some() {
             self.show_guides(text_view::Guides::default());
+            self.show_snap_guide(None);
         }
         let ids: Vec<TextId> = self.project.texts.iter().map(|t| t.id).collect();
         self.text_selection.retain(|id| ids.contains(id));

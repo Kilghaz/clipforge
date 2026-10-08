@@ -19,7 +19,6 @@ impl Inner {
     }
 
     /// The snap guide at strip x (px), or none.
-    #[allow(dead_code)] // used by ST-22
     pub(super) fn show_snap_guide(&self, x: Option<f32>) {
         if let Some(w) = self.state() {
             w.global::<EditorState>()

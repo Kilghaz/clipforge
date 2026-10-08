@@ -1,4 +1,3 @@
-#![allow(dead_code)] // wired by ST-22 (texts.rs)
 //! Edge snapping for the text lane: a drag or trim lines a text edge up
 //! with a clip edge when it is within `SNAP_PX` on screen, else it moves in
 //! whole frames. Pure.
@@ -58,7 +57,9 @@ pub(crate) fn snap_lane_dt(
 ) -> EdgeSnap {
     if snap && pps > 0.0 {
         let reach = Ticks::from_seconds_f64(f64::from(SNAP_PX) / f64::from(pps)).flicks();
-        let cands = candidates(originals, gesture);
+        let mut cands = candidates(originals, gesture);
+        cands.sort();
+        cands.dedup();
         let mut sorted: Vec<Ticks> = edges.to_vec();
         sorted.sort();
         let mut best: Option<(i64, Ticks, Ticks)> = None;
@@ -139,7 +140,8 @@ mod tests {
         let t = [text(s(1), s(2))];
         let r = snap_lane_dt(&t, LaneGesture::Start, ms(2900), &edges(), 40.0, RATE, true);
         assert_eq!((r.dt, r.edge), (s(3), Some(s(4))));
-        // The end (3 s) is 0.05 s from nothing, but 1 s from edge 4: dt 1.
+        // Raw +1.05 s: the start would land at 2.05 s, out of reach of edge 4.
+        // The end would land at 4.05 s, near edge 4, but must not count.
         let r = snap_lane_dt(&t, LaneGesture::Start, ms(1050), &edges(), 40.0, RATE, true);
         assert_eq!(r.edge, None, "the end at 3 s must not count");
     }
@@ -202,5 +204,38 @@ mod tests {
         let end_on = [text(s(2), s(2))];
         assert!(!guide_holds(&end_on, LaneGesture::Start, s(4)));
         assert!(guide_holds(&end_on, LaneGesture::End, s(4)));
+    }
+
+    #[test]
+    fn a_zero_scale_falls_back_to_whole_frames() {
+        let t = [text(s(1), s(2))];
+        let raw = ms(2905);
+        let r = snap_lane_dt(&t, LaneGesture::Move, raw, &edges(), 0.0, RATE, true);
+        assert_eq!(r.dt, whole_frames(raw, RATE));
+        assert_eq!(r.edge, None);
+    }
+
+    #[test]
+    fn a_snapped_move_then_clamped_by_a_neighbour_shows_no_guide() {
+        // The dragged text (1..3 s) snaps its start to edge 4, but a
+        // neighbour at 3.5 s on the same lane stops it first.
+        let mut a = text(s(1), s(2));
+        let mut n = text(ms(3500), s(2));
+        a.lane = 0;
+        n.lane = 0;
+        let texts = vec![a.clone(), n];
+        let mut drag = crate::text_view::LaneDrag::new(&texts, &[a.id], LaneGesture::Move, 0.0, 0);
+        let r = snap_lane_dt(
+            &drag.originals,
+            LaneGesture::Move,
+            ms(2900),
+            &edges(),
+            40.0,
+            RATE,
+            true,
+        );
+        assert_eq!(r.edge, Some(s(4)));
+        drag.step(&texts, r.dt, 0);
+        assert!(!guide_holds(&drag.current, LaneGesture::Move, s(4)));
     }
 }

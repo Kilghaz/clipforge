@@ -505,7 +505,16 @@ Things CI cannot verify. Run before tagging a milestone.
 
 ### Text snapping (#7)
 
-- [ ] _Filled in by ST-22._
+- [ ] macOS and Windows: drag a text near a photo edge: it lands on the
+      edge, a pink guide shows across the timeline, gone when moved away
+      and on release. Trim each text edge near a clip edge: that edge
+      snaps, the other stays. Drag three selected texts: the group snaps on
+      the nearest edge, spacing kept. Far zoomed out the nearest edge wins.
+- [ ] Snapping off (toolbar, View > Snapping, S all agree): whole-frame
+      moves, no guide. Cmd (macOS) / Ctrl (Windows) inverts snapping during
+      a drag.
+- [ ] Cmd/Ctrl+Z undoes a snapped move in one step. Esc during a drag puts
+      the text back and hides the guide. Restart: the choice is remembered.
 
 ### No console window on Windows (#8)
 
