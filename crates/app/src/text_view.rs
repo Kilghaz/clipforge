@@ -436,6 +436,10 @@ pub(crate) fn reanchor_moved(
     }
 }
 
+mod edge_snap;
+#[allow(unused_imports)] // consumed by ST-22
+pub(crate) use edge_snap::*;
+
 #[cfg(test)]
 mod tests {
     use super::*;
