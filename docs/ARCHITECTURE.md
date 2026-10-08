@@ -275,6 +275,11 @@ GpuCompositor::render_hlg ─► Frame16 ─► Yuv420::from_frame16 (10-bit BT.
 - **Look:** `build.rs` honours `CLIPFORGE_SLINT_STYLE` so the Fluent style
   can be rendered on a Mac; `window_chrome::dark_title_bar` asks winit for a
   dark title bar on both windows.
+- **No console (#8):** release builds are GUI-subsystem programs;
+  `platform::attach_parent_console` attaches to the starting shell's console
+  so logs still show there. Every ffmpeg/ffprobe spawn goes through
+  `clipforge_media::quiet_command` (`CREATE_NO_WINDOW`), guarded by the scan
+  test `crates/media/tests/spawn_scan.rs`.
 
 ## Hardening (Milestone 8)
 

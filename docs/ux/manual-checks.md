@@ -509,7 +509,9 @@ Things CI cannot verify. Run before tagging a milestone.
 
 ### No console window on Windows (#8)
 
-- [ ] _Filled in by ST-12._
+- [ ] Windows, release build (installed from the NSIS installer or cargo run --release): only the ClipForge window opens, no console.
+- [ ] Import a folder with photos and videos, scrub the preview, play, export a short video: no console window flashes up at any point.
+- [ ] From PowerShell: $env:RUST_LOG="info"; & "C:\Program Files\ClipForge\clipforge.exe" prints log lines in that window (they may mix with the prompt).
 
 ### App icon on Windows and macOS (#9)
 

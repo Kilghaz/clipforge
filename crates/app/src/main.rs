@@ -7,6 +7,8 @@
 // Slint-generated code contains `unsafe`; the workspace-wide `deny` still
 // applies to the hand-written code in this crate.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+// No console window next to the release app on Windows (#8); debug builds keep it.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod about;
 mod drop;
@@ -62,6 +64,9 @@ mod ui {
 use ui::{MainWindow, Strings};
 
 fn main() -> Result<()> {
+    // Windows release builds have no console; reuse the shell's so RUST_LOG output shows (#8).
+    clipforge_platform::attach_parent_console();
+
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
