@@ -1408,6 +1408,44 @@ export component TimelineStrip inherits Rectangle {
                         title: @tr("Split into clips");
                         activated => { EditorState.split-collage(); }
                     }
+                    if EditorState.menu-clip-index >= 0 && EditorState.menu-cell >= 0 : MenuSeparator { }
+                    // The picture under the pointer (#10): same items as the
+                    // inspector's picture menu, acting on that picture only.
+                    if EditorState.menu-clip-index >= 0 && EditorState.menu-cell >= 0 : Menu {
+                        title: EditorState.menu-cell-title;
+                        MenuItem {
+                            title: @tr("Focus point…");
+                            enabled: LibraryState.picture-can-focus;
+                            activated => { LibraryState.picture-open-focus(); }
+                        }
+                        MenuItem { title: @tr("Rotate left"); activated => { LibraryState.picture-rotate(-1); } }
+                        MenuItem { title: @tr("Rotate right"); activated => { LibraryState.picture-rotate(1); } }
+                        Menu {
+                            title: @tr("Tags");
+                            for t in LibraryState.picture-tags : MenuItem {
+                                title: t.label;
+                                checkable: true;
+                                checked: t.state == 2;
+                                activated => { LibraryState.picture-toggle-tag(t.id); }
+                            }
+                            if LibraryState.picture-tags.length > 0 : MenuSeparator { }
+                            MenuItem {
+                                title: @tr("New tag…");
+                                activated => {
+                                    LibraryState.picture-show-in-library();
+                                    LibraryState.new-tag-request += 1;
+                                }
+                            }
+                        }
+                        MenuSeparator { }
+                        MenuItem { title: @tr("Show in library"); activated => { LibraryState.picture-show-in-library(); } }
+                        MenuItem { title: @tr("Show in folder"); activated => { LibraryState.picture-reveal(); } }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: @tr("Remove from collage");
+                            activated => { EditorState.cell-menu-remove(); }
+                        }
+                    }
                 }
             }
             for clip in EditorState.clips : ClipView {
@@ -1416,7 +1454,7 @@ export component TimelineStrip inherits Rectangle {
                 // the whole outline shows.
                 z: clip.selected ? 1 : 0;
                 context-requested(x, y) => {
-                    EditorState.clip-context(clip.index);
+                    EditorState.clip-context-at(clip.index, x / 1px, y / 1px);
                     strip-menu.show({ x: clip.x * 1px + x, y: root.clip-top + y });
                 }
                 show-focus: clip.focused && strip-focus.has-focus && EditorState.focus-visible;

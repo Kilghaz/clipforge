@@ -463,7 +463,6 @@ impl LibraryController {
     /// Prepares the picture menu for `id` (a collage cell in the editor):
     /// fills `picture-can-focus` / `picture-tags` and remembers the picture
     /// the `picture-*` callbacks act on. Deferred when the library is busy.
-    #[allow(dead_code)] // wired by ST-24 (main.rs)
     pub(crate) fn picture_menu_handle(&self) -> Rc<dyn Fn(MediaId)> {
         let inner = Rc::clone(&self.inner);
         Rc::new(move |id| run_or_defer(&inner, move |i| i.prepare_picture(id)))

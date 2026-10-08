@@ -161,6 +161,11 @@ app: CollageLayoutPicker, CollageSlots (inspector, library drop target via
      re-pick the layout (Collage::best_layout); layouts One and Empty
 ```
 
+The picture menu of a cell (inspector and timeline submenu) is bridged:
+the editor finds the cell and calls the hook that
+`LibraryController::picture_menu_handle` returns, which prepares the
+library's focus, rotate, tag and reveal items for that one picture.
+
 A project that is opened (or resumed) takes the library's current fixes
 of its media (`editor_view::adopt_library_fixes`: capture date, rotation,
 focus point), so a focus set while another project was open applies

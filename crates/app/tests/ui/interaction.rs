@@ -595,7 +595,7 @@ fn right_clicks_on_the_strip_ask_for_the_clip_menu() {
     many_clips(&s);
     let asked = Rc::new(RefCell::new(Vec::new()));
     let a = Rc::clone(&asked);
-    s.on_clip_context(move |i| a.borrow_mut().push(i));
+    s.on_clip_context_at(move |i, _, _| a.borrow_mut().push(i));
     let clip = only(
         ElementHandle::find_by_accessible_label(&w, "Clip 1, 5.0 s"),
         "clip",
@@ -1269,4 +1269,53 @@ fn a_right_click_on_a_collage_picture_focuses_it_and_asks_for_its_menu() {
         0,
         "a right-click does not pick or swap"
     );
+}
+
+#[test]
+fn a_right_click_on_a_collage_card_reports_the_point() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    let cell = |x: f32| ui::CollageCellView {
+        x,
+        y: 0.0,
+        width: 0.5,
+        height: 1.0,
+        title: "a.jpg".into(),
+        ..Default::default()
+    };
+    let clip = TimelineClip {
+        index: 0,
+        id: "c0".into(),
+        title: "Collage".into(),
+        x: 8.0,
+        width: 196.0,
+        duration_text: "5.0 s".into(),
+        is_collage: true,
+        cells: ModelRc::new(VecModel::from(vec![cell(0.0), cell(0.5)])),
+        ..Default::default()
+    };
+    s.set_clips(ModelRc::new(VecModel::from(vec![clip])));
+    s.set_clip_count(1);
+    s.set_strip_width(400.0);
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let a = Rc::clone(&asked);
+    s.on_clip_context_at(move |i, x, y| a.borrow_mut().push((i, x, y)));
+    let card = only(
+        ElementHandle::find_by_accessible_label(&w, "Collage, 2 pictures, 5.0 s"),
+        "collage card",
+    );
+    let pos = card.absolute_position();
+    let size = card.size();
+    let at = LogicalPosition::new(pos.x + size.width * 0.75, pos.y + size.height * 0.4);
+    right_click(&w, at);
+    let asked = asked.borrow();
+    assert_eq!(asked.len(), 1, "one request per right-click");
+    let (i, x, y) = asked[0];
+    assert_eq!(i, 0);
+    assert!(
+        x > size.width / 2.0,
+        "x {x} is in the right half of {}",
+        size.width
+    );
+    assert!(y > 3.0, "y {y} is inside the picture area");
 }

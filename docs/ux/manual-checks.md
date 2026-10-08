@@ -528,7 +528,8 @@ Things CI cannot verify. Run before tagging a milestone.
 
 ### Picture menu in collages (#10)
 
-- [ ] _Filled in by ST-24._
+- [ ] Inspector right-click on a picture: focus ring, menu with the seven items, a picked cell stays picked. Focus point… on a photo opens the focus window and the cell shows the new crop; disabled on a video. Rotate left/right turns the picture in the cell and in the library. Tags toggles on that picture only. New tag… shows the picture in the library and opens the tag popup. Show in library clears search and filters, opens its folder, selects and scrolls to it, shows a hidden library. Show in folder opens Finder / Explorer at the file. Remove from collage = ×. Menu key / Shift+F10 opens the menu at the focused cell.
+- [ ] Timeline: right-click a miniature cell of a collage clip, the clip menu has a submenu named after the picture with the same items. Right-click an empty cell: the plain clip menu.
 
 ### Text lanes while dragging (#11)
 

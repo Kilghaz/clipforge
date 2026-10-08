@@ -720,7 +720,6 @@ impl EditorController {
     }
 
     /// The library prepares its picture menu items for a picture (ST-20).
-    #[allow(dead_code)] // wired by ST-24 (main.rs)
     pub(crate) fn connect_picture_menu(&self, hook: Rc<dyn Fn(MediaId)>) {
         self.inner.borrow_mut().picture_menu = Some(hook);
     }

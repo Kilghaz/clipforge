@@ -140,6 +140,7 @@ Gallery rows: "Timeline clips (100 px): photo, selected photo with dissolve, vid
 | "Select all", "Remove from timeline" / "Remove {} from timeline" | ✅ count shown |
 | "Your slideshow is empty" + description mentioning undo | ✅ |
 | Ruler labels `m:ss` | ✅ numeric, untranslated |
+| Picture submenu in the clip menu (right-click on a miniature cell of a collage clip) | ✅ named after the file; only over a filled cell, an empty cell or a plain clip gets the plain menu; same items as the inspector menu; no keyboard route to single miniature cells, the inspector is the keyboard route |
 
 ## Gaps
 
