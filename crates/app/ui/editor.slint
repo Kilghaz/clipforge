@@ -1519,6 +1519,9 @@ export component CollageSlots inherits Rectangle {
     in property <bool> report-rect;
     /// A library drag is over the canvas: highlight it as a drop target.
     in property <bool> drop-hover;
+    /// The inspector sets it: right-click and the Menu key open the picture
+    /// menu of a cell. The gallery leaves it off.
+    in property <bool> menu-enabled;
     callback swap(int, int);
     /// The remove button or Delete on a cell.
     callback removed(int);
@@ -1557,10 +1560,56 @@ export component CollageSlots inherits Rectangle {
             root.picked = -1;
         }
     }
+    cell-menu := ContextMenuArea {
+        x: 0; y: 0; width: 0; height: 0;
+        Menu {
+            MenuItem {
+                title: @tr("Focus point…");
+                enabled: LibraryState.picture-can-focus;
+                activated => { LibraryState.picture-open-focus(); }
+            }
+            MenuItem { title: @tr("Rotate left"); activated => { LibraryState.picture-rotate(-1); } }
+            MenuItem { title: @tr("Rotate right"); activated => { LibraryState.picture-rotate(1); } }
+            Menu {
+                title: @tr("Tags");
+                for t in LibraryState.picture-tags : MenuItem {
+                    title: t.label;
+                    checkable: true;
+                    checked: t.state == 2;
+                    activated => { LibraryState.picture-toggle-tag(t.id); }
+                }
+                if LibraryState.picture-tags.length > 0 : MenuSeparator { }
+                MenuItem {
+                    title: @tr("New tag…");
+                    activated => {
+                        LibraryState.picture-show-in-library();
+                        LibraryState.new-tag-request += 1;
+                    }
+                }
+            }
+            MenuSeparator { }
+            MenuItem { title: @tr("Show in library"); activated => { LibraryState.picture-show-in-library(); } }
+            MenuItem { title: @tr("Show in folder"); activated => { LibraryState.picture-reveal(); } }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Remove from collage");
+                activated => { root.picked = -1; root.removed(root.focused); }
+            }
+        }
+    }
     keys := FocusScope {
         width: 0;
         height: 0;
         key-pressed(event) => {
+            if root.menu-enabled && root.cells.length > 0 && root.focused < root.cells.length
+                && (event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10)) {
+                EditorState.collage-cell-context(root.focused);
+                cell-menu.show({
+                    x: (root.cells[root.focused].x + root.cells[root.focused].width / 2) * root.width,
+                    y: (root.cells[root.focused].y + root.cells[root.focused].height / 2) * root.height,
+                });
+                return accept;
+            }
             if event.text == Key.LeftArrow || event.text == Key.UpArrow { root.focused = max(0, root.focused - 1); return accept; }
             if event.text == Key.RightArrow || event.text == Key.DownArrow { root.focused = min(root.cells.length - 1, root.focused + 1); return accept; }
             if event.text == Key.Home { root.focused = 0; return accept; }
@@ -1659,6 +1708,12 @@ export component CollageSlots inherits Rectangle {
                     keys.focus();
                     root.focused = i;
                     root.drag-cancelled = false;
+                } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right && root.menu-enabled {
+                    // Focus the cell for the menu; picking and dragging stay as they are.
+                    keys.focus();
+                    root.focused = i;
+                    EditorState.collage-cell-context(i);
+                    cell-menu.show({ x: slot.x + self.mouse-x, y: slot.y + self.mouse-y });
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
                     if root.drag-cancelled {
                         root.drag-cancelled = false;
@@ -1840,6 +1895,7 @@ component Inspector inherits Rectangle {
                     background: EditorState.collage-bg;
                     picked <=> EditorState.collage-picked;
                     report-rect: true;
+                    menu-enabled: true;
                     drop-hover: EditorState.collage-drop-hover;
                     swap(a, b) => { EditorState.collage-swap(a, b); }
                     dropped(i, x, y) => { EditorState.collage-drop(i, x, y); }

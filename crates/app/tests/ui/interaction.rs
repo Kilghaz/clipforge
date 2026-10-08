@@ -1237,3 +1237,36 @@ fn the_snapping_toggle_menu_and_s_key_share_one_state() {
     type_text(&w, "s");
     assert_eq!(calls.borrow().len(), 2, "typing S does not toggle");
 }
+
+#[test]
+fn a_right_click_on_a_collage_picture_focuses_it_and_asks_for_its_menu() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    collage_inspector(&s);
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let a = Rc::clone(&asked);
+    s.on_collage_cell_context(move |i| a.borrow_mut().push(i));
+    let first = only(
+        ElementHandle::find_by_accessible_label(&w, "Picture 1: a.jpg"),
+        "cell 1",
+    );
+    let second = only(
+        ElementHandle::find_by_accessible_label(&w, "Picture 2: b.jpg"),
+        "cell 2",
+    );
+    first.mock_single_click(PointerEventButton::Left);
+    assert_eq!(s.get_collage_picked(), 0);
+    // Shift+F10 on the focused slots asks for the focused cell's menu.
+    press_with(&w, Key::Shift, &SharedString::from(Key::F10));
+    assert_eq!(*asked.borrow(), vec![0]);
+    assert_eq!(s.get_collage_picked(), 0);
+    press_key(&w, Key::Escape); // closes the menu
+    // Right-click on another cell: its menu is asked for, the pick stays.
+    second.mock_single_click(PointerEventButton::Right);
+    assert_eq!(*asked.borrow(), vec![0, 1]);
+    assert_eq!(
+        s.get_collage_picked(),
+        0,
+        "a right-click does not pick or swap"
+    );
+}

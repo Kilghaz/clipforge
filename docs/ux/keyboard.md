@@ -19,7 +19,7 @@ keys: `docs/ux/decisions/keyboard-navigation.md`. Tests:
 | Cmd/Ctrl++ / Cmd/Ctrl+- | Zoom the timeline in / out | Audit |
 | Cmd/Ctrl+0 | Zoom the timeline so the whole show fits | Audit |
 | Tab / Shift+Tab | Move the keyboard focus through the controls | M1 |
-| Menu key, Shift+F10 | Open the context menu of the focused clip, library item or project card | Audit |
+| Menu key, Shift+F10 | Open the context menu of the focused clip, library item, project card or collage picture in the inspector | Audit |
 
 These are menu shortcuts (shown next to the menu items) and use only
 modifier combinations text fields do not, so typing is never affected. Undo,

@@ -12,6 +12,8 @@ Gallery rows: two `CollageSlots` (3 pictures with a video badge and a missing th
 | NN/G | https://www.nngroup.com/articles/direct-manipulation/ | visible objects, immediate visible feedback, reversible actions; DM fails motor/vision-impaired users, so offer keyboard alternatives |
 | Fluent 2 / Windows | https://learn.microsoft.com/en-us/windows/apps/design/input/drag-and-drop (redirects to the develop page) | drag UI shows the operation and can carry a caption set by the target; "be specific about what's draggable"; move vs copy; press-and-hold 500 ms rule for touch + context menu |
 | Fluent 2 / Windows | https://learn.microsoft.com/en-us/windows/apps/design/controls/listview-and-gridview | GridView for image-first collections; single selection by Space / click; Ctrl+arrows move focus independent of selection |
+| Fluent 2 / Windows | https://learn.microsoft.com/en-us/windows/apps/design/controls/context-menus-and-flyouts | context menu on right-click and on the Menu key / Shift+F10; commands in the menu also reachable elsewhere; disable instead of hide |
+| NN/G | https://www.nngroup.com/articles/contextual-menus/ | menu holds the object's actions, labels as elsewhere, a visible alternative exists (the × button) |
 | Fluent 2 / Windows | https://learn.microsoft.com/en-us/windows/apps/design/input/keyboard-interactions | one tab stop for a tile grid, arrow keys move spatially, Home / End, Space invokes, Enter = Space for grid items, Esc cancels transient UI, focus visual border, no cycling |
 | Spectrum | https://react-spectrum.adobe.com/react-spectrum/dnd.html | drop positions (`on` an item for swap), operations (move / copy / link / cancel), keyboard drag: Enter or Space starts, arrows cycle targets, Enter drops, Esc cancels; drag preview follows the pointer; screen-reader instructions on the drag affordance |
 | Spectrum | https://react-spectrum.adobe.com/react-spectrum/DropZone.html | drop target and hover states, "replace" message when dropping on a filled target, label or `aria-label` required |
@@ -35,6 +37,7 @@ Gallery rows: two `CollageSlots` (3 pictures with a video badge and a missing th
 | settle animation | NN/G: ~100 ms move towards the new location | none, cells re-render at once | ❌ | Gaps |
 | remove button per cell | NN/G: no hidden actions | 24 px × (quiet `IconButton` on the badge backdrop), top right, always visible; tooltip "Remove from collage", accessible "Remove picture {n} from the collage" | ✅ | gallery row, `collage_cells_swap_on_two_clicks_and_on_a_drag` |
 | drop target for library items | Spectrum DropZone: highlight while an acceptable drag is over it | `drop-hover`: accent 2 px border + drop tint over the canvas; the drag ghost turns accent | ✅ | gallery row, scene `collage-empty` |
+| picture menu | Fluent context menu; NN/G: same labels as the library | native `ContextMenuArea` (inspector only, `menu-enabled`): Focus point… (disabled for videos), Rotate left, Rotate right, Tags (check items, New tag…), Show in library, Show in folder, Remove from collage; acts on that picture only | ✅ | `a_right_click_on_a_collage_picture_focuses_it_and_asks_for_its_menu` |
 | empty state | Primer empty states | 1 px border, collage icon, "Drop photos or videos here", the caption names the context menu path | ✅ | scene `collage-empty`, gallery row |
 
 ## States
@@ -72,6 +75,8 @@ Gallery rows: two `CollageSlots` (3 pictures with a video badge and a missing th
 | drag onto another cell swaps | NN/G, Fluent, Spectrum `on` drop | release reports `dropped(i, x, y)` to `EditorState.collage-drop`; Rust hit-tests the cells and swaps | ✅ | same UI test; `collage_drop` |
 | drag threshold before a drag starts | Fluent: press-and-pan | 4 px | ✅ | `cell-touch` `moved` |
 | Esc during a mouse drag | Spectrum: Esc cancels | cancels: the ghost goes, the release does nothing (`drag-cancelled`) | ✅ | `collage_cells_swap_on_two_clicks_and_on_a_drag` |
+| right-click on a cell | Fluent: context menu on right-click; focus follows | the cell gets the focus ring and `collage-cell-context(i)` fills the menu; `picked` and drag state do not change, so a picked cell stays picked | ✅ | `a_right_click_on_a_collage_picture_focuses_it_and_asks_for_its_menu` |
+| Menu key / Shift+F10 | Fluent keyboard: Menu key opens the context menu | opens the menu of the focused cell at its centre | ✅ | same test |
 | one tab stop | Fluent keyboard: tile grid = single tab stop | one `FocusScope` | ✅ | `keys` |
 | arrow keys move focus | Fluent: arrows move spatially | ← ↑ previous, → ↓ next in cell order (row-major), stop at the ends; no spatial movement for non-uniform layouts | ✅ accepted deviation | Gaps |
 | Home / End | Fluent GridView | first / last cell | ✅ | `keys` |

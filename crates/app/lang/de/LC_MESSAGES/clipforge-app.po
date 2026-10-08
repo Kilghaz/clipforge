@@ -1432,6 +1432,9 @@ msgstr "Collage · 1 Bild"
 msgid "Remove from collage"
 msgstr "Aus der Collage entfernen"
 
+msgid "Show in library"
+msgstr "In der Mediathek zeigen"
+
 msgid "Remove picture {} from the collage"
 msgstr "Bild {} aus der Collage entfernen"
 

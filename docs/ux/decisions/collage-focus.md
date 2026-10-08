@@ -64,6 +64,13 @@ sections (duration, transition) still apply to all.
   collage"), always visible; Delete / Backspace removes the focused cell. The
   layout follows the smaller count; an emptied collage shows "Drop photos or
   videos here". One undo step each.
+- **Picture menu:** right-click on a cell (it gets the focus ring; a picked
+  cell stays picked) or Menu key / Shift+F10 on the focused cell. Items, with
+  the library's names: Focus point… (disabled for videos), Rotate left,
+  Rotate right, Tags, Show in library, Show in folder, Remove from collage.
+  They act on that picture only, never on the library selection. New tag…
+  goes through Show in library (the picture becomes the library selection),
+  then opens the library's tag popup. Remove from collage is the × button.
 - **Spacing:** `ChoiceGroup` None / Thin / Wide. **Background:**
   `SwatchGroup` with the title card colours.
 - **Videos:** caption "Videos play from the start without sound. The
