@@ -81,10 +81,10 @@ impl Inner {
         self.selection.clear();
     }
 
-    fn select_text(&mut self, index: usize, shift: bool, toggle: bool) {
-        let Some(id) = self.project.texts.get(index).map(|t| t.id) else {
-            return;
-        };
+    /// Returns the text a Cmd/Ctrl press leaves selected for now and takes
+    /// out on release if the pointer does not drag (Finder behaviour).
+    fn select_text(&mut self, index: usize, shift: bool, toggle: bool) -> Option<TextId> {
+        let id = self.project.texts.get(index).map(|t| t.id)?;
         self.select_texts_only();
         if shift {
             // A range in time order from the focused (or last picked) text,
@@ -102,16 +102,11 @@ impl Inner {
             };
             self.text_focus = Some(id);
         } else if toggle {
-            if let Some(pos) = self.text_selection.iter().position(|s| *s == id) {
-                if toggle {
-                    self.text_selection.remove(pos);
-                }
-            } else {
-                self.text_selection.push(id);
-            }
+            return text_view::toggle_press(&mut self.text_selection, id);
         } else if !self.text_selection.contains(&id) {
             self.text_selection = vec![id];
         }
+        None
     }
 
     // ----- adding and removing ---------------------------------------------
@@ -280,19 +275,21 @@ impl Inner {
         };
         self.end_inline_edit();
         self.set_preview_focused(false);
-        self.select_text(index, shift, toggle);
+        let deselect_on_release = self.select_text(index, shift, toggle);
         let ids: Vec<TextId> = self
             .selected_text_indices()
             .into_iter()
             .map(|i| self.project.texts[i].id)
             .collect();
-        self.text_drag = Some(TextDrag::Lane(text_view::LaneDrag::new(
+        let mut drag = text_view::LaneDrag::new(
             &self.project.texts,
             &ids,
             LaneGesture::from_code(code),
             x,
             lane,
-        )));
+        );
+        drag.deselect_on_release = deselect_on_release;
+        self.text_drag = Some(TextDrag::Lane(drag));
         if let Some(t) = self.project.texts.get(index)
             && !t.visible_at(self.playhead)
         {
@@ -354,7 +351,7 @@ impl Inner {
         }
         // Handles act on the selection; a press on a text selects it.
         if code == 0 {
-            self.select_text(index, false, false);
+            let _ = self.select_text(index, false, false);
         }
         let originals: Vec<TextItem> = self
             .selected_text_indices()
@@ -435,6 +432,13 @@ impl Inner {
         };
         self.show_guides(text_view::Guides::default());
         self.show_snap_guide(None);
+        if let TextDrag::Lane(d) = &drag
+            && let Some(id) = d.release_deselects()
+        {
+            // A Cmd/Ctrl click that did not drag takes the text out again.
+            self.text_selection.retain(|s| *s != id);
+            self.sync_all();
+        }
         let (originals, current) = match drag {
             TextDrag::Lane(d) => (d.originals, d.current),
             TextDrag::Preview {
@@ -481,9 +485,13 @@ impl Inner {
             return;
         };
         match mode {
-            1 => self.select_text(next, true, false),
+            1 => {
+                self.select_text(next, true, false);
+            }
             2 => {}
-            _ => self.select_text(next, false, false),
+            _ => {
+                self.select_text(next, false, false);
+            }
         }
         if mode == 0 {
             self.text_selection = vec![self.project.texts[next].id];

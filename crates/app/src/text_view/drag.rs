@@ -86,6 +86,22 @@ pub(crate) struct LaneDrag {
     pub current: Vec<TextItem>,
     /// The pointer moved past `editor_view::DRAG_THRESHOLD` or changed lane.
     pub live: bool,
+    /// A Cmd/Ctrl press on an already selected text: it stays selected for
+    /// the drag and leaves the selection on release if nothing moved.
+    pub deselect_on_release: Option<TextId>,
+}
+
+/// A Cmd/Ctrl press on a text (Finder behaviour). An unselected text joins
+/// the selection. A selected one stays in it, so the press can start a drag;
+/// its id is returned and the caller drops it on release if the drag never
+/// went live.
+pub(crate) fn toggle_press(selection: &mut Vec<TextId>, id: TextId) -> Option<TextId> {
+    if selection.contains(&id) {
+        Some(id)
+    } else {
+        selection.push(id);
+        None
+    }
 }
 
 impl LaneDrag {
@@ -108,7 +124,15 @@ impl LaneDrag {
             current: originals.clone(),
             originals,
             live: false,
+            deselect_on_release: None,
         }
+    }
+
+    /// The text to take out of the selection on release: only when the press
+    /// asked for it and the pointer never dragged.
+    #[must_use]
+    pub(crate) fn release_deselects(&self) -> Option<TextId> {
+        self.deselect_on_release.filter(|_| !self.live)
     }
 
     pub(crate) fn ids(&self) -> Vec<TextId> {
@@ -116,8 +140,7 @@ impl LaneDrag {
     }
 
     /// One pointer move. `dt` is the time delta already decided by the caller.
-    /// See the contract in the milestone plan: clamped against the texts that
-    /// are not dragged; `Move` changes lanes by `pointer_lane - press_lane`,
+    /// Clamped against the texts that are not dragged; `Move` changes lanes by `pointer_lane - press_lane`,
     /// limited by `reach_limit`; texts that no longer exist are dropped.
     pub(crate) fn step(&mut self, texts: &[TextItem], dt: Ticks, pointer_lane: i32) {
         let found = resolve_ids(texts, &self.ids());
@@ -197,6 +220,49 @@ mod tests {
         assert_eq!(lane_from_row(0.99), 0);
         assert_eq!(lane_from_row(1.0), 1);
         assert_eq!(lane_from_row(2.7), 2);
+    }
+
+    #[test]
+    fn a_cmd_press_on_a_selected_text_keeps_it_and_the_drag_moves_it() {
+        use crate::text_view::snap_lane_dt;
+        use clipforge_core::FrameRate;
+        let texts = vec![in_lane(1, 2, 0)];
+        let id = texts[0].id;
+        let mut selection = vec![id];
+        let pending = toggle_press(&mut selection, id);
+        assert_eq!(selection, vec![id], "still selected for the drag");
+        let mut d = LaneDrag::new(&texts, &selection, LaneGesture::Move, 0.0, 0);
+        d.deselect_on_release = pending;
+        // Snapping inverted to off: the delta is the raw one in whole frames.
+        let raw = Ticks::from_seconds(2);
+        let s = snap_lane_dt(
+            &d.originals,
+            LaneGesture::Move,
+            raw,
+            &[],
+            40.0,
+            FrameRate::FPS_25,
+            false,
+        );
+        d.step(&texts, s.dt, 0);
+        assert!(d.live);
+        assert_eq!(d.current[0].start, Ticks::from_seconds(3));
+        assert_eq!(d.release_deselects(), None, "a drag keeps the selection");
+    }
+
+    #[test]
+    fn a_cmd_click_without_movement_deselects_on_release() {
+        let texts = vec![in_lane(1, 2, 0), in_lane(5, 2, 0)];
+        let id = texts[0].id;
+        let mut selection = vec![id, texts[1].id];
+        let pending = toggle_press(&mut selection, id);
+        let mut d = LaneDrag::new(&texts, &selection, LaneGesture::Move, 0.0, 0);
+        d.deselect_on_release = pending;
+        assert_eq!(d.release_deselects(), Some(id));
+        // An unselected text just joins the selection, nothing to undo later.
+        let mut sel = vec![id];
+        assert_eq!(toggle_press(&mut sel, texts[1].id), None);
+        assert_eq!(sel.len(), 2);
     }
 
     #[test]
