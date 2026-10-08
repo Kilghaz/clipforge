@@ -308,3 +308,21 @@ GpuCompositor::render_hlg ─► Frame16 ─► Yuv420::from_frame16 (10-bit BT.
 - **Damaged library:** `Library::open_recovering` moves a catalogue that
   cannot be read aside and starts fresh (never one from a newer version);
   the library panel says so.
+
+## Releases (ADR-0018)
+
+- **Trigger:** every push to `main` with a green `check`. The `release-plan`
+  job runs `cargo xtask release-plan`, which reads the conventional commits
+  since the last `v*` tag. Only `feat`, `fix` and breaking commits release;
+  pull requests and docs-only pushes never do.
+- **Versioning:** the git tag is the version. `package` runs
+  `cargo xtask set-version` so the build carries it; nothing is committed.
+  The first tag takes the version in the root `Cargo.toml`. Below 1.0 every
+  release is marked as a GitHub pre-release.
+- **Assets:** macOS `.dmg` (Apple Silicon, unsigned), Windows NSIS `.exe`,
+  `THIRD_PARTY_LICENSES.html`, `SHA256SUMS.txt`. The notes end with the
+  bundled ffmpeg version and a link to its source (GPL).
+- **Races:** `publish` is never cancelled and refuses to tag when another
+  release landed meanwhile.
+- **Where:** `.github/workflows/ci.yml`, `xtask/src/release.rs`,
+  `xtask/tests/workflow.rs`.

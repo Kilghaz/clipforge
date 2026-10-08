@@ -29,5 +29,8 @@ fn release_pipeline_pieces_are_present() {
 
 #[test]
 fn ci_yml_has_no_tabs() {
-    assert!(!ci_yml().contains('\t'), "YAML must not contain tab characters");
+    assert!(
+        !ci_yml().contains('\t'),
+        "YAML must not contain tab characters"
+    );
 }

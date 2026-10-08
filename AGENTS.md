@@ -42,6 +42,8 @@ platform, jobs, i18n, core → nothing internal
 | Fetch UI icon subset | `cargo xtask fluent-icons` (needs `curl`; add names to `xtask/src/fluent_icons.rs` and `ui/theme.slint`) |
 | Licence report | `cargo about generate about.hbs -o target/THIRD_PARTY_LICENSES.html` |
 | Package | `cargo build --release -p clipforge-app && cargo packager --release -p clipforge-app` → `dist/` (Windows: `cargo xtask ffmpeg-bundle` first, ADR-0012) |
+| Plan a release (CI does this) | `cargo xtask release-plan [--notes FILE]` → version, notes |
+| Set the version for a build (CI) | `cargo xtask set-version X.Y.Z` (never committed) |
 
 Tooling: Rust pinned in `rust-toolchain.toml`; `cargo install cargo-nextest cargo-deny cargo-insta cargo-packager` and `cargo install cargo-about --features cli`.
 

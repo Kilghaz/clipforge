@@ -529,4 +529,10 @@ Things CI cannot verify. Run before tagging a milestone.
 
 ### Releases (#13, after the merge to main)
 
-- [ ] _Filled in by ST-15._
+- [ ] The first push to main after the merge creates the pre-release `v0.2.0` with four assets: `.dmg`, `.exe`, `THIRD_PARTY_LICENSES.html`, `SHA256SUMS.txt`.
+- [ ] `sha256sum -c SHA256SUMS.txt` passes on the downloaded assets.
+- [ ] A docs-only push to main creates no release.
+- [ ] The next `fix` push creates `v0.2.1`, the next `feat` push `v0.3.0`.
+- [ ] The installed app's About dialog shows the release version.
+- [ ] The release notes link the ffmpeg source code.
+- [ ] A pull request run has no `release-plan` or `publish` job.
