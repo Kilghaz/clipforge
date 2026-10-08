@@ -9,8 +9,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// Every string cargo-packager 0.11's NSIS template uses, with the
+/// Every string of cargo-packager 0.11.8's NSIS strings file, with the
 /// placeholders its English text contains (from its `English.nsh`).
+/// Copied by hand: when upgrading cargo-packager, compare this list with the
+/// new `src/package/nsis/languages/English.nsh` and extend `German.nsh`.
 const EXPECTED: &[(&str, &[&str])] = &[
     ("addOrReinstall", &[]),
     ("alreadyInstalled", &[]),
@@ -48,7 +50,10 @@ fn german_file() -> Vec<u8> {
 /// Parses `LangString <key> ${LANG_GERMAN} "<text>"` lines into key -> text.
 fn german_strings() -> BTreeMap<String, String> {
     let bytes = german_file();
-    let text = std::str::from_utf8(&bytes[BOM.len()..]).expect("UTF-8 after the BOM");
+    let body = bytes
+        .strip_prefix(BOM)
+        .expect("German.nsh starts with a UTF-8 BOM");
+    let text = std::str::from_utf8(body).expect("UTF-8 after the BOM");
     let mut strings = BTreeMap::new();
     for (n, line) in text.lines().enumerate() {
         if line.trim().is_empty() || line.trim_start().starts_with(';') {
