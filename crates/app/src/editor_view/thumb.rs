@@ -1,4 +1,3 @@
-#![allow(dead_code)] // wired by ST-19 / ST-21
 //! Which part of a stored thumbnail a cell shows, and how it is placed and
 //! turned, so the timeline and collage cells match the monitor
 //! (`render::layout::picture_rect` / `cell_rect` use the same
@@ -6,7 +5,7 @@
 //! screenshot binary can include this file with `#[path]`.
 
 use clipforge_core::focus::crop_window;
-use clipforge_core::{Fit, Focus, Quarter};
+use clipforge_core::{Clip, Fit, Focus, Project, Quarter};
 
 /// Picture area of a timeline card: `clip-height` 100 px − 3 px type stripe
 /// − 24 px footer (`Theme.control-height-s`), see `ClipView` in editor.slint.
@@ -130,6 +129,39 @@ pub(crate) fn thumb_crop(
         clip_height: (cy1 - cy0) as i32,
         angle,
     }
+}
+
+/// On-screen aspect of a collage cell (fractions `w`, `h` of the frame) when
+/// the collage is drawn at the project's frame aspect (monitor, inspector).
+#[must_use]
+pub(crate) fn frame_cell_aspect(w: f64, h: f64, frame_aspect: f64) -> f64 {
+    w * frame_aspect / h
+}
+
+/// On-screen aspect of a collage cell on a timeline card of `card_width` px:
+/// the whole frame is squeezed into the card's picture area.
+#[must_use]
+pub(crate) fn card_cell_aspect(w: f64, h: f64, card_width: f32) -> f64 {
+    w * f64::from(card_width) / (h * f64::from(CARD_PICTURE_HEIGHT))
+}
+
+/// The crop of a single photo or video clip's card. The stored thumbnail is
+/// already turned by the library fix, so only the clip's own turn is added;
+/// the focus turns with the full rotation (`Project::clip_rotation`).
+#[must_use]
+pub(crate) fn clip_card_crop(
+    project: &Project,
+    clip: &Clip,
+    thumb: (u32, u32),
+    card_width: f32,
+) -> ThumbCrop {
+    thumb_crop(
+        thumb,
+        clip.rotate,
+        project.focus_for(clip.media, project.clip_rotation(clip)),
+        clip.fit,
+        f64::from(card_width) / f64::from(CARD_PICTURE_HEIGHT),
+    )
 }
 
 #[cfg(test)]
@@ -262,5 +294,53 @@ mod tests {
             last = thumb_crop((256, 144), q, Some(f), Fit::Cover, 1.5);
         }
         assert!(last.clip_width > 0 && last.clip_height > 0);
+    }
+
+    #[test]
+    fn card_cells_use_the_card_shape_not_the_frame_shape() {
+        let card = card_cell_aspect(0.5, 1.0, 160.0);
+        assert!((card - 80.0 / 73.0).abs() < 1e-9, "{card}");
+        let frame = frame_cell_aspect(0.5, 1.0, 16.0 / 9.0);
+        assert!((card - frame).abs() > 0.1);
+    }
+
+    #[test]
+    fn a_turned_clip_uses_the_full_rotation_for_the_focus_and_the_extra_turn_for_the_image() {
+        use clipforge_core::project::{MediaRef, RefKind};
+        use clipforge_core::{MediaId, Ticks};
+        let id = MediaId::new();
+        let f = focus(2_000, 3_000, 500, 500);
+        let mut p = Project::new();
+        p.media.insert(
+            id,
+            MediaRef {
+                rotate: Quarter::Cw90,
+                focus: Some(f),
+                ..MediaRef::new(id, RefKind::Photo, "/a.jpg")
+            },
+        );
+        let mut clip = Clip::photo(id, Ticks::from_seconds(3));
+        clip.rotate = Quarter::Cw90;
+        clip.fit = Fit::Cover;
+        let got = clip_card_crop(&p, &clip, (120, 160), 160.0);
+        // Image: only the clip's own turn on top of the library fix.
+        assert!(near(got.angle, 90.0));
+        // Focus: library fix plus the clip's turn, i.e. 180 degrees.
+        let want = thumb_crop(
+            (120, 160),
+            Quarter::Cw90,
+            Some(f.rotated(Quarter::Cw180)),
+            Fit::Cover,
+            160.0 / 73.0,
+        );
+        assert_eq!(got, want);
+        let only_extra = thumb_crop(
+            (120, 160),
+            Quarter::Cw90,
+            Some(f.rotated(Quarter::Cw90)),
+            Fit::Cover,
+            160.0 / 73.0,
+        );
+        assert_ne!(got, only_extra);
     }
 }

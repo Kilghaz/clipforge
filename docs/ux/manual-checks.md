@@ -527,7 +527,7 @@ Things CI cannot verify. Run before tagging a milestone.
 
 ### Timeline thumbnails (#12)
 
-- [ ] _Filled in by ST-19._
+- [ ] Off-centre focus in a tall collage cell and in a Fill frame clip: card and inspector slot crop around the subject; a Fit inside clip shows bars. A clip rotated by 90° shows turned in the timeline card and in the inspector's collage slot (only visible in the running app), and keeps the subject. Change focus, framing or rotation: the cards update at once. Zoom in and out of a long show: stays smooth.
 
 ### Releases (#13, after the merge to main)
 

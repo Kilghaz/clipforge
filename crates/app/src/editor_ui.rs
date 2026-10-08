@@ -900,7 +900,17 @@ impl Inner {
             })
             .collect();
         for r in &refs {
-            self.strip_thumbs.remove(&r.id);
+            // Only a new library turn changes the stored thumbnail itself; a
+            // new focus point is applied by the crop, so the picture is not
+            // reloaded (#12 D7).
+            if self
+                .project
+                .media
+                .get(&r.id)
+                .is_some_and(|old| old.rotate != r.rotate)
+            {
+                self.strip_thumbs.remove(&r.id);
+            }
         }
         if !refs.is_empty() {
             self.apply(Command::UpdateMedia { refs });
@@ -1735,15 +1745,51 @@ impl Inner {
             .collect();
         let cells: Vec<Vec<crate::ui::CollageCellView>> = clips
             .iter()
-            .map(|c| {
+            .zip(&boxes)
+            .map(|(c, b)| {
                 c.as_collage()
-                    .map(|col| self.collage_cells(col))
+                    .map(|col| self.collage_cells(col, collage::CellShape::Card { width: b.width }))
                     .unwrap_or_default()
             })
             .collect();
+        // Cropped cheaply on every sync (focus, framing, rotation and zoom
+        // change it without a new thumbnail).
+        let crops: Vec<crate::ui::ThumbCrop> = clips
+            .iter()
+            .zip(&boxes)
+            .zip(&thumbs)
+            .map(|((c, b), thumb)| {
+                let Some(img) = thumb else {
+                    return Default::default();
+                };
+                let size = img.size();
+                let t = editor_view::clip_card_crop(
+                    &self.project,
+                    c,
+                    (size.width, size.height),
+                    b.width,
+                );
+                crate::ui::ThumbCrop {
+                    x: t.x,
+                    y: t.y,
+                    width: t.width,
+                    height: t.height,
+                    clip_x: t.clip_x,
+                    clip_y: t.clip_y,
+                    clip_width: t.clip_width,
+                    clip_height: t.clip_height,
+                    angle: t.angle,
+                }
+            })
+            .collect();
         let mut rows = Vec::with_capacity(clips.len());
-        for (i, (((clip, b), thumb), cells)) in
-            clips.iter().zip(&boxes).zip(thumbs).zip(cells).enumerate()
+        for (i, ((((clip, b), thumb), cells), crop)) in clips
+            .iter()
+            .zip(&boxes)
+            .zip(thumbs)
+            .zip(cells)
+            .zip(crops)
+            .enumerate()
         {
             rows.push(TimelineClip {
                 index: i32::try_from(i).unwrap_or(0),
@@ -1778,7 +1824,7 @@ impl Inner {
                 is_collage: clip.is_collage(),
                 cells: ModelRc::new(VecModel::from(cells)),
                 collage_bg: collage::collage_bg(clip),
-                crop: Default::default(),
+                crop,
             });
         }
         // Reuse the model in place to avoid flicker.

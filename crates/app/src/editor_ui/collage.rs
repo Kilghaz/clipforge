@@ -2,13 +2,23 @@
 //! ADR-0015). Part of `editor_ui`; works on the same `Inner` state.
 
 use clipforge_core::project::TitleBackground;
-use clipforge_core::{Clip, ClipSource, Collage, CollageLayout, CollageSpacing, Command, MediaId};
+use clipforge_core::{
+    Clip, ClipSource, Collage, CollageLayout, CollageSpacing, Command, Fit, MediaId, Quarter,
+};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::Inner;
 use crate::editor_view::{self, media_ref_for};
 use crate::format;
 use crate::ui::{CollageCellView, CollageLayoutView, EditorState, Strings};
+
+/// The shape a collage's cells are drawn in: the monitor's frame (inspector)
+/// or a timeline card of `width` px (#12).
+#[derive(Clone, Copy)]
+pub(super) enum CellShape {
+    Frame,
+    Card { width: f32 },
+}
 
 impl Inner {
     /// The one selected clip, if it is a collage.
@@ -20,14 +30,49 @@ impl Inner {
     }
 
     /// The cells of a collage as the UI draws them: fractions of the frame
-    /// with each cell's timeline thumbnail.
-    pub(super) fn collage_cells(&mut self, collage: &Collage) -> Vec<CollageCellView> {
+    /// with each cell's timeline thumbnail, cropped around the picture's focus
+    /// at the cell's on-screen `shape` and turned like the monitor does.
+    pub(super) fn collage_cells(
+        &mut self,
+        collage: &Collage,
+        shape: CellShape,
+    ) -> Vec<CollageCellView> {
         let aspect = self.project.settings.aspect.ratio();
         let cells = editor_view::cell_fractions(collage.layout, collage.spacing, aspect);
         let mut out = Vec::with_capacity(cells.len());
         for (cell, id) in cells.iter().zip(&collage.slots) {
             let media = self.project.media.get(id).cloned();
             let thumb = self.strip_thumb(*id);
+            let aspect_of = match shape {
+                CellShape::Frame => editor_view::frame_cell_aspect(cell.width, cell.height, aspect),
+                CellShape::Card { width } => {
+                    editor_view::card_cell_aspect(cell.width, cell.height, width)
+                }
+            };
+            // The stored thumbnail already has the library's turn; the
+            // monitor draws collage cells with only that turn too.
+            let crop = thumb.as_ref().map_or_else(Default::default, |img| {
+                let size = img.size();
+                let rotate = media.as_ref().map_or(Quarter::None, |m| m.rotate);
+                let c = editor_view::thumb_crop(
+                    (size.width, size.height),
+                    Quarter::None,
+                    self.project.focus_for(*id, rotate),
+                    Fit::Cover,
+                    aspect_of,
+                );
+                crate::ui::ThumbCrop {
+                    x: c.x,
+                    y: c.y,
+                    width: c.width,
+                    height: c.height,
+                    clip_x: c.clip_x,
+                    clip_y: c.clip_y,
+                    clip_width: c.clip_width,
+                    clip_height: c.clip_height,
+                    angle: c.angle,
+                }
+            });
             #[allow(clippy::cast_possible_truncation)]
             out.push(CollageCellView {
                 x: cell.x as f32,
@@ -40,7 +85,7 @@ impl Inner {
                     .as_ref()
                     .is_some_and(|m| m.kind == clipforge_core::RefKind::Video),
                 title: SharedString::from(media.map(|m| m.name).unwrap_or_default()),
-                crop: Default::default(),
+                crop,
             });
         }
         out
@@ -83,7 +128,7 @@ impl Inner {
                         .unwrap_or(0),
                     })
                     .collect();
-                (self.collage_cells(c), layouts)
+                (self.collage_cells(c, CellShape::Frame), layouts)
             }
             None => (Vec::new(), Vec::new()),
         };

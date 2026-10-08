@@ -17,6 +17,11 @@
 // applies to the hand-written code in this file.
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
+/// The app's own crop math, so the collage scene shows what the app computes.
+#[allow(dead_code)]
+#[path = "../editor_view/thumb.rs"]
+mod thumb;
+
 /// Generated Slint bindings; lints relaxed only for generated code.
 mod ui {
     #![allow(
@@ -879,7 +884,7 @@ fn populate_collage(app: &MainWindow, fixtures: &Path) -> Result<()> {
     let portrait = load(fixtures, "photo_portrait.png")?;
     let square = load(fixtures, "photo_square.tif")?;
     let thumbs = [portrait, landscape, square];
-    let aspect = 16.0 / 9.0;
+    let aspect = 16.0_f64 / 9.0;
     let fractions = |layout: CollageLayout, spacing: CollageSpacing| {
         Collage::cell_rects(layout, spacing, 1000.0 * aspect, 1000.0)
             .into_iter()
@@ -896,24 +901,56 @@ fn populate_collage(app: &MainWindow, fixtures: &Path) -> Result<()> {
             .collect::<Vec<_>>()
     };
     let names = ["IMG_4022.jpg", "IMG_4023.jpg", "Clip 4.mov"];
-    let cells: Vec<CollageCellView> = fractions(CollageLayout::ThreeBigLeft, CollageSpacing::Thin)
-        .into_iter()
-        .zip(thumbs.iter().zip(names))
-        .enumerate()
-        .map(|(i, (c, (t, n)))| CollageCellView {
-            thumb: t.clone(),
-            has_thumb: true,
-            is_video: i == 2,
-            title: n.into(),
-            ..c
-        })
-        .collect();
-    // The timeline card of clip 1 becomes the collage.
+    // The portrait's focus is off centre (as in the preview rendered below).
+    let focuses = [Some(clipforge_core::Focus::at(5_000, 3_000)), None, None];
+    let frame = fractions(CollageLayout::ThreeBigLeft, CollageSpacing::Thin);
+    let make_cells = |card_width: Option<f32>| -> Vec<CollageCellView> {
+        frame
+            .iter()
+            .zip(thumbs.iter().zip(names).zip(focuses))
+            .enumerate()
+            .map(|(i, (c, ((t, n), focus)))| {
+                let (w, h) = (f64::from(c.width), f64::from(c.height));
+                let cell_aspect = match card_width {
+                    Some(width) => thumb::card_cell_aspect(w, h, width),
+                    None => thumb::frame_cell_aspect(w, h, aspect),
+                };
+                let size = t.size();
+                let k = thumb::thumb_crop(
+                    (size.width, size.height),
+                    clipforge_core::Quarter::None,
+                    focus,
+                    clipforge_core::Fit::Cover,
+                    cell_aspect,
+                );
+                CollageCellView {
+                    thumb: t.clone(),
+                    has_thumb: true,
+                    is_video: i == 2,
+                    title: n.into(),
+                    crop: ui::ThumbCrop {
+                        x: k.x,
+                        y: k.y,
+                        width: k.width,
+                        height: k.height,
+                        clip_x: k.clip_x,
+                        clip_y: k.clip_y,
+                        clip_width: k.clip_width,
+                        clip_height: k.clip_height,
+                        angle: k.angle,
+                    },
+                    ..c.clone()
+                }
+            })
+            .collect()
+    };
+    let cells = make_cells(None);
+    // The timeline card of clip 1 becomes the collage, cropped at card shape.
     let clips = editor.get_clips();
     if let Some(mut row) = clips.row_data(1) {
         row.is_collage = true;
         row.moving = false;
-        row.cells = ModelRc::new(VecModel::from(cells.clone()));
+        row.cells = ModelRc::new(VecModel::from(make_cells(Some(row.width))));
         row.collage_bg = slint::Color::from_rgb_u8(0, 0, 0);
         row.duration_text = "0:06".into();
         clips.set_row_data(1, row);
