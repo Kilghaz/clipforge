@@ -8,10 +8,26 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 /// Everything the user can change in the Settings page.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Settings {
     pub language: LanguagePreference,
+    /// Texts snap to photo and video edges on the timeline (#7). On by default.
+    #[serde(default = "default_true")]
+    pub snap_texts: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            language: LanguagePreference::default(),
+            snap_texts: true,
+        }
+    }
 }
 
 /// Loads and saves [`Settings`] as JSON at a fixed path.
@@ -69,6 +85,7 @@ mod tests {
         let store = SettingsStore::new(dir.path().join("nested").join("settings.json"));
         let s = Settings {
             language: LanguagePreference::Fixed(Language::German),
+            snap_texts: true,
         };
         store.save(&s).unwrap();
         assert_eq!(store.load(), s);
@@ -87,5 +104,31 @@ mod tests {
     fn unknown_fields_are_ignored_and_missing_fields_defaulted() {
         let s: Settings = serde_json::from_str(r#"{"future_option": 1}"#).unwrap();
         assert_eq!(s, Settings::default());
+    }
+
+    #[test]
+    fn snapping_is_on_by_default() {
+        assert!(Settings::default().snap_texts);
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::new(dir.path().join("settings.json"));
+        assert!(store.load().snap_texts);
+    }
+
+    #[test]
+    fn old_settings_files_get_snapping_on() {
+        let s: Settings = serde_json::from_str(r#"{"language":"system"}"#).unwrap();
+        assert!(s.snap_texts);
+    }
+
+    #[test]
+    fn snapping_off_survives_a_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::new(dir.path().join("settings.json"));
+        let s = Settings {
+            snap_texts: false,
+            ..Settings::default()
+        };
+        store.save(&s).unwrap();
+        assert!(!store.load().snap_texts);
     }
 }

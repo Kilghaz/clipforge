@@ -37,6 +37,7 @@ mod export;
 mod files;
 mod gestures;
 mod music_titles;
+mod snapping;
 mod texts;
 
 use export::ExportRun;
@@ -186,6 +187,10 @@ struct Inner {
     text_selection: Vec<clipforge_core::TextId>,
     /// A text drag on the preview or the lane in progress.
     text_drag: Option<texts::TextDrag>,
+    /// Texts snap to clip edges (app setting, mirrored to `EditorState`).
+    snapping: bool,
+    /// Called with the new snapping state so `main` can save it.
+    snapping_hook: Option<Rc<dyn Fn(bool)>>,
     /// The text being edited in place on the preview.
     editing_text: Option<clipforge_core::TextId>,
     /// Keyboard focus on the text lane.
@@ -363,6 +368,8 @@ impl EditorController {
             pending_songs: music_titles::PendingSongs::default(),
             text_selection: Vec::new(),
             text_drag: None,
+            snapping: true,
+            snapping_hook: None,
             editing_text: None,
             text_focus: None,
             text_measure: std::cell::OnceCell::new(),
@@ -427,6 +434,7 @@ impl EditorController {
         on!(on_new_project, |i| i.new_project());
         on!(on_close_project, |i| i.close_project());
         on!(on_open_project_settings, |i| i.open_project_settings());
+        on!(on_set_snapping, |i, on| i.set_snapping(on));
         if let Some(pw) = inner.borrow().project_window.as_ref() {
             let target = Rc::clone(&inner);
             pw.on_name_edited(move |t| {
@@ -789,6 +797,20 @@ impl EditorController {
         let mut i = self.inner.borrow_mut();
         i.used_hook = Some(hook);
         i.report_used();
+    }
+
+    /// Initial snapping state from the settings file (does not call the hook).
+    pub(crate) fn init_snapping(&self, on: bool) {
+        let mut i = self.inner.borrow_mut();
+        i.snapping = on;
+        if let Some(w) = i.state() {
+            w.global::<EditorState>().set_snapping(on);
+        }
+    }
+
+    /// Called with the new state whenever the user changes snapping.
+    pub(crate) fn connect_snapping_changed(&self, hook: Rc<dyn Fn(bool)>) {
+        self.inner.borrow_mut().snapping_hook = Some(hook);
     }
 
     pub(crate) fn preview_thumb_handle(&self) -> Rc<dyn Fn(MediaId, PathBuf)> {

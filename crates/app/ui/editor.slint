@@ -135,6 +135,12 @@ export global EditorState {
     /// Snap guide lines as picture fractions (-1: none).
     in-out property <float> guide-x: -1;
     in-out property <float> guide-y: -1;
+    /// Texts snap to photo and video edges on the text lane (app setting, #7).
+    in-out property <bool> snapping: true;
+    /// Toolbar button, View menu and S: the new state (Rust stores and saves it).
+    callback set-snapping(bool);
+    /// The clip edge a dragged text snapped to, as strip x in px; -1 = no guide.
+    in-out property <float> snap-guide-x: -1;
     /// Text being edited in place (-1: none) and how it looks.
     in-out property <int> editing-index: -1;
     in-out property <string> editing-text;
