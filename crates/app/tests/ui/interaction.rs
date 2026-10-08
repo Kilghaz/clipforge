@@ -1187,3 +1187,53 @@ fn a_click_on_empty_strip_space_clears_the_selection_and_a_scrub_does_not() {
     clip.mock_single_click(PointerEventButton::Left);
     assert_eq!(*cleared.borrow(), 1, "a click on a clip does not clear");
 }
+
+#[test]
+fn the_snapping_toggle_menu_and_s_key_share_one_state() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let calls = Rc::new(RefCell::new(Vec::<bool>::new()));
+    let c = Rc::clone(&calls);
+    let mirror = w.as_weak();
+    s.on_set_snapping(move |on| {
+        c.borrow_mut().push(on);
+        // Rust stores the state and mirrors it back.
+        if let Some(m) = mirror.upgrade() {
+            m.global::<EditorState>().set_snapping(on);
+        }
+    });
+    let button = || {
+        only(
+            ElementHandle::find_by_accessible_label(&w, "Snap texts to photos and videos (S)"),
+            "snapping button",
+        )
+    };
+    assert!(s.get_snapping());
+    assert_eq!(button().accessible_checked(), Some(true));
+
+    button().invoke_accessible_default_action();
+    assert_eq!(*calls.borrow(), [false]);
+    assert!(!s.get_snapping());
+    assert_eq!(button().accessible_checked(), Some(false));
+
+    // S with the editor focused toggles again.
+    only(
+        ElementHandle::find_by_accessible_label(&w, "Clip 0, 5.0 s"),
+        "clip",
+    )
+    .mock_single_click(PointerEventButton::Left);
+    type_text(&w, "s");
+    assert_eq!(*calls.borrow(), [false, true]);
+    assert!(s.get_snapping());
+    assert_eq!(button().accessible_checked(), Some(true));
+
+    // A text field keeps the letter.
+    only(
+        ElementHandle::find_by_accessible_label(&w, "Search the library"),
+        "search field",
+    )
+    .mock_single_click(PointerEventButton::Left);
+    type_text(&w, "s");
+    assert_eq!(calls.borrow().len(), 2, "typing S does not toggle");
+}

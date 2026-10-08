@@ -15,6 +15,7 @@ const REPO_RAW: &str = "https://raw.githubusercontent.com/microsoft/fluentui-sys
 /// (folder name in the upstream repo, snake_case icon name, filled?)
 const ICONS: &[(&str, &str, bool)] = &[
     ("Add", "add", false),
+    ("Align Start Horizontal", "align_start_horizontal", false),
     ("Arrow Down", "arrow_down", false),
     ("Arrow Move", "arrow_move", false),
     ("Arrow Redo", "arrow_redo", false),

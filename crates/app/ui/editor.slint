@@ -1461,6 +1461,15 @@ export component TimelineStrip inherits Rectangle {
                     add-music => { EditorState.add-music(); }
                 }
             }
+            // Where a dragged text snapped to a clip edge (same strip x as
+            // the clips and texts); takes no input.
+            if EditorState.snap-guide-x >= 0 : Rectangle {
+                x: EditorState.snap-guide-x * 1px;
+                y: 0;
+                width: 1px;
+                height: root.lane-top + root.lane-height;
+                background: Theme.guide;
+            }
             // Insertion point while dragging from the library.
             if EditorState.drop-marker >= 0 : Rectangle {
                 x: EditorState.drop-marker-x * 1px - 1px;
@@ -2365,6 +2374,11 @@ export component EditorPage inherits Rectangle {
             if event.text == Key.LeftArrow { EditorState.step-frames(event.modifiers.shift ? -10 : -1); return accept; }
             if event.text == Key.RightArrow { EditorState.step-frames(event.modifiers.shift ? 10 : 1); return accept; }
             if event.text == Key.Home { EditorState.scrub(0); return accept; }
+            // S: snapping on / off (Rust stores it and mirrors it back).
+            if (event.text == "s" || event.text == "S") && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt {
+                EditorState.set-snapping(!EditorState.snapping);
+                return accept;
+            }
             // T: the transition picker of the selected clips (not while texts
             // or the music are selected: the clip inspector is hidden then).
             if event.text == "t" && !event.modifiers.control && !event.modifiers.meta && EditorState.selected-count > 0 && EditorState.text-selected-count == 0 && !EditorState.music-selected {
@@ -2510,6 +2524,16 @@ export component EditorPage inherits Rectangle {
                                 tooltip: @tr("Remove gaps between the selected clips");
                                 enabled: EditorState.selected-count > 0 && EditorState.can-remove-gaps;
                                 clicked => { EditorState.remove-gaps(); }
+                            }
+                            IconButton {
+                                icon: Icons.align-start-horizontal;
+                                checkable: true;
+                                // Two-way: the button flips its own `checked` on a click,
+                                // which would break a one-way binding. Rust still stores
+                                // the state and mirrors it back.
+                                checked <=> EditorState.snapping;
+                                tooltip: @tr("Snap texts to photos and videos (S)");
+                                clicked => { EditorState.set-snapping(self.checked); }
                             }
                             // Narrow editors: the adding buttons give way (they are in
                             // the Edit menu too), the timeline actions stay.

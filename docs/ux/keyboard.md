@@ -51,6 +51,7 @@ first, so they edit text in a text field and clips on the timeline.
 | Shift+Cmd/Ctrl+Z, Ctrl+Y | Redo (also while the library has the focus) | M2 |
 | Esc | Clear the selection; cancel a trim or drag in progress | M3 |
 | T (clips selected) | Focus the transition picker in the inspector, opening its section (↑ ↓ to choose, Return to apply) | M4 |
+| S | Snapping on / off: texts snap to photo and video edges on the timeline (also the toolbar button and View > Snapping) | v0.2 |
 | Cmd/Ctrl+T | Add a text at the playhead (selected; typing replaces the placeholder) | M5 |
 | Mouse wheel / trackpad over the timeline | Scroll the timeline sideways (dragging never scrolls; it moves, trims or scrubs) | M5 |
 | Alt/Option + mouse wheel / trackpad over the timeline | Zoom the timeline around the pointer | M8+ |
@@ -74,6 +75,7 @@ first, so they edit text in a text field and clips on the timeline.
 | ← → ↑ ↓ (texts selected, preview clicked) | Nudge the selected texts by 0.5 % of the frame; with Shift 5 % | M5 |
 | Enter (one text selected) | Edit the text in place on the preview | M5 |
 | Esc (editing or dragging a text) | End editing / put the dragged text back | M5 |
+| Cmd (macOS) / Ctrl (Windows) while dragging a text | This drag does not snap when snapping is on, and snaps when it is off | v0.2 |
 | (typing in a text field) | Letters, Space, Delete and arrows edit the text; editor keys wait until the field loses focus | M5 |
 
 ## Library

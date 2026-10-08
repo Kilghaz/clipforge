@@ -74,6 +74,7 @@ const SCENES: &[&str] = &[
     "text",
     "text-edit",
     "timeline-gaps",
+    "snapping",
     "library-folders",
     "projects",
     "about",
@@ -552,7 +553,8 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
     let (preview, boxes) = render_preview(fixtures, editing)?;
     editor.set_preview(preview);
     editor.set_frame_aspect(16.0 / 9.0);
-    let text_selected = scene == "text" || editing;
+    let snapping = scene == "snapping";
+    let text_selected = scene == "text" || editing || snapping;
     editor.set_preview_texts(ModelRc::new(VecModel::from(
         boxes
             .iter()
@@ -571,7 +573,8 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
         TextBlockView {
             index: 0,
             x: 8.0,
-            width: 300.0,
+            // The snapping scene ends this text on the end of clip 1 (x 292).
+            width: if snapping { 284.0 } else { 300.0 },
             row: 0,
             title: "Summer in Italy".into(),
             selected: text_selected,
@@ -589,6 +592,10 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
     ])));
     editor.set_text_rows(1);
     editor.set_can_undo(true);
+    editor.set_snapping(true);
+    if snapping {
+        editor.set_snap_guide_x(292.0);
+    }
 
     match scene {
         // Export running in the background: the toolbar status button.
