@@ -1,4 +1,5 @@
 //! The Windows exe carries the app icon as a resource (#9).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 const RT_GROUP_ICON: u32 = 14;
 
