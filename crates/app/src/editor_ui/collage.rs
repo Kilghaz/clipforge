@@ -40,6 +40,7 @@ impl Inner {
                     .as_ref()
                     .is_some_and(|m| m.kind == clipforge_core::RefKind::Video),
                 title: SharedString::from(media.map(|m| m.name).unwrap_or_default()),
+                crop: Default::default(),
             });
         }
         out

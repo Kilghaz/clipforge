@@ -10,9 +10,9 @@ import "../../../assets/fonts/Caveat.ttf";
 import { Shell } from "shell.slint";
 import { LibraryState } from "library.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView } from "components.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, ThumbCrop } from "components.slint";
 
-export { CollageCellView, CollageLayoutView }
+export { CollageCellView, CollageLayoutView, ThumbCrop }
 
 /// Where the timeline strip is on screen, for cross-panel drops.
 export struct StripRect {
@@ -51,6 +51,8 @@ export struct TimelineClip {
     is-collage: bool,
     cells: [CollageCellView],
     collage-bg: color,
+    /// Section of the thumbnail a single clip shows (#12); default = cover.
+    crop: ThumbCrop,
 }
 
 /// One text on the text lane (strip x scale).
@@ -484,14 +486,40 @@ export component ClipView inherits Rectangle {
                 height: cell.height * parent.height;
                 background: Theme.surface-canvas;
                 clip: true;
-                if cell.has-thumb : Image {
+                if cell.has-thumb && cell.crop.width > 0 : Image {
+                    source: cell.thumb;
+                    image-fit: fill;
+                    source-clip-x: cell.crop.clip-x;
+                    source-clip-y: cell.crop.clip-y;
+                    source-clip-width: cell.crop.clip-width;
+                    source-clip-height: cell.crop.clip-height;
+                    x: cell.crop.x * parent.width;
+                    y: cell.crop.y * parent.height;
+                    width: cell.crop.width * parent.width;
+                    height: cell.crop.height * parent.height;
+                    transform-rotation: cell.crop.angle * 1deg;
+                }
+                if cell.has-thumb && cell.crop.width <= 0 : Image {
                     source: cell.thumb;
                     image-fit: cover;
                     width: parent.width;
                     height: parent.height;
                 }
             }
-            if root.item.has-thumb && !root.item.is-title && !root.item.is-collage : Image {
+            if root.item.has-thumb && !root.item.is-title && !root.item.is-collage && root.item.crop.width > 0 : Image {
+                source: root.item.thumb;
+                image-fit: fill;
+                source-clip-x: root.item.crop.clip-x;
+                source-clip-y: root.item.crop.clip-y;
+                source-clip-width: root.item.crop.clip-width;
+                source-clip-height: root.item.crop.clip-height;
+                x: root.item.crop.x * parent.width;
+                y: root.item.crop.y * parent.height;
+                width: root.item.crop.width * parent.width;
+                height: root.item.crop.height * parent.height;
+                transform-rotation: root.item.crop.angle * 1deg;
+            }
+            if root.item.has-thumb && !root.item.is-title && !root.item.is-collage && root.item.crop.width <= 0 : Image {
                 source: root.item.thumb;
                 image-fit: cover;
                 width: parent.width;
@@ -1555,7 +1583,21 @@ export component CollageSlots inherits Rectangle {
         accessible-item-selectable: true;
         accessible-item-selected: root.picked == i;
         accessible-action-default => { root.activate(i); }
-        if cell.has-thumb : Image {
+        if cell.has-thumb && cell.crop.width > 0 : Image {
+            source: cell.thumb;
+            image-fit: fill;
+            source-clip-x: cell.crop.clip-x;
+            source-clip-y: cell.crop.clip-y;
+            source-clip-width: cell.crop.clip-width;
+            source-clip-height: cell.crop.clip-height;
+            x: cell.crop.x * parent.width;
+            y: cell.crop.y * parent.height;
+            width: cell.crop.width * parent.width;
+            height: cell.crop.height * parent.height;
+            transform-rotation: cell.crop.angle * 1deg;
+            opacity: root.dragging == i ? 0.4 : 1;
+        }
+        if cell.has-thumb && cell.crop.width <= 0 : Image {
             source: cell.thumb;
             image-fit: cover;
             width: parent.width;

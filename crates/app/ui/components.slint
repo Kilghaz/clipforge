@@ -1149,6 +1149,23 @@ export component InfoBar inherits Rectangle {
     }
 }
 
+/// Which part of a thumbnail a card or collage cell shows (#12). All zero
+/// (the default) = the whole cell filled with `image-fit: cover`.
+/// `x/y/width/height` place the image in the cell as fractions of the cell,
+/// `clip-*` is the source section in thumbnail pixels, `angle` turns the
+/// image about its centre in degrees.
+export struct ThumbCrop {
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    clip-x: int,
+    clip-y: int,
+    clip-width: int,
+    clip-height: int,
+    angle: float,
+}
+
 /// One collage cell as fractions of the frame (ADR-0015), with the picture
 /// shown in it.
 export struct CollageCellView {
@@ -1161,6 +1178,8 @@ export struct CollageCellView {
     is-video: bool,
     /// File name, for the accessible label.
     title: string,
+    /// Section of the thumbnail to show; default = cover.
+    crop: ThumbCrop,
 }
 
 /// One collage layout offered by the picker: its cells and the index of

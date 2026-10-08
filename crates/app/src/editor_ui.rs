@@ -1756,6 +1756,7 @@ impl Inner {
                 is_collage: clip.is_collage(),
                 cells: ModelRc::new(VecModel::from(cells)),
                 collage_bg: collage::collage_bg(clip),
+                crop: Default::default(),
             });
         }
         // Reuse the model in place to avoid flicker.

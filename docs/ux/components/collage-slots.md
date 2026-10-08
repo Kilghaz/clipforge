@@ -21,7 +21,7 @@ Gallery rows: two `CollageSlots` (3 pictures with a video badge and a missing th
 | Element | Reference says | Ours | Status | Evidence |
 |---|---|---|---|---|
 | canvas | NN/G DM: continuous representation of the object | `Rectangle` the width of the inspector column (264 px), height = width / project aspect, `radius-m`, collage background colour, cells at the layout's fractions | ✅ | gallery row; `editor.slint` `CollageSlots` |
-| slot cell | Fluent GridView item, image as focal point | assigned photo / video thumbnail, `image-fit: cover` | ✅ | gallery row |
+| slot cell | Fluent GridView item, image as focal point | assigned photo / video thumbnail showing the section the view model computed (`crop`: focus point, framing, rotation; source clip in thumbnail pixels, placed and turned about its centre, clipped by the cell); no crop set = `image-fit: cover` | ✅ | gallery row (cropped, turned 90 degrees) |
 | slot number badge | — (ours) | caption-size number on `badge-backdrop`, top left, 16 px high | ✅ | gallery row |
 | video badge | — (ours) | video icon on `badge-backdrop`, top right, video cells only | ✅ | gallery row (second picture) |
 | grab handle / signifier | NN/G: handle icon or cursor change signals draggability | no handle; whole cell is the drag source; hover tint and pointer cursor | ✅ | `cell-touch` |
