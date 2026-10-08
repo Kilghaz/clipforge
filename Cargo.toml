@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "xtask"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.92"
 publish = false
@@ -31,11 +31,15 @@ directories = "6"
 sys-locale = "0.3"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 proptest = "1"
+# Embeds the app icon into clipforge.exe (Windows targets only, #9).
+winresource = "0.1"
 tempfile = "3"
 cargo_metadata = "0.23"
 rusqlite = { version = "0.40", default-features = false, features = ["bundled", "cache"] }
 crossbeam-channel = "0.5"
 walkdir = "2"
+# App icon rasterizer for cargo xtask icons (#9); already in the tree via Slint.
+resvg = { version = "0.48", default-features = false }
 # Watched library folders (ADR-0013): FSEvents / ReadDirectoryChangesW / inotify.
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "tiff", "bmp"] }

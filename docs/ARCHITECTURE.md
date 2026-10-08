@@ -161,6 +161,11 @@ app: CollageLayoutPicker, CollageSlots (inspector, library drop target via
      re-pick the layout (Collage::best_layout); layouts One and Empty
 ```
 
+The picture menu of a cell (inspector and timeline submenu) is bridged:
+the editor finds the cell and calls the hook that
+`LibraryController::picture_menu_handle` returns, which prepares the
+library's focus, rotate, tag and reveal items for that one picture.
+
 A project that is opened (or resumed) takes the library's current fixes
 of its media (`editor_view::adopt_library_fixes`: capture date, rotation,
 focus point), so a focus set while another project was open applies
@@ -174,6 +179,9 @@ Each text carries an optional `TextAnchor` (clip and offset from the
 clip's origin). `Command::apply` moves anchored texts after every step and
 records their old state in the inverse; `InsertTexts`/`SetTexts` anchor
 new or moved texts to the clip under most of their span.
+
+Text lanes stay compact (no empty lanes): every text command is followed,
+in the same undo step, by `compact_lanes`; projects compact on load.
 
 ## Inspector and tool windows (audit 2026-09)
 
@@ -275,6 +283,11 @@ GpuCompositor::render_hlg ─► Frame16 ─► Yuv420::from_frame16 (10-bit BT.
 - **Look:** `build.rs` honours `CLIPFORGE_SLINT_STYLE` so the Fluent style
   can be rendered on a Mac; `window_chrome::dark_title_bar` asks winit for a
   dark title bar on both windows.
+- **No console (#8):** release builds are GUI-subsystem programs;
+  `platform::attach_parent_console` attaches to the starting shell's console
+  so logs still show there. Every ffmpeg/ffprobe spawn goes through
+  `clipforge_media::quiet_command` (`CREATE_NO_WINDOW`), guarded by the scan
+  test `crates/media/tests/spawn_scan.rs`.
 
 ## Hardening (Milestone 8)
 
@@ -308,3 +321,21 @@ GpuCompositor::render_hlg ─► Frame16 ─► Yuv420::from_frame16 (10-bit BT.
 - **Damaged library:** `Library::open_recovering` moves a catalogue that
   cannot be read aside and starts fresh (never one from a newer version);
   the library panel says so.
+
+## Releases (ADR-0018)
+
+- **Trigger:** every push to `main` with a green `check`. The `release-plan`
+  job runs `cargo xtask release-plan`, which reads the conventional commits
+  since the last `v*` tag. Only `feat`, `fix` and breaking commits release;
+  pull requests and docs-only pushes never do.
+- **Versioning:** the git tag is the version. `package` runs
+  `cargo xtask set-version` so the build carries it; nothing is committed.
+  The first tag takes the version in the root `Cargo.toml`. Below 1.0 every
+  release is marked as a GitHub pre-release.
+- **Assets:** macOS `.dmg` (Apple Silicon, unsigned), Windows NSIS `.exe`,
+  `THIRD_PARTY_LICENSES.html`, `SHA256SUMS.txt`. The notes end with the
+  bundled ffmpeg version and a link to its source (GPL).
+- **Races:** `publish` is never cancelled and refuses to tag when another
+  release landed meanwhile.
+- **Where:** `.github/workflows/ci.yml`, `xtask/src/release_plan.rs`,
+  `xtask/tests/workflow.rs`.

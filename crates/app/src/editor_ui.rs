@@ -32,11 +32,13 @@ use crate::reentry::run_or_defer;
 use crate::session;
 use crate::ui::{EditorState, ExportState, ExportWindow, MainWindow, TimelineClip};
 
+mod cell_menu;
 mod collage;
 mod export;
 mod files;
 mod gestures;
 mod music_titles;
+mod snapping;
 mod texts;
 
 use export::ExportRun;
@@ -186,6 +188,10 @@ struct Inner {
     text_selection: Vec<clipforge_core::TextId>,
     /// A text drag on the preview or the lane in progress.
     text_drag: Option<texts::TextDrag>,
+    /// Texts snap to clip edges (app setting, mirrored to `EditorState`).
+    snapping: bool,
+    /// Called with the new snapping state so `main` can save it.
+    snapping_hook: Option<Rc<dyn Fn(bool)>>,
     /// The text being edited in place on the preview.
     editing_text: Option<clipforge_core::TextId>,
     /// Keyboard focus on the text lane.
@@ -196,6 +202,10 @@ struct Inner {
     clipboard_media: Vec<clipforge_core::MediaRef>,
     /// The collage the inspector shows (a new one drops a picked cell).
     collage_shown: Option<clipforge_core::ClipId>,
+    /// Library hook preparing the picture menu for a picture.
+    picture_menu: Option<Rc<dyn Fn(MediaId)>>,
+    /// The collage clip and cell the picture menu is open for.
+    menu_cell: Option<(clipforge_core::ClipId, usize)>,
     /// Lays texts out for hit boxes on the preview; created on first use
     /// (the font catalogue loads in the background at start-up).
     text_measure: std::cell::OnceCell<clipforge_render::text::TextRenderer>,
@@ -340,6 +350,8 @@ impl EditorController {
             shifted: None,
             transition_drag: None,
             collage_shown: None,
+            picture_menu: None,
+            menu_cell: None,
             clipboard: Vec::new(),
             clipboard_media: Vec::new(),
             trim: None,
@@ -363,6 +375,8 @@ impl EditorController {
             pending_songs: music_titles::PendingSongs::default(),
             text_selection: Vec::new(),
             text_drag: None,
+            snapping: true,
+            snapping_hook: None,
             editing_text: None,
             text_focus: None,
             text_measure: std::cell::OnceCell::new(),
@@ -427,6 +441,7 @@ impl EditorController {
         on!(on_new_project, |i| i.new_project());
         on!(on_close_project, |i| i.close_project());
         on!(on_open_project_settings, |i| i.open_project_settings());
+        on!(on_set_snapping, |i, on| i.set_snapping(on));
         if let Some(pw) = inner.borrow().project_window.as_ref() {
             let target = Rc::clone(&inner);
             pw.on_name_edited(move |t| {
@@ -551,11 +566,11 @@ impl EditorController {
         on!(on_text_lane_activate, |i| i.text_lane_activate());
         on!(
             on_text_lane_pressed,
-            |i, idx, shift, toggle, code, x, lane| i
-                .text_lane_pressed(idx, shift, toggle, code, x, lane)
+            |i, idx, shift, toggle, code, x, row| i
+                .text_lane_pressed(idx, shift, toggle, code, x, row)
         );
-        on!(on_text_lane_dragged, |i, x, lane| i
-            .text_lane_dragged(x, lane));
+        on!(on_text_lane_dragged, |i, x, row, invert| i
+            .text_lane_dragged(x, row, invert));
         on!(on_text_lane_context, |i, idx, x, lane| i
             .text_lane_context(idx, x, lane));
         on!(on_text_lane_add_here, |i| i.text_lane_add_here());
@@ -654,6 +669,11 @@ impl EditorController {
         on!(on_split_collage, |i| i.split_collage());
         on!(on_add_collage, |i| i.add_empty_collage());
         on!(on_collage_remove, |i, cell| i.collage_remove(cell));
+        on!(on_collage_cell_context, |i, cell| i
+            .collage_cell_context(cell));
+        on!(on_clip_context_at, |i, index, x, y| i
+            .clip_context_at(index, x, y));
+        on!(on_cell_menu_remove, |i| i.cell_menu_remove());
 
         let timer = Timer::default();
         {
@@ -697,6 +717,11 @@ impl EditorController {
     pub(crate) fn show_in_timeline_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
         let inner = Rc::clone(&self.inner);
         Rc::new(move |ids| run_or_defer(&inner, move |i| i.show_in_timeline(&ids)))
+    }
+
+    /// The library prepares its picture menu items for a picture.
+    pub(crate) fn connect_picture_menu(&self, hook: Rc<dyn Fn(MediaId)>) {
+        self.inner.borrow_mut().picture_menu = Some(hook);
     }
 
     /// Library drag over the collage canvas (highlight on / off).
@@ -791,6 +816,20 @@ impl EditorController {
         i.report_used();
     }
 
+    /// Initial snapping state from the settings file (does not call the hook).
+    pub(crate) fn init_snapping(&self, on: bool) {
+        let mut i = self.inner.borrow_mut();
+        i.snapping = on;
+        if let Some(w) = i.state() {
+            w.global::<EditorState>().set_snapping(on);
+        }
+    }
+
+    /// Called with the new state whenever the user changes snapping.
+    pub(crate) fn connect_snapping_changed(&self, hook: Rc<dyn Fn(bool)>) {
+        self.inner.borrow_mut().snapping_hook = Some(hook);
+    }
+
     pub(crate) fn preview_thumb_handle(&self) -> Rc<dyn Fn(MediaId, PathBuf)> {
         let inner = Rc::clone(&self.inner);
         Rc::new(move |id, path| run_or_defer(&inner, move |i| i.load_preview_image(id, &path)))
@@ -831,6 +870,9 @@ impl Inner {
     fn apply(&mut self, command: Command) {
         // Texts moved in time anchor to what they sit on now.
         let command = crate::text_view::reanchor_moved(&self.project.texts, command);
+        // Text commands also close the lanes they leave empty, in the same
+        // undo step (the one place for this: undo and redo replay inverses).
+        let command = crate::text_view::compact_after(&self.project, command);
         match self.history.apply(&mut self.project, command) {
             Ok(()) => {
                 self.selection.retain_existing(&self.project.clips);
@@ -860,7 +902,17 @@ impl Inner {
             })
             .collect();
         for r in &refs {
-            self.strip_thumbs.remove(&r.id);
+            // Only a new library turn changes the stored thumbnail itself; a
+            // new focus point is applied by the crop, so the picture is not
+            // reloaded (#12 D7).
+            if self
+                .project
+                .media
+                .get(&r.id)
+                .is_some_and(|old| old.rotate != r.rotate)
+            {
+                self.strip_thumbs.remove(&r.id);
+            }
         }
         if !refs.is_empty() {
             self.apply(Command::UpdateMedia { refs });
@@ -1152,6 +1204,10 @@ impl Inner {
     /// Right-click on the clip track: an unselected clip becomes the
     /// selection (NN/G contextual menus); the menu learns what applies.
     fn clip_context(&mut self, index: i32) {
+        self.menu_cell = None;
+        if let Some(w) = self.state() {
+            w.global::<EditorState>().set_menu_cell(-1);
+        }
         self.leave_music();
         self.leave_texts();
         let target = usize::try_from(index)
@@ -1691,15 +1747,51 @@ impl Inner {
             .collect();
         let cells: Vec<Vec<crate::ui::CollageCellView>> = clips
             .iter()
-            .map(|c| {
+            .zip(&boxes)
+            .map(|(c, b)| {
                 c.as_collage()
-                    .map(|col| self.collage_cells(col))
+                    .map(|col| self.collage_cells(col, collage::CellShape::Card { width: b.width }))
                     .unwrap_or_default()
             })
             .collect();
+        // Cropped cheaply on every sync (focus, framing, rotation and zoom
+        // change it without a new thumbnail).
+        let crops: Vec<crate::ui::ThumbCrop> = clips
+            .iter()
+            .zip(&boxes)
+            .zip(&thumbs)
+            .map(|((c, b), thumb)| {
+                let Some(img) = thumb else {
+                    return Default::default();
+                };
+                let size = img.size();
+                let t = editor_view::clip_card_crop(
+                    &self.project,
+                    c,
+                    (size.width, size.height),
+                    b.width,
+                );
+                crate::ui::ThumbCrop {
+                    x: t.x,
+                    y: t.y,
+                    width: t.width,
+                    height: t.height,
+                    clip_x: t.clip_x,
+                    clip_y: t.clip_y,
+                    clip_width: t.clip_width,
+                    clip_height: t.clip_height,
+                    angle: t.angle,
+                }
+            })
+            .collect();
         let mut rows = Vec::with_capacity(clips.len());
-        for (i, (((clip, b), thumb), cells)) in
-            clips.iter().zip(&boxes).zip(thumbs).zip(cells).enumerate()
+        for (i, ((((clip, b), thumb), cells), crop)) in clips
+            .iter()
+            .zip(&boxes)
+            .zip(thumbs)
+            .zip(cells)
+            .zip(crops)
+            .enumerate()
         {
             rows.push(TimelineClip {
                 index: i32::try_from(i).unwrap_or(0),
@@ -1734,6 +1826,7 @@ impl Inner {
                 is_collage: clip.is_collage(),
                 cells: ModelRc::new(VecModel::from(cells)),
                 collage_bg: collage::collage_bg(clip),
+                crop,
             });
         }
         // Reuse the model in place to avoid flicker.

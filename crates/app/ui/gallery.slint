@@ -481,7 +481,7 @@ export component GalleryWindow inherits Window {
             }
         }
         layouts-row := Row {
-            title: "CollageLayoutPicker: three layouts with the name below; selected, disabled, portrait project. CollageSlots: three cells (video badge, missing picture, remove buttons), empty, one picture with a library drag over it, two cells with the second picked. Collage ClipView";
+            title: "CollageLayoutPicker (selected, disabled, portrait). CollageSlots (badge, missing, remove, empty, drag, picked, cropped, turned 90). Collage ClipView. ClipView: fit inside (side bars)";
             property <[CollageCellView]> side: [{ x: 0, y: 0, width: 0.5, height: 1 }, { x: 0.5, y: 0, width: 0.5, height: 1 }];
             property <[CollageCellView]> stacked: [{ x: 0, y: 0, width: 1, height: 0.5 }, { x: 0, y: 0.5, width: 1, height: 0.5 }];
             property <[CollageCellView]> big: [{ x: 0, y: 0, width: 0.667, height: 1 }, { x: 0.667, y: 0, width: 0.333, height: 1 }];
@@ -528,6 +528,16 @@ export component GalleryWindow inherits Window {
                             { x: 0.515, y: 0.053, width: 0.455, height: 0.894, thumb: root.sample, has-thumb: true, title: "IMG_4024.jpg" },
                         ];
                     }
+                    CollageSlots {
+                        label: "Pictures (cropped, turned 90 degrees)";
+                        background: Theme.title-bg-blue;
+                        cells: [
+                            { x: 0.03, y: 0.053, width: 0.455, height: 0.894, thumb: root.sample, has-thumb: true, title: "IMG_4021.jpg",
+                                crop: { x: 0, y: 0, width: 1, height: 1, clip-x: 30, clip-y: 0, clip-width: 164, clip-height: 180, angle: 0 } },
+                            { x: 0.515, y: 0.053, width: 0.455, height: 0.894, thumb: root.sample, has-thumb: true, title: "IMG_4024.jpg",
+                                crop: { x: -0.05, y: 0.045, width: 1.1, height: 0.909, clip-x: 61, clip-y: 0, clip-width: 198, clip-height: 180, angle: 90 } },
+                        ];
+                    }
                 }
             }
             Rectangle {
@@ -542,6 +552,17 @@ export component GalleryWindow inherits Window {
                             { x: 0.506, y: 0.021, width: 0.482, height: 0.468, thumb: root.sample, has-thumb: true },
                             { x: 0.506, y: 0.511, width: 0.482, height: 0.468, has-thumb: false },
                         ] };
+                }
+            }
+            Rectangle {
+                width: 280px;
+                height: 100px;
+                ClipView {
+                    width: parent.width;
+                    height: parent.height;
+                    // 16:9 picture inside a 280 x 73 px picture area: side bars (thumb_crop, Fit::Contain).
+                    item: { index: 1, id: "d", title: "IMG_4021.jpg", has-thumb: true, thumb: root.sample, duration-text: "4.0 s", x: 0, width: 280, transition: 0, overlap: 0,
+                        crop: { x: 0.268, y: 0, width: 0.464, height: 1, clip-x: 0, clip-y: 0, clip-width: 320, clip-height: 180, angle: 0 } };
                 }
             }
         }

@@ -13,7 +13,8 @@ env:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Only pull requests are superseded; a push to main may be a release run.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -69,10 +70,46 @@ jobs:
           name: third-party-licenses-${{ matrix.os }}
           path: target/THIRD_PARTY_LICENSES.html
 
+  # Ticket #13 D1/D3/D4: decide on main, after a green check, whether the
+  # conventional commits since the last tag warrant a release (feat/fix/breaking).
+  release-plan:
+    name: release-plan
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      previous_tag: ${{ steps.plan.outputs.previous_tag }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+    steps:
+      # Full history and tags: the planner reads <last tag>..HEAD.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-plan
+      - name: Plan the release
+        id: plan
+        run: cargo run --quiet -p xtask -- release-plan --notes target/release-notes.md >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.release == 'true'
+        with:
+          name: release-notes
+          path: target/release-notes.md
+          if-no-files-found: error
+
   package:
     name: package (${{ matrix.os }})
-    needs: check
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [check, release-plan]
+    # Ticket #13 D4/D8: build after a green check; release-plan is skipped on
+    # workflow_dispatch, which still packages as before.
+    if: ${{ !cancelled() && needs.check.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (needs.release-plan.result == 'success' || needs.release-plan.result == 'skipped') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -90,6 +127,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: package
+      # Ticket #13 D6: the build carries the planned version. Not committed;
+      # Cargo.lock updates itself (CI does not use --locked).
+      - name: Set the release version
+        if: needs.release-plan.outputs.release == 'true'
+        run: cargo run --quiet -p xtask -- set-version ${{ needs.release-plan.outputs.version }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-packager,cargo-about
@@ -124,4 +166,71 @@ jobs:
             dist/*.app.tar.gz
             dist/*.exe
             dist/*.msi
+            target/THIRD_PARTY_LICENSES.html
           if-no-files-found: error
+
+  # Ticket #13 D2/D4/D5: publish only when a release is planned and check and
+  # package are green (a failed needed job skips this one). Never cancelled.
+  publish:
+    name: publish
+    needs: [release-plan, package]
+    if: needs.release-plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+    env:
+      TAG: ${{ needs.release-plan.outputs.tag }}
+      VERSION: ${{ needs.release-plan.outputs.version }}
+      PREVIOUS_TAG: ${{ needs.release-plan.outputs.previous_tag }}
+      PRERELEASE: ${{ needs.release-plan.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: clipforge-macos-14
+          path: artifacts/macos
+      - uses: actions/download-artifact@v4
+        with:
+          name: clipforge-windows-latest
+          path: artifacts/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: artifacts/notes
+      # D5: versions stay ordered. If another release was tagged while this
+      # run was building, refuse instead of publishing an older version.
+      - name: Refuse if another release landed
+        run: |
+          git fetch --tags --force
+          latest=$(git tag --list 'v*' --sort=-v:refname | head -n1)
+          if [ "$latest" != "$PREVIOUS_TAG" ]; then
+            echo "::error::Another release landed during this run (latest tag is '$latest', planned from '$PREVIOUS_TAG'). Refusing to tag $TAG; the next push to main plans again."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "::error::Tag $TAG already exists."
+            exit 1
+          fi
+      # D2: the four assets of a release.
+      - name: Collect the assets and checksums
+        run: |
+          mkdir release
+          cp "$(find artifacts/macos -name '*.dmg' | head -n1)" release/
+          cp "$(find artifacts/windows -name '*.exe' | head -n1)" release/
+          cp "$(find artifacts/macos -name THIRD_PARTY_LICENSES.html | head -n1)" release/
+          cd release
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flag=""
+          if [ "$PRERELEASE" = "true" ]; then flag="--prerelease"; fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "ClipForge $VERSION" \
+            --notes-file artifacts/notes/release-notes.md $flag release/*

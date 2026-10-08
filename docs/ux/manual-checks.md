@@ -500,3 +500,63 @@ Things CI cannot verify. Run before tagging a milestone.
       and keeps it.
 - [ ] Export, project settings and focus point windows stay above the main
       window; Esc and Cmd/Ctrl+W close them after applying what was typed.
+
+## Milestone v0.2 (2026-10)
+
+### Text snapping (#7)
+
+- [ ] macOS and Windows: drag a text near a photo edge: it lands on the
+      edge, a pink guide shows across the timeline, gone when moved away
+      and on release. Trim each text edge near a clip edge: that edge
+      snaps, the other stays. Drag three selected texts: the group snaps on
+      the nearest edge, spacing kept. Far zoomed out the nearest edge wins.
+- [ ] Snapping off (toolbar, View > Snapping, S all agree): whole-frame
+      moves, no guide. Cmd (macOS) / Ctrl (Windows) inverts snapping during
+      a drag, also when held before the press on an already selected text
+      (it stays selected and moves). A Cmd/Ctrl click without movement
+      takes the text out of the selection on release.
+- [ ] Cmd/Ctrl+Z undoes a snapped move in one step. Esc during a drag puts
+      the text back and hides the guide. Restart: the choice is remembered.
+
+### No console window on Windows (#8)
+
+- [ ] Windows, release build (installed from the NSIS installer or cargo run --release): only the ClipForge window opens, no console.
+- [ ] Import a folder with photos and videos, scrub the preview, play, export a short video: no console window flashes up at any point.
+- [ ] From PowerShell: $env:RUST_LOG="info"; & "$env:LOCALAPPDATA\ClipForge\clipforge.exe" prints log lines in that window (they may mix with the prompt).
+
+### App icon on Windows and macOS (#9)
+
+- [ ] Windows, after a fresh NSIS install (or with the icon cache cleared): the ClipForge icon with transparent corners, crisp at small sizes, shows in Explorer (`clipforge.exe` in the install folder).
+- [ ] Windows: the same icon in the taskbar.
+- [ ] Windows: the same icon on a pinned taskbar entry.
+- [ ] Windows: the same icon in the Start menu.
+- [ ] Windows: the same icon on the desktop shortcut.
+- [ ] Windows: the same icon in the window title bar.
+- [ ] Windows: the same icon in Alt+Tab.
+- [ ] Windows: the same icon on the installer itself.
+- [ ] macOS: Dock icon with transparent corners, no white square.
+- [ ] macOS: Finder shows the icon on the `.app` and on the `.dmg`, transparent corners, no white square.
+- [ ] macOS: the About window shows the icon, transparent corners, no white square.
+
+### Picture menu in collages (#10)
+
+- [ ] Inspector right-click on a picture: focus ring, menu with the seven items, a picked cell stays picked. Focus point… on a photo opens the focus window and the cell shows the new crop; disabled on a video. Rotate left/right turns the picture in the cell and in the library. Tags toggles on that picture only. New tag… shows the picture in the library and opens the tag popup. Show in library clears search and filters, opens its folder, selects and scrolls to it, shows a hidden library. Show in folder opens Finder / Explorer at the file. Remove from collage = ×. Menu key / Shift+F10 opens the menu at the focused cell.
+- [ ] Timeline: right-click a miniature cell of a collage clip, the clip menu has a submenu named after the picture with the same items. Right-click an empty cell: the plain clip menu.
+
+### Text lanes while dragging (#11)
+
+- [ ] macOS and Windows: add several texts in higher lanes, remove texts until one is left, drag it along its lane and up and down: no flicker, at most one extra lane while dragging below the last lane, no empty lanes after release; Cmd/Ctrl+Z restores lanes exactly; press Delete or Cmd/Ctrl+Z during a drag: the release afterwards changes nothing and nothing breaks.
+
+### Timeline thumbnails (#12)
+
+- [ ] Off-centre focus in a tall collage cell and in a Fill frame clip: card and inspector slot crop around the subject; a Fit inside clip shows bars. A single clip rotated by 90° shows turned on its timeline card (only visible in the running app), and keeps the subject. Collage cells only take the library rotation: a picture rotated in the library shows turned in its collage cell and in the inspector's collage slot. Change focus, framing or rotation: the cards update at once. Zoom in and out of a long show: stays smooth.
+
+### Releases (#13, after the merge to main)
+
+- [ ] The first push to main after the merge creates the pre-release `v0.2.0` with four assets: `.dmg`, `.exe`, `THIRD_PARTY_LICENSES.html`, `SHA256SUMS.txt`.
+- [ ] `sha256sum -c SHA256SUMS.txt` passes on the downloaded assets.
+- [ ] A docs-only push to main creates no release.
+- [ ] The next `fix` push creates `v0.2.1`, the next `feat` push `v0.3.0`.
+- [ ] The installed app's About dialog shows the release version.
+- [ ] The release notes link the ffmpeg source code.
+- [ ] A pull request run has no `release-plan` or `publish` job.

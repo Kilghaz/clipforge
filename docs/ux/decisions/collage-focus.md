@@ -58,11 +58,19 @@ sections (duration, transition) still apply to all.
   ghost of the picture under the pointer and a drop highlight. Keyboard:
   ← ↑ go to the previous cell, → ↓ to the next (cell order is reading
   order, which stays unambiguous in uneven layouts), Home / End, Space or
-  Enter picks and then swaps. Every swap is one `SetCollage`.
+  Enter picks and then swaps. Every swap is one `SetCollage`. The slots show
+  exactly the monitor's section of each picture (same focus crop).
 - **Removing:** every cell has a remove button (×, tooltip "Remove from
   collage"), always visible; Delete / Backspace removes the focused cell. The
   layout follows the smaller count; an emptied collage shows "Drop photos or
   videos here". One undo step each.
+- **Picture menu:** right-click on a cell (it gets the focus ring; a picked
+  cell stays picked) or Menu key / Shift+F10 on the focused cell. Items, with
+  the library's names: Focus point… (disabled for videos), Rotate left,
+  Rotate right, Tags, Show in library, Show in folder, Remove from collage.
+  They act on that picture only, never on the library selection. New tag…
+  goes through Show in library (the picture becomes the library selection),
+  then opens the library's tag popup. Remove from collage is the × button.
 - **Spacing:** `ChoiceGroup` None / Thin / Wide. **Background:**
   `SwatchGroup` with the title card colours.
 - **Videos:** caption "Videos play from the start without sound. The
@@ -76,6 +84,13 @@ sections (duration, transition) still apply to all.
 - A collage clip shows its layout in miniature with each cell's thumbnail,
   a type stripe in the new `collage` token and the footer "Collage · 4
   pictures". Accessible name "Collage, 4 pictures, 4.0 s".
+- **Miniature crop (#12):** each cell is cropped around its picture's focus
+  at the shape it has on the card and turned like the monitor, never
+  stretched. A single clip with "Fill frame" crops around the focus; "Fit
+  inside" shows the whole picture letterboxed on the canvas colour. Computed
+  by `editor_view::thumb_crop` on every sync from the stored thumbnail, so
+  a changed focus, framing or rotation shows at once without a new
+  thumbnail or render.
 - Trimming a collage changes its duration like a photo's and stops at the
   shortest video.
 

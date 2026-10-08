@@ -60,6 +60,8 @@ enum Op {
     Music(u8, u8, bool, bool),
     InsertTitle(u8, u8),
     InsertText(u8, u8, u8),
+    InsertTextLane(u8, u8, u8),
+    RemoveTextCompacted(u8),
     EditText(u8, u8, u8),
     RemoveText(u8),
     TitleBackground(u8),
@@ -91,6 +93,8 @@ fn op() -> impl Strategy<Value = Op> {
         (0u8..20, 1u8..10, 0u8..6).prop_map(|(s, d, f)| Op::InsertText(s, d, f)),
         (0u8..4, 0u8..100, 0u8..11).prop_map(|(i, x, m)| Op::EditText(i, x, m)),
         (0u8..4).prop_map(Op::RemoveText),
+        (0u8..20, 1u8..10, 0u8..4).prop_map(|(s, d, l)| Op::InsertTextLane(s, d, l)),
+        (0u8..4).prop_map(Op::RemoveTextCompacted),
         (0u8..5).prop_map(Op::TitleBackground),
         (idx, 0u8..5).prop_map(|(i, g)| Op::Gaps(i, g)),
         (0u8..8, 0u8..5).prop_map(|(i, g)| Op::Stretch(i, g)),
@@ -312,6 +316,34 @@ fn concrete(op: &Op, p: &Project) -> Option<Command> {
                 entries: vec![(p.texts.len(), t)],
             }
         }
+        Op::InsertTextLane(start, secs, lane) => {
+            let mut t = TextItem::new(
+                "text",
+                Ticks::from_seconds(i64::from(*start)),
+                Ticks::from_seconds(i64::from(*secs)),
+            );
+            t.lane = *lane;
+            Command::InsertTexts {
+                entries: vec![(p.texts.len(), t)],
+            }
+        }
+        Op::RemoveTextCompacted(i) => {
+            if p.texts.is_empty() {
+                return None;
+            }
+            let k = usize::from(*i) % p.texts.len();
+            let mut after = p.texts.clone();
+            after.remove(k);
+            let compact = clipforge_core::compact_lanes(&after);
+            let remove = Command::RemoveTexts { indices: vec![k] };
+            if compact.is_empty() {
+                remove
+            } else {
+                Command::Batch {
+                    commands: vec![remove, Command::SetTexts { entries: compact }],
+                }
+            }
+        }
         Op::EditText(i, x, motion) => {
             if p.texts.is_empty() {
                 return None;
@@ -447,6 +479,35 @@ proptest! {
         let json = p.to_json().unwrap();
         let back = Project::from_json(&json).unwrap();
         p.prune_media();
+        // Loading closes lane gaps that a plain removal leaves.
+        for (i, t) in clipforge_core::compact_lanes(&p.texts) {
+            p.texts[i] = t;
+        }
         prop_assert_eq!(back, p);
     }
+}
+
+#[test]
+fn removing_a_middle_lane_and_compacting_is_one_undo_step() {
+    let mut p = Project::new();
+    for lane in 0u8..3 {
+        let mut t = TextItem::new("t", Ticks::ZERO, Ticks::from_seconds(2));
+        t.lane = lane;
+        p.texts.push(t);
+    }
+    let before = p.clone();
+    let mut after = p.texts.clone();
+    after.remove(1);
+    let compact = clipforge_core::compact_lanes(&after);
+    let cmd = Command::Batch {
+        commands: vec![
+            Command::RemoveTexts { indices: vec![1] },
+            Command::SetTexts { entries: compact },
+        ],
+    };
+    let inverse = cmd.apply(&mut p).unwrap();
+    assert_eq!(p.texts.iter().map(|t| t.lane).collect::<Vec<_>>(), [0, 1]);
+    assert_eq!(p.texts[1].id, before.texts[2].id, "old order kept");
+    inverse.apply(&mut p).unwrap();
+    assert_eq!(p, before);
 }

@@ -8,12 +8,18 @@ use clipforge_core::{Clip, Ticks};
 
 use crate::editor_view::{ClipBox, x_at_time};
 
+mod drag;
+pub(crate) use drag::*;
+
 /// Snap distance, in frame units.
 pub(crate) const SNAP_UNITS: i32 = 120;
 /// Safe margin from the frame edges (5 %), in frame units.
 pub(crate) const SAFE_MARGIN: i32 = 500;
 /// Length of a new text.
 pub(crate) const NEW_TEXT_DURATION: Ticks = Ticks::from_seconds(4);
+
+mod compact;
+pub(crate) use compact::*;
 
 /// One text on the lane.
 #[derive(Clone, Debug, PartialEq)]
@@ -432,6 +438,9 @@ pub(crate) fn reanchor_moved(
         other => other,
     }
 }
+
+mod edge_snap;
+pub(crate) use edge_snap::*;
 
 #[cfg(test)]
 mod tests {

@@ -1432,6 +1432,9 @@ msgstr "Collage · 1 Bild"
 msgid "Remove from collage"
 msgstr "Aus der Collage entfernen"
 
+msgid "Show in library"
+msgstr "In der Mediathek zeigen"
+
 msgid "Remove picture {} from the collage"
 msgstr "Bild {} aus der Collage entfernen"
 
@@ -1534,3 +1537,9 @@ msgstr "Kürzen"
 
 msgid "Zoom to fit"
 msgstr "Ganze Zeitleiste zeigen"
+
+msgid "Snapping"
+msgstr "Einrasten"
+
+msgid "Snap texts to photos and videos (S)"
+msgstr "Texte an Fotos und Videos einrasten (S)"

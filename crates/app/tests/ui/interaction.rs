@@ -112,9 +112,11 @@ fn dragging_a_text_block_or_its_edge_in_a_long_timeline_reaches_the_text() {
     }])));
     let events = Rc::new(RefCell::new(Vec::new()));
     let e = Rc::clone(&events);
-    s.on_text_lane_pressed(move |_, _, _, code, _, _| e.borrow_mut().push(format!("press {code}")));
+    s.on_text_lane_pressed(move |_, _, _, code, _, _| {
+        e.borrow_mut().push(format!("press {code}"));
+    });
     let e = Rc::clone(&events);
-    s.on_text_lane_dragged(move |_, _| e.borrow_mut().push("move".to_owned()));
+    s.on_text_lane_dragged(move |_, _, _| e.borrow_mut().push("move".to_owned()));
     let block = only(
         ElementHandle::find_by_accessible_label(&w, "Summer"),
         "text block",
@@ -152,6 +154,71 @@ fn dragging_a_text_block_or_its_edge_in_a_long_timeline_reaches_the_text() {
     let presses: Vec<&String> = ev.iter().filter(|e| e.starts_with("press")).collect();
     assert_eq!(presses, ["press 0", "press 2"], "{ev:?}");
     assert!(ev.iter().filter(|e| *e == "move").count() >= 4, "{ev:?}");
+}
+
+#[test]
+fn the_text_lane_reports_rows_from_the_lane_area_not_the_block() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    s.set_text_rows(3);
+    let block_at = |row: i32| TextBlockView {
+        index: 0,
+        x: 300.0,
+        width: 300.0,
+        row,
+        title: "Summer".into(),
+        selected: true,
+        focused: false,
+    };
+    let model = Rc::new(VecModel::from(vec![block_at(0)]));
+    s.set_text_blocks(ModelRc::from(Rc::clone(&model)));
+    let pressed = Rc::new(RefCell::new(Vec::new()));
+    let dragged = Rc::new(RefCell::new(Vec::new()));
+    let p = Rc::clone(&pressed);
+    s.on_text_lane_pressed(move |_, _, _, code, _, row| p.borrow_mut().push((code, row)));
+    let d = Rc::clone(&dragged);
+    s.on_text_lane_dragged(move |_, row, invert| d.borrow_mut().push((row, invert)));
+    let block = only(
+        ElementHandle::find_by_accessible_label(&w, "Summer"),
+        "text block",
+    );
+    let from = centre(&block);
+    // A body drag, then a drag on the right edge handle.
+    for (grab, expected_code) in [(from, 0), (LogicalPosition::new(from.x + 146.0, from.y), 2)] {
+        model.set_row_data(0, block_at(0));
+        pressed.borrow_mut().clear();
+        dragged.borrow_mut().clear();
+        w.window()
+            .dispatch_event(WindowEvent::PointerMoved { position: grab });
+        w.window().dispatch_event(WindowEvent::PointerPressed {
+            position: grab,
+            button: PointerEventButton::Left,
+        });
+        for step in 1..=4 {
+            w.window().dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(grab.x, grab.y + 14.0 * step as f32),
+            });
+            // Rust moves the block to the row it last got, as the editor does.
+            let last = dragged.borrow().last().map_or(0.0, |d: &(f32, bool)| d.0);
+            model.set_row_data(0, block_at(last.floor() as i32));
+        }
+        w.window().dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(grab.x, grab.y + 56.0),
+            button: PointerEventButton::Left,
+        });
+        let pressed = pressed.borrow();
+        assert_eq!(pressed[0].0, expected_code, "{pressed:?}");
+        assert!((0.0..1.0).contains(&pressed[0].1), "{pressed:?}");
+        let dragged = dragged.borrow();
+        let last = dragged.last().expect("moves").0;
+        assert!((2.0..3.0).contains(&last), "{dragged:?}");
+        assert!(
+            dragged.windows(2).all(|w| w[0].0 <= w[1].0),
+            "rows grow with the pointer: {dragged:?}"
+        );
+        assert!(dragged.iter().all(|d| !d.1), "no modifier: {dragged:?}");
+    }
 }
 
 #[test]
@@ -528,7 +595,7 @@ fn right_clicks_on_the_strip_ask_for_the_clip_menu() {
     many_clips(&s);
     let asked = Rc::new(RefCell::new(Vec::new()));
     let a = Rc::clone(&asked);
-    s.on_clip_context(move |i| a.borrow_mut().push(i));
+    s.on_clip_context_at(move |i, _, _| a.borrow_mut().push(i));
     let clip = only(
         ElementHandle::find_by_accessible_label(&w, "Clip 1, 5.0 s"),
         "clip",
@@ -1119,4 +1186,136 @@ fn a_click_on_empty_strip_space_clears_the_selection_and_a_scrub_does_not() {
     assert_eq!(*cleared.borrow(), 1, "scrubbing keeps the selection");
     clip.mock_single_click(PointerEventButton::Left);
     assert_eq!(*cleared.borrow(), 1, "a click on a clip does not clear");
+}
+
+#[test]
+fn the_snapping_toggle_menu_and_s_key_share_one_state() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let calls = Rc::new(RefCell::new(Vec::<bool>::new()));
+    let c = Rc::clone(&calls);
+    let mirror = w.as_weak();
+    s.on_set_snapping(move |on| {
+        c.borrow_mut().push(on);
+        // Rust stores the state and mirrors it back.
+        if let Some(m) = mirror.upgrade() {
+            m.global::<EditorState>().set_snapping(on);
+        }
+    });
+    let button = || {
+        only(
+            ElementHandle::find_by_accessible_label(&w, "Snap texts to photos and videos (S)"),
+            "snapping button",
+        )
+    };
+    assert!(s.get_snapping());
+    assert_eq!(button().accessible_checked(), Some(true));
+
+    button().invoke_accessible_default_action();
+    assert_eq!(*calls.borrow(), [false]);
+    assert!(!s.get_snapping());
+    assert_eq!(button().accessible_checked(), Some(false));
+
+    // S with the editor focused toggles again.
+    only(
+        ElementHandle::find_by_accessible_label(&w, "Clip 0, 5.0 s"),
+        "clip",
+    )
+    .mock_single_click(PointerEventButton::Left);
+    type_text(&w, "s");
+    assert_eq!(*calls.borrow(), [false, true]);
+    assert!(s.get_snapping());
+    assert_eq!(button().accessible_checked(), Some(true));
+
+    // A text field keeps the letter.
+    only(
+        ElementHandle::find_by_accessible_label(&w, "Search the library"),
+        "search field",
+    )
+    .mock_single_click(PointerEventButton::Left);
+    type_text(&w, "s");
+    assert_eq!(calls.borrow().len(), 2, "typing S does not toggle");
+}
+
+#[test]
+fn a_right_click_on_a_collage_picture_focuses_it_and_asks_for_its_menu() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    collage_inspector(&s);
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let a = Rc::clone(&asked);
+    s.on_collage_cell_context(move |i| a.borrow_mut().push(i));
+    let first = only(
+        ElementHandle::find_by_accessible_label(&w, "Picture 1: a.jpg"),
+        "cell 1",
+    );
+    let second = only(
+        ElementHandle::find_by_accessible_label(&w, "Picture 2: b.jpg"),
+        "cell 2",
+    );
+    first.mock_single_click(PointerEventButton::Left);
+    assert_eq!(s.get_collage_picked(), 0);
+    // Shift+F10 on the focused slots asks for the focused cell's menu.
+    press_with(&w, Key::Shift, &SharedString::from(Key::F10));
+    assert_eq!(*asked.borrow(), vec![0]);
+    assert_eq!(s.get_collage_picked(), 0);
+    press_key(&w, Key::Escape); // closes the menu
+    // Right-click on another cell: its menu is asked for, the pick stays.
+    second.mock_single_click(PointerEventButton::Right);
+    assert_eq!(*asked.borrow(), vec![0, 1]);
+    assert_eq!(
+        s.get_collage_picked(),
+        0,
+        "a right-click does not pick or swap"
+    );
+}
+
+#[test]
+fn a_right_click_on_a_collage_card_reports_the_point() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    let cell = |x: f32| ui::CollageCellView {
+        x,
+        y: 0.0,
+        width: 0.5,
+        height: 1.0,
+        title: "a.jpg".into(),
+        ..Default::default()
+    };
+    let clip = TimelineClip {
+        index: 0,
+        id: "c0".into(),
+        title: "Collage".into(),
+        x: 8.0,
+        width: 196.0,
+        duration_text: "5.0 s".into(),
+        is_collage: true,
+        cells: ModelRc::new(VecModel::from(vec![cell(0.0), cell(0.5)])),
+        ..Default::default()
+    };
+    s.set_clips(ModelRc::new(VecModel::from(vec![clip])));
+    s.set_clip_count(1);
+    s.set_strip_width(400.0);
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let a = Rc::clone(&asked);
+    s.on_clip_context_at(move |i, x, y| a.borrow_mut().push((i, x, y)));
+    let card = only(
+        ElementHandle::find_by_accessible_label(&w, "Collage, 2 pictures, 5.0 s"),
+        "collage card",
+    );
+    let pos = card.absolute_position();
+    let size = card.size();
+    let at = LogicalPosition::new(pos.x + size.width * 0.75, pos.y + size.height * 0.4);
+    right_click(&w, at);
+    let asked = asked.borrow();
+    assert_eq!(asked.len(), 1, "one request per right-click");
+    let (i, x, y) = asked[0];
+    assert_eq!(i, 0);
+    assert!(
+        x > size.width / 2.0,
+        "x {x} is in the right half of {}",
+        size.width
+    );
+    assert!(y > 3.0, "y {y} is inside the picture area");
 }

@@ -148,6 +148,20 @@ pub(crate) struct ViewState {
     pub unused_only: bool,
 }
 
+/// The view "Show in library" switches to: no search or filters (so the
+/// picture is not hidden), the picture's folder open; sort and order kept.
+pub(crate) fn view_to_show(view: &ViewState, folder: Option<FolderId>) -> ViewState {
+    ViewState {
+        search: String::new(),
+        filter: KindFilter::All,
+        tags: Vec::new(),
+        unused_only: false,
+        folder,
+        sort: view.sort,
+        descending: view.descending,
+    }
+}
+
 impl Default for ViewState {
     fn default() -> Self {
         ViewState {
@@ -716,6 +730,41 @@ pub(crate) fn focus_view(f: Focus, aspect: f64) -> (f64, f64, f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn showing_a_picture_clears_search_and_filters_and_opens_its_folder() {
+        let view = ViewState {
+            search: "beach".into(),
+            filter: KindFilter::Videos,
+            sort: SortChoice::Name,
+            descending: false,
+            folder: Some(FolderId(1)),
+            tags: vec![TagId(3)],
+            unused_only: true,
+        };
+        let shown = view_to_show(&view, Some(FolderId(7)));
+        assert_eq!(
+            shown,
+            ViewState {
+                search: String::new(),
+                filter: KindFilter::All,
+                sort: SortChoice::Name,
+                descending: false,
+                folder: Some(FolderId(7)),
+                tags: Vec::new(),
+                unused_only: false,
+            }
+        );
+    }
+
+    #[test]
+    fn showing_a_picture_at_the_top_level_opens_no_folder() {
+        let view = ViewState {
+            folder: Some(FolderId(1)),
+            ..ViewState::default()
+        };
+        assert_eq!(view_to_show(&view, None).folder, None);
+    }
 
     #[test]
     fn columns_never_below_one_and_grow_with_width() {

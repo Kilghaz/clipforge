@@ -7,6 +7,8 @@
 // Slint-generated code contains `unsafe`; the workspace-wide `deny` still
 // applies to the hand-written code in this crate.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+// No console window next to the release app on Windows (#8); debug builds keep it.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod about;
 mod drop;
@@ -29,6 +31,7 @@ mod text_view;
 mod window_chrome;
 
 use anyhow::{Context, Result};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -62,6 +65,9 @@ mod ui {
 use ui::{MainWindow, Strings};
 
 fn main() -> Result<()> {
+    // Windows release builds have no console; reuse the shell's so RUST_LOG output shows (#8).
+    clipforge_platform::attach_parent_console();
+
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
@@ -76,12 +82,12 @@ fn main() -> Result<()> {
         warn!("the previous session did not end cleanly; recovering");
     }
     let store = settings::SettingsStore::new(dirs.settings_file());
-    let mut current = store.load();
-    info!(?current, "settings loaded");
+    let current = Rc::new(RefCell::new(store.load()));
+    info!(current = ?current.borrow(), "settings loaded");
 
     let window = MainWindow::new()?;
     // Must run after the first component exists.
-    language::apply(current.language);
+    language::apply(current.borrow().language);
 
     window
         .global::<ui::Shell>()
@@ -97,15 +103,17 @@ fn main() -> Result<()> {
     settings_window.set_language_options(ModelRc::new(VecModel::from(language::picker_options(
         &system_label,
     ))));
-    settings_window.set_language_index(language::picker_index(current.language));
+    settings_window.set_language_index(language::picker_index(current.borrow().language));
     {
         let main = window.as_weak();
         let weak = settings_window.as_weak();
+        let current = Rc::clone(&current);
+        let store = store.clone();
         settings_window.on_language_selected(move |index| {
             let pref = language::picker_preference(index);
             language::apply(pref);
-            current.language = pref;
-            if let Err(e) = store.save(&current) {
+            current.borrow_mut().language = pref;
+            if let Err(e) = store.save(&current.borrow()) {
                 warn!(error = %e, "could not save settings");
             }
             if let (Some(w), Some(m)) = (weak.upgrade(), main.upgrade()) {
@@ -299,12 +307,24 @@ fn main() -> Result<()> {
     );
     library_controller.connect_media_fixed(editor_controller.media_fixed_handle());
     library_controller.connect_show_in_timeline(editor_controller.show_in_timeline_handle());
+    editor_controller.connect_picture_menu(library_controller.picture_menu_handle());
     library_controller.connect_collage(
         editor_controller.add_as_collage_handle(),
         editor_controller.add_to_collage_handle(),
         editor_controller.collage_hover_handle(),
     );
     editor_controller.connect_used(library_controller.used_handle());
+    editor_controller.init_snapping(current.borrow().snap_texts);
+    {
+        let current = Rc::clone(&current);
+        let store = store.clone();
+        editor_controller.connect_snapping_changed(Rc::new(move |on| {
+            current.borrow_mut().snap_texts = on;
+            if let Err(e) = store.save(&current.borrow()) {
+                warn!(error = %e, "could not save settings");
+            }
+        }));
+    }
     // The project browser (ADR-0014): File > Open, Close project, and at
     // startup when there is nothing to reopen.
     let projects_controller = projects_ui::ProjectsController::new(

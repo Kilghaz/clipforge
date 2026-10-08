@@ -41,6 +41,16 @@ Gallery rows: "TextLane (28 px rows): texts, a selected one, overlaps stacked in
 | double-click empty space adds a 4 s text there | efficiency | `text-lane-double-clicked` | ✅ | manual-checks M5 |
 | double-click a block edits it in place | | `preview-text-double-clicked` | ✅ | |
 | Delete removes, Escape cancels a drag | Fluent | `delete_selected`, `cancel_text_drag` | ✅ | keyboard.md |
+| the lane under the pointer comes from the lane area (row position), not from the block | #11 | `lane_from_row`, callbacks report `(pointer y - lane area top) / row height` | ✅ | `the_text_lane_reports_rows_from_the_lane_area_not_the_block` |
+| a body drag reaches at most one lane below the last lane the other texts use (drag and "Move to lane below") | #11 | `reach_limit`, `LaneDrag::step`, `Inner::lane_shift` | ✅ | `a_single_text_dragged_down_and_back_shows_at_most_two_rows` |
+| rows stay stable while dragging (no row closes under the pointer) | #11 | `LaneDrag::rows` in `sync_texts` | ✅ | `a_single_text_dragged_down_and_back_shows_at_most_two_rows` |
+| empty lanes close in the same undo step and on load | #11 | `compact_lanes`, `compact_after` | ✅ | `compact_lanes_closes_a_gap_in_the_middle`, `removing_the_only_text_of_a_middle_lane_closes_the_gap`, `lane_gaps_are_closed_on_load` |
+| the drag ends when the project changes (apply, undo, redo); the release afterwards changes nothing | #11 | `retain_text_selection` drops `text_drag`; drag holds `TextId`s | ✅ | `changes_by_id_finds_texts_after_their_positions_moved`, manual-checks "Text lanes while dragging (#11)" |
+| snapping: a drag or trim lines a text edge up with a photo or video edge (start and end of every clip), within 8 px at any zoom, nearest wins; the other trim edge stays | Spectrum / Fluent snapping (edge guide), NN/G direct manipulation | `snap_lane_dt`, `clip_edges`, `Inner::text_lane_dragged` | ✅ | `a_moved_text_snaps_its_start_to_a_near_clip_edge`, `a_trimmed_end_snaps`, `the_snap_distance_is_eight_pixels_at_any_zoom`, `far_zoomed_out_the_nearest_edge_wins` |
+| a group snaps on the nearest edge of any selected text, spacing kept | | `snap_lane_dt` over all originals | ✅ | `a_group_snaps_on_the_nearest_edge_of_any_text_and_keeps_spacing` |
+| snapping off (toolbar, View > Snapping, S): whole-frame moves and trims, no guide; Cmd (macOS) / Ctrl (Windows) held during a drag inverts it for that drag | #7 | `whole_frames`, `invert_snap` | ✅ | `without_snapping_the_delta_is_whole_frames`, manual-checks "Text snapping (#7)" |
+| guide: `Theme.guide` 1 px line across the timeline while an edge sits exactly on a clip edge after clamping; hidden when moved away, on release and on Esc | #7 | `guide_holds`, `show_snap_guide` | ✅ | `guide_holds_only_when_an_edge_lies_on_it`, `a_snapped_move_then_clamped_by_a_neighbour_shows_no_guide`, `snapping.png` |
+| one undo step per drag, Esc restores | NN/G | `text_released`, `cancel_text_drag` | ✅ | manual-checks "Text snapping (#7)" |
 | Tab reaches the lane; ←/→ move the focus between texts in time order (playhead follows); Enter / Space selects, Enter again edits in place | DESIGN §3 (everything by keyboard), Fluent list keyboard | `text-focus` FocusScope, `text_nav`, `text_lane_activate`; 2 px `focus-ring` on the focused block | ✅ | `keyboard_moves_between_texts_in_time_order`, gallery focus row |
 
 ## Accessibility

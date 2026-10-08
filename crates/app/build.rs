@@ -31,5 +31,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     slint_build::compile_with_config("ui/main.slint", config)?;
     println!("cargo:rerun-if-changed=lang");
+    // The exe's own icon resource (#9): `cargo packager` puts the .ico only
+    // on the installer, so Explorer, shortcuts and the taskbar need it here.
+    // Windows targets only; it needs the Windows SDK's rc.exe.
+    println!("cargo:rerun-if-changed=../../assets/icons/icon.ico");
+    if target_os == "windows" {
+        let mut res = winresource::WindowsResource::new();
+        res.set_icon("../../assets/icons/icon.ico");
+        res.compile()?;
+    }
     Ok(())
 }

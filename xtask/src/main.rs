@@ -9,6 +9,7 @@ mod ffmpeg_bundle;
 mod fixtures;
 mod fluent_icons;
 mod icons;
+mod release_plan;
 mod sweep;
 
 use anyhow::{Result, bail};
@@ -23,6 +24,8 @@ fn main() -> Result<()> {
         "icons" => icons::run(),
         "fluent-icons" => fluent_icons::run(&rest),
         "ffmpeg-bundle" => ffmpeg_bundle::run(&rest),
+        "release-plan" => release_plan::run(&rest),
+        "set-version" => release_plan::run_set_version(&rest),
         "sweep" => {
             let root = cargo_metadata::MetadataCommand::new()
                 .no_deps()
@@ -45,7 +48,7 @@ fn main() -> Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: cargo xtask <command>\n\n  check-deps        verify the crate dependency direction from docs/PLAN.md\n  fixtures [--verify] generate test media into fixtures/ (needs ffmpeg), or verify the manifest\n  icons             regenerate assets/icons from assets/icon.svg (needs rsvg-convert or ffmpeg, iconutil on macOS)\n  fluent-icons [--verify] fetch the UI icon subset into assets/fluent (needs curl), or verify it is complete\n  ffmpeg-bundle     fetch the pinned ffmpeg build for the Windows installer into target/ffmpeg-bundle (needs curl, tar)\n  sweep [--days N]  delete superseded build artifacts not used for N days (default 7; also runs daily from the app build)"
+                "usage: cargo xtask <command>\n\n  check-deps        verify the crate dependency direction from docs/PLAN.md\n  fixtures [--verify] generate test media into fixtures/ (needs ffmpeg), or verify the manifest\n  icons             regenerate assets/icons from assets/icon.svg (built-in rasterizer; iconutil on macOS for icon.icns)\n  fluent-icons [--verify] fetch the UI icon subset into assets/fluent (needs curl), or verify it is complete\n  ffmpeg-bundle     fetch the pinned ffmpeg build for the Windows installer into target/ffmpeg-bundle (needs curl, tar)\n  release-plan [--notes FILE]  next version and notes from conventional commits since the last v* tag (key=value lines for CI)\n  set-version X.Y.Z  set [workspace.package] version in Cargo.toml (CI release builds)\n  sweep [--days N]  delete superseded build artifacts not used for N days (default 7; also runs daily from the app build)"
             );
             bail!("unknown command {cmd:?}");
         }

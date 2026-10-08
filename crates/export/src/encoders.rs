@@ -1,7 +1,6 @@
 //! Which video encoders the bundled ffmpeg offers, and which one to use.
 
 use std::path::Path;
-use std::process::Command;
 
 use crate::plan::Codec;
 
@@ -81,7 +80,7 @@ pub struct EncoderCatalog {
 impl EncoderCatalog {
     /// Runs `ffmpeg -encoders` and parses the list.
     pub fn probe(ffmpeg: &Path) -> std::io::Result<EncoderCatalog> {
-        let out = Command::new(ffmpeg)
+        let out = clipforge_media::quiet_command(ffmpeg)
             .args(["-hide_banner", "-encoders"])
             .output()?;
         Ok(Self::parse(&String::from_utf8_lossy(&out.stdout)))

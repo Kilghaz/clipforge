@@ -307,6 +307,30 @@ pub fn assign_lanes(texts: &mut [TextItem]) {
     }
 }
 
+/// Lane changes that close empty lanes: used lanes become 0, 1, 2, … in
+/// their old order (every text keeps its order relative to the others, so
+/// the paint order is unchanged). Returns `(index, text with its new lane)`
+/// for every text whose lane changes, ascending by index; empty when the
+/// lanes are already compact.
+#[must_use]
+pub fn compact_lanes(texts: &[TextItem]) -> Vec<(usize, TextItem)> {
+    let used: std::collections::BTreeSet<u8> = texts.iter().map(|t| t.lane).collect();
+    let used: Vec<u8> = used.into_iter().collect();
+    texts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| {
+            let rank = used.iter().position(|l| *l == t.lane)?;
+            let lane = u8::try_from(rank).ok()?;
+            (lane != t.lane).then(|| {
+                let mut moved = t.clone();
+                moved.lane = lane;
+                (i, moved)
+            })
+        })
+        .collect()
+}
+
 /// Texts on screen at `t` in drawing order: lower lanes first, so the top
 /// lane ends up on top; within a lane, track order.
 #[must_use]
@@ -417,6 +441,51 @@ pub struct TextPhase {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn lanes_of(texts: &[TextItem]) -> Vec<u8> {
+        texts.iter().map(|t| t.lane).collect()
+    }
+
+    fn apply(texts: &mut [TextItem], entries: Vec<(usize, TextItem)>) {
+        for (i, t) in entries {
+            texts[i] = t;
+        }
+    }
+
+    #[test]
+    fn compact_lanes_closes_a_gap_in_the_middle() {
+        let texts = vec![at(0, 2, 0), at(0, 2, 2), at(5, 2, 2), at(0, 2, 3)];
+        let moves = compact_lanes(&texts);
+        assert_eq!(
+            moves.iter().map(|(i, t)| (*i, t.lane)).collect::<Vec<_>>(),
+            [(1, 1), (2, 1), (3, 2)]
+        );
+    }
+
+    #[test]
+    fn compact_lanes_moves_the_lowest_used_lane_to_zero() {
+        let mut texts = vec![at(0, 2, 2), at(0, 2, 5)];
+        let moves = compact_lanes(&texts);
+        apply(&mut texts, moves);
+        assert_eq!(lanes_of(&texts), [0, 1]);
+    }
+
+    #[test]
+    fn compact_lanes_returns_nothing_when_lanes_are_compact() {
+        assert!(compact_lanes(&[]).is_empty());
+        assert!(compact_lanes(&[at(0, 2, 0), at(0, 2, 1), at(5, 1, 1)]).is_empty());
+    }
+
+    #[test]
+    fn compact_lanes_keeps_the_paint_order() {
+        let mut texts = vec![at(0, 9, 4), at(0, 9, 1), at(0, 9, 7), at(2, 3, 1)];
+        let t = Ticks::from_seconds(3);
+        let before: Vec<_> = paint_order(&texts, t).iter().map(|x| x.id).collect();
+        let moves = compact_lanes(&texts);
+        apply(&mut texts, moves);
+        let after: Vec<_> = paint_order(&texts, t).iter().map(|x| x.id).collect();
+        assert_eq!(before, after);
+    }
 
     fn at(start: i64, len: i64, lane: u8) -> TextItem {
         let mut t = TextItem::new("t", Ticks::from_seconds(start), Ticks::from_seconds(len));

@@ -17,6 +17,11 @@
 // applies to the hand-written code in this file.
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
+/// The app's own crop math, so the collage scene shows what the app computes.
+#[allow(dead_code)]
+#[path = "../editor_view/thumb.rs"]
+mod thumb;
+
 /// Generated Slint bindings; lints relaxed only for generated code.
 mod ui {
     #![allow(
@@ -74,6 +79,7 @@ const SCENES: &[&str] = &[
     "text",
     "text-edit",
     "timeline-gaps",
+    "snapping",
     "library-folders",
     "projects",
     "about",
@@ -126,7 +132,7 @@ fn main() -> Result<()> {
         let path = out.join(format!("{scene}.png"));
         if scene == "gallery" {
             // 2× so 1 px details (borders, centring) are visible.
-            let (w, h, scale) = (1480, 5800, 2.0);
+            let (w, h, scale) = (1480, 6800, 2.0);
             window.dispatch_event(WindowEvent::ScaleFactorChanged {
                 scale_factor: scale,
             });
@@ -227,7 +233,7 @@ fn main() -> Result<()> {
         if scene == "about" {
             let about = ui::AboutWindow::new()?;
             about.global::<Shell>().set_macos(false);
-            about.set_app_version("0.1.0".into());
+            about.set_app_version(env!("CARGO_PKG_VERSION").into());
             about.set_licences_available(true);
             about.show()?;
             let (w, h) = (420, 300);
@@ -491,6 +497,7 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             is_collage: false,
             cells: ModelRc::default(),
             collage_bg: slint::Color::default(),
+            crop: Default::default(),
         });
         x += width - 40.0 + 4.0;
     }
@@ -551,7 +558,8 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
     let (preview, boxes) = render_preview(fixtures, editing)?;
     editor.set_preview(preview);
     editor.set_frame_aspect(16.0 / 9.0);
-    let text_selected = scene == "text" || editing;
+    let snapping = scene == "snapping";
+    let text_selected = scene == "text" || editing || snapping;
     editor.set_preview_texts(ModelRc::new(VecModel::from(
         boxes
             .iter()
@@ -570,7 +578,8 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
         TextBlockView {
             index: 0,
             x: 8.0,
-            width: 300.0,
+            // The snapping scene ends this text on the end of clip 1 (x 292).
+            width: if snapping { 284.0 } else { 300.0 },
             row: 0,
             title: "Summer in Italy".into(),
             selected: text_selected,
@@ -588,6 +597,10 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
     ])));
     editor.set_text_rows(1);
     editor.set_can_undo(true);
+    editor.set_snapping(true);
+    if snapping {
+        editor.set_snap_guide_x(292.0);
+    }
 
     match scene {
         // Export running in the background: the toolbar status button.
@@ -871,7 +884,7 @@ fn populate_collage(app: &MainWindow, fixtures: &Path) -> Result<()> {
     let portrait = load(fixtures, "photo_portrait.png")?;
     let square = load(fixtures, "photo_square.tif")?;
     let thumbs = [portrait, landscape, square];
-    let aspect = 16.0 / 9.0;
+    let aspect = 16.0_f64 / 9.0;
     let fractions = |layout: CollageLayout, spacing: CollageSpacing| {
         Collage::cell_rects(layout, spacing, 1000.0 * aspect, 1000.0)
             .into_iter()
@@ -888,24 +901,56 @@ fn populate_collage(app: &MainWindow, fixtures: &Path) -> Result<()> {
             .collect::<Vec<_>>()
     };
     let names = ["IMG_4022.jpg", "IMG_4023.jpg", "Clip 4.mov"];
-    let cells: Vec<CollageCellView> = fractions(CollageLayout::ThreeBigLeft, CollageSpacing::Thin)
-        .into_iter()
-        .zip(thumbs.iter().zip(names))
-        .enumerate()
-        .map(|(i, (c, (t, n)))| CollageCellView {
-            thumb: t.clone(),
-            has_thumb: true,
-            is_video: i == 2,
-            title: n.into(),
-            ..c
-        })
-        .collect();
-    // The timeline card of clip 1 becomes the collage.
+    // The portrait's focus is off centre (as in the preview rendered below).
+    let focuses = [Some(clipforge_core::Focus::at(5_000, 3_000)), None, None];
+    let frame = fractions(CollageLayout::ThreeBigLeft, CollageSpacing::Thin);
+    let make_cells = |card_width: Option<f32>| -> Vec<CollageCellView> {
+        frame
+            .iter()
+            .zip(thumbs.iter().zip(names).zip(focuses))
+            .enumerate()
+            .map(|(i, (c, ((t, n), focus)))| {
+                let (w, h) = (f64::from(c.width), f64::from(c.height));
+                let cell_aspect = match card_width {
+                    Some(width) => thumb::card_cell_aspect(w, h, width),
+                    None => thumb::frame_cell_aspect(w, h, aspect),
+                };
+                let size = t.size();
+                let k = thumb::thumb_crop(
+                    (size.width, size.height),
+                    clipforge_core::Quarter::None,
+                    focus,
+                    clipforge_core::Fit::Cover,
+                    cell_aspect,
+                );
+                CollageCellView {
+                    thumb: t.clone(),
+                    has_thumb: true,
+                    is_video: i == 2,
+                    title: n.into(),
+                    crop: ui::ThumbCrop {
+                        x: k.x,
+                        y: k.y,
+                        width: k.width,
+                        height: k.height,
+                        clip_x: k.clip_x,
+                        clip_y: k.clip_y,
+                        clip_width: k.clip_width,
+                        clip_height: k.clip_height,
+                        angle: k.angle,
+                    },
+                    ..c.clone()
+                }
+            })
+            .collect()
+    };
+    let cells = make_cells(None);
+    // The timeline card of clip 1 becomes the collage, cropped at card shape.
     let clips = editor.get_clips();
     if let Some(mut row) = clips.row_data(1) {
         row.is_collage = true;
         row.moving = false;
-        row.cells = ModelRc::new(VecModel::from(cells.clone()));
+        row.cells = ModelRc::new(VecModel::from(make_cells(Some(row.width))));
         row.collage_bg = slint::Color::from_rgb_u8(0, 0, 0);
         row.duration_text = "0:06".into();
         clips.set_row_data(1, row);

@@ -20,6 +20,7 @@ pub mod info;
 pub mod kind;
 pub mod probe;
 mod process;
+pub mod spawn;
 pub mod stream;
 
 pub use backends::Backends;
@@ -29,6 +30,7 @@ pub use image_backend::ImageBackend;
 pub use info::{MediaInfo, Rotation};
 pub use kind::{ColorTransfer, MediaKind};
 pub use probe::{DecodedImage, Prober, StillDecoder};
+pub use spawn::quiet_command;
 pub use stream::{
     AUDIO_CHANNELS, AUDIO_SAMPLE_RATE, AudioReader, HdrImage, VideoFrame, VideoReader,
 };

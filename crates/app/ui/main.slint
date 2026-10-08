@@ -153,6 +153,8 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Zoom in"); shortcut: @keys(Control + Shift? + "+"); activated => { editor.zoom-by(1.5); } }
             MenuItem { title: @tr("Zoom out"); shortcut: @keys(Control + "-"); activated => { editor.zoom-by(1 / 1.5); } }
             MenuItem { title: @tr("Zoom to fit"); shortcut: @keys(Control + "0"); enabled: EditorState.clip-count > 0; activated => { editor.zoom-to-fit(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Snapping"); checkable: true; checked <=> EditorState.snapping; activated => { EditorState.set-snapping(self.checked); } }
         }
         Menu {
             title: @tr("Help");

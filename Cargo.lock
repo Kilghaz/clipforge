@@ -779,7 +779,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clipforge-core",
@@ -807,11 +807,12 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "winit",
+ "winresource",
 ]
 
 [[package]]
 name = "clipforge-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "serde",
@@ -822,7 +823,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-export"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clipforge-core",
  "clipforge-jobs",
@@ -837,7 +838,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-i18n"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -846,7 +847,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-jobs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossbeam-channel",
  "tracing",
@@ -854,7 +855,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-library"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clipforge-core",
  "clipforge-jobs",
@@ -874,7 +875,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-media"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clipforge-core",
  "fast_image_resize",
@@ -890,7 +891,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "directories",
  "objc2 0.5.2",
@@ -902,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "clipforge-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "clipforge-core",
@@ -6232,6 +6233,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "winresource"
+version = "0.1.31"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0986a8b1d586b7d3e4fe3d9ea39fb451ae22869dcea4aa109d287a374d866087"
+dependencies = [
+ "toml",
+ "version_check",
+]
+
+[[package]]
 name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6366,10 +6377,11 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "cargo_metadata",
+ "resvg",
  "tempfile",
 ]
 
@@ -6409,9 +6421,9 @@ dependencies = [
 
 [[package]]
 name = "yoke-derive"
-version = "0.8.3"
+version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33811428bee40dbceb6d545e95754741d17a6aef9a4849f0fd62e2ba4f412a78"
+checksum = "ec8ebde2db3681e8c9980cc27822030e68752690ddfa9473e739aeb4dbde6d71"
 dependencies = [
  "proc-macro2",
  "quote",

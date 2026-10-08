@@ -10,9 +10,9 @@ import "../../../assets/fonts/Caveat.ttf";
 import { Shell } from "shell.slint";
 import { LibraryState } from "library.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView } from "components.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, ThumbCrop } from "components.slint";
 
-export { CollageCellView, CollageLayoutView }
+export { CollageCellView, CollageLayoutView, ThumbCrop }
 
 /// Where the timeline strip is on screen, for cross-panel drops.
 export struct StripRect {
@@ -51,6 +51,8 @@ export struct TimelineClip {
     is-collage: bool,
     cells: [CollageCellView],
     collage-bg: color,
+    /// Section of the thumbnail a single clip shows (#12); default = cover.
+    crop: ThumbCrop,
 }
 
 /// One text on the text lane (strip x scale).
@@ -135,6 +137,12 @@ export global EditorState {
     /// Snap guide lines as picture fractions (-1: none).
     in-out property <float> guide-x: -1;
     in-out property <float> guide-y: -1;
+    /// Texts snap to photo and video edges on the text lane (app setting, #7).
+    in-out property <bool> snapping: true;
+    /// Toolbar button, View menu and S: the new state (Rust stores and saves it).
+    callback set-snapping(bool);
+    /// The clip edge a dragged text snapped to, as strip x in px; -1 = no guide.
+    in-out property <float> snap-guide-x: -1;
     /// Text being edited in place (-1: none) and how it looks.
     in-out property <int> editing-index: -1;
     in-out property <string> editing-text;
@@ -281,11 +289,14 @@ export global EditorState {
     /// nudge selected texts in the frame; elsewhere they step frames.
     in-out property <bool> preview-focused;
     callback text-lane-activate();
-    /// Lane press: text index, shift, ctrl/cmd, part (0 body, 1 left edge, 2 right edge), strip x.
-    // Press / drag on the text track: index, modifiers, handle, x and the
-    // lane under the pointer.
-    callback text-lane-pressed(int, bool, bool, int, float, int);
-    callback text-lane-dragged(float, int);
+    /// Press on the text track: text index, shift, ctrl/cmd, part (0 body,
+    /// 1 left edge, 2 right edge), strip x (px), and the pointer's row position
+    /// (pointer y relative to the top of the lane area / row height).
+    callback text-lane-pressed(int, bool, bool, int, float, float);
+    /// Drag on the text track: strip x (px), row position as above, and whether
+    /// Cmd or Ctrl is held (`e.modifiers.control || e.modifiers.meta`; inverts
+    /// snapping for this move).
+    callback text-lane-dragged(float, float, bool);
     // Right-click on the text track (text index or -1, x, lane); the menu
     // then offers the actions below.
     callback text-lane-context(int, float, int);
@@ -406,6 +417,18 @@ export global EditorState {
     in-out property <StripRect> collage-drop-rect;
     /// A library drag is over the collage canvas.
     in-out property <bool> collage-drop-hover;
+    // Picture menu of a collage cell (#10).
+    /// Inspector: cell `i` of the selected collage asks for its menu.
+    callback collage-cell-context(int);
+    /// Timeline: right-click on clip `index` at (x, y) px in the card's own
+    /// coordinates. Rust does what `clip-context` does and finds the cell.
+    callback clip-context-at(int, float, float);
+    /// The cell the picture menu is for; -1 = none (empty cell, plain clip).
+    in-out property <int> menu-cell: -1;
+    /// File name of that picture (title of the timeline submenu).
+    in-out property <string> menu-cell-title;
+    /// "Remove from collage" in the timeline submenu.
+    callback cell-menu-remove();
 }
 
 /// Timeline clip: Spectrum "Card" with a type colour, selection ring,
@@ -463,14 +486,40 @@ export component ClipView inherits Rectangle {
                 height: cell.height * parent.height;
                 background: Theme.surface-canvas;
                 clip: true;
-                if cell.has-thumb : Image {
+                if cell.has-thumb && cell.crop.width > 0 : Image {
+                    source: cell.thumb;
+                    image-fit: fill;
+                    source-clip-x: cell.crop.clip-x;
+                    source-clip-y: cell.crop.clip-y;
+                    source-clip-width: cell.crop.clip-width;
+                    source-clip-height: cell.crop.clip-height;
+                    x: cell.crop.x * parent.width;
+                    y: cell.crop.y * parent.height;
+                    width: cell.crop.width * parent.width;
+                    height: cell.crop.height * parent.height;
+                    transform-rotation: cell.crop.angle * 1deg;
+                }
+                if cell.has-thumb && cell.crop.width <= 0 : Image {
                     source: cell.thumb;
                     image-fit: cover;
                     width: parent.width;
                     height: parent.height;
                 }
             }
-            if root.item.has-thumb && !root.item.is-title && !root.item.is-collage : Image {
+            if root.item.has-thumb && !root.item.is-title && !root.item.is-collage && root.item.crop.width > 0 : Image {
+                source: root.item.thumb;
+                image-fit: fill;
+                source-clip-x: root.item.crop.clip-x;
+                source-clip-y: root.item.crop.clip-y;
+                source-clip-width: root.item.crop.clip-width;
+                source-clip-height: root.item.crop.clip-height;
+                x: root.item.crop.x * parent.width;
+                y: root.item.crop.y * parent.height;
+                width: root.item.crop.width * parent.width;
+                height: root.item.crop.height * parent.height;
+                transform-rotation: root.item.crop.angle * 1deg;
+            }
+            if root.item.has-thumb && !root.item.is-title && !root.item.is-collage && root.item.crop.width <= 0 : Image {
                 source: root.item.thumb;
                 image-fit: cover;
                 width: parent.width;
@@ -730,10 +779,10 @@ export component TextLane inherits Rectangle {
                     lane-menu.show({ x: b.x * 1px + self.mouse-x, y: b.row * root.row-height + self.mouse-y });
                 } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                     root.pressed-any();
-                    EditorState.text-lane-pressed(b.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta, 0, b.x + self.mouse-x / 1px, b.row);
+                    EditorState.text-lane-pressed(b.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta, 0, b.x + self.mouse-x / 1px, ((self.absolute-position.y + self.mouse-y - root.absolute-position.y) / root.row-height));
                 } else if e.kind == PointerEventKind.move && self.pressed {
                     // The lane under the pointer (rows are row-height tall).
-                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.text-lane-dragged(b.x + self.mouse-x / 1px, floor((b.row * root.row-height + 2px + self.mouse-y) / root.row-height));
+                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.text-lane-dragged(b.x + self.mouse-x / 1px, ((self.absolute-position.y + self.mouse-y - root.absolute-position.y) / root.row-height), e.modifiers.control || e.modifiers.meta);
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
                     EditorState.drag-pointer-active = false; EditorState.text-released();
                 }
@@ -746,9 +795,9 @@ export component TextLane inherits Rectangle {
             pointer-event(e) => {
                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                     root.pressed-any();
-                    EditorState.text-lane-pressed(b.index, false, false, edge + 1, b.x + self.x / 1px + self.mouse-x / 1px, b.row);
+                    EditorState.text-lane-pressed(b.index, false, false, edge + 1, b.x + self.x / 1px + self.mouse-x / 1px, ((self.absolute-position.y + self.mouse-y - root.absolute-position.y) / root.row-height));
                 } else if e.kind == PointerEventKind.move && self.pressed {
-                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.text-lane-dragged(b.x + self.x / 1px + self.mouse-x / 1px, b.row);
+                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.text-lane-dragged(b.x + self.x / 1px + self.mouse-x / 1px, ((self.absolute-position.y + self.mouse-y - root.absolute-position.y) / root.row-height), e.modifiers.control || e.modifiers.meta);
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
                     EditorState.drag-pointer-active = false; EditorState.text-released();
                 }
@@ -1359,6 +1408,44 @@ export component TimelineStrip inherits Rectangle {
                         title: @tr("Split into clips");
                         activated => { EditorState.split-collage(); }
                     }
+                    if EditorState.menu-clip-index >= 0 && EditorState.menu-cell >= 0 : MenuSeparator { }
+                    // The picture under the pointer (#10): same items as the
+                    // inspector's picture menu, acting on that picture only.
+                    if EditorState.menu-clip-index >= 0 && EditorState.menu-cell >= 0 : Menu {
+                        title: EditorState.menu-cell-title;
+                        MenuItem {
+                            title: @tr("Focus point…");
+                            enabled: LibraryState.picture-can-focus;
+                            activated => { LibraryState.picture-open-focus(); }
+                        }
+                        MenuItem { title: @tr("Rotate left"); activated => { LibraryState.picture-rotate(-1); } }
+                        MenuItem { title: @tr("Rotate right"); activated => { LibraryState.picture-rotate(1); } }
+                        Menu {
+                            title: @tr("Tags");
+                            for t in LibraryState.picture-tags : MenuItem {
+                                title: t.label;
+                                checkable: true;
+                                checked: t.state == 2;
+                                activated => { LibraryState.picture-toggle-tag(t.id); }
+                            }
+                            if LibraryState.picture-tags.length > 0 : MenuSeparator { }
+                            MenuItem {
+                                title: @tr("New tag…");
+                                activated => {
+                                    LibraryState.picture-show-in-library();
+                                    LibraryState.new-tag-request += 1;
+                                }
+                            }
+                        }
+                        MenuSeparator { }
+                        MenuItem { title: @tr("Show in library"); activated => { LibraryState.picture-show-in-library(); } }
+                        MenuItem { title: @tr("Show in folder"); activated => { LibraryState.picture-reveal(); } }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: @tr("Remove from collage");
+                            activated => { EditorState.cell-menu-remove(); }
+                        }
+                    }
                 }
             }
             for clip in EditorState.clips : ClipView {
@@ -1367,7 +1454,7 @@ export component TimelineStrip inherits Rectangle {
                 // the whole outline shows.
                 z: clip.selected ? 1 : 0;
                 context-requested(x, y) => {
-                    EditorState.clip-context(clip.index);
+                    EditorState.clip-context-at(clip.index, x / 1px, y / 1px);
                     strip-menu.show({ x: clip.x * 1px + x, y: root.clip-top + y });
                 }
                 show-focus: clip.focused && strip-focus.has-focus && EditorState.focus-visible;
@@ -1411,6 +1498,15 @@ export component TimelineStrip inherits Rectangle {
                     }
                     add-music => { EditorState.add-music(); }
                 }
+            }
+            // Where a dragged text snapped to a clip edge (same strip x as
+            // the clips and texts); takes no input.
+            if EditorState.snap-guide-x >= 0 : Rectangle {
+                x: EditorState.snap-guide-x * 1px;
+                y: 0;
+                width: 1px;
+                height: root.lane-top + root.lane-height;
+                background: Theme.guide;
             }
             // Insertion point while dragging from the library.
             if EditorState.drop-marker >= 0 : Rectangle {
@@ -1461,6 +1557,9 @@ export component CollageSlots inherits Rectangle {
     in property <bool> report-rect;
     /// A library drag is over the canvas: highlight it as a drop target.
     in property <bool> drop-hover;
+    /// The inspector sets it: right-click and the Menu key open the picture
+    /// menu of a cell. The gallery leaves it off.
+    in property <bool> menu-enabled;
     callback swap(int, int);
     /// The remove button or Delete on a cell.
     callback removed(int);
@@ -1499,10 +1598,56 @@ export component CollageSlots inherits Rectangle {
             root.picked = -1;
         }
     }
+    cell-menu := ContextMenuArea {
+        x: 0; y: 0; width: 0; height: 0;
+        Menu {
+            MenuItem {
+                title: @tr("Focus point…");
+                enabled: LibraryState.picture-can-focus;
+                activated => { LibraryState.picture-open-focus(); }
+            }
+            MenuItem { title: @tr("Rotate left"); activated => { LibraryState.picture-rotate(-1); } }
+            MenuItem { title: @tr("Rotate right"); activated => { LibraryState.picture-rotate(1); } }
+            Menu {
+                title: @tr("Tags");
+                for t in LibraryState.picture-tags : MenuItem {
+                    title: t.label;
+                    checkable: true;
+                    checked: t.state == 2;
+                    activated => { LibraryState.picture-toggle-tag(t.id); }
+                }
+                if LibraryState.picture-tags.length > 0 : MenuSeparator { }
+                MenuItem {
+                    title: @tr("New tag…");
+                    activated => {
+                        LibraryState.picture-show-in-library();
+                        LibraryState.new-tag-request += 1;
+                    }
+                }
+            }
+            MenuSeparator { }
+            MenuItem { title: @tr("Show in library"); activated => { LibraryState.picture-show-in-library(); } }
+            MenuItem { title: @tr("Show in folder"); activated => { LibraryState.picture-reveal(); } }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Remove from collage");
+                activated => { root.picked = -1; root.removed(root.focused); }
+            }
+        }
+    }
     keys := FocusScope {
         width: 0;
         height: 0;
         key-pressed(event) => {
+            if root.menu-enabled && root.cells.length > 0 && root.focused < root.cells.length
+                && (event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10)) {
+                EditorState.collage-cell-context(root.focused);
+                cell-menu.show({
+                    x: (root.cells[root.focused].x + root.cells[root.focused].width / 2) * root.width,
+                    y: (root.cells[root.focused].y + root.cells[root.focused].height / 2) * root.height,
+                });
+                return accept;
+            }
             if event.text == Key.LeftArrow || event.text == Key.UpArrow { root.focused = max(0, root.focused - 1); return accept; }
             if event.text == Key.RightArrow || event.text == Key.DownArrow { root.focused = min(root.cells.length - 1, root.focused + 1); return accept; }
             if event.text == Key.Home { root.focused = 0; return accept; }
@@ -1534,7 +1679,21 @@ export component CollageSlots inherits Rectangle {
         accessible-item-selectable: true;
         accessible-item-selected: root.picked == i;
         accessible-action-default => { root.activate(i); }
-        if cell.has-thumb : Image {
+        if cell.has-thumb && cell.crop.width > 0 : Image {
+            source: cell.thumb;
+            image-fit: fill;
+            source-clip-x: cell.crop.clip-x;
+            source-clip-y: cell.crop.clip-y;
+            source-clip-width: cell.crop.clip-width;
+            source-clip-height: cell.crop.clip-height;
+            x: cell.crop.x * parent.width;
+            y: cell.crop.y * parent.height;
+            width: cell.crop.width * parent.width;
+            height: cell.crop.height * parent.height;
+            transform-rotation: cell.crop.angle * 1deg;
+            opacity: root.dragging == i ? 0.4 : 1;
+        }
+        if cell.has-thumb && cell.crop.width <= 0 : Image {
             source: cell.thumb;
             image-fit: cover;
             width: parent.width;
@@ -1587,6 +1746,12 @@ export component CollageSlots inherits Rectangle {
                     keys.focus();
                     root.focused = i;
                     root.drag-cancelled = false;
+                } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right && root.menu-enabled {
+                    // Focus the cell for the menu; picking and dragging stay as they are.
+                    keys.focus();
+                    root.focused = i;
+                    EditorState.collage-cell-context(i);
+                    cell-menu.show({ x: slot.x + self.mouse-x, y: slot.y + self.mouse-y });
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
                     if root.drag-cancelled {
                         root.drag-cancelled = false;
@@ -1768,6 +1933,7 @@ component Inspector inherits Rectangle {
                     background: EditorState.collage-bg;
                     picked <=> EditorState.collage-picked;
                     report-rect: true;
+                    menu-enabled: true;
                     drop-hover: EditorState.collage-drop-hover;
                     swap(a, b) => { EditorState.collage-swap(a, b); }
                     dropped(i, x, y) => { EditorState.collage-drop(i, x, y); }
@@ -2302,6 +2468,11 @@ export component EditorPage inherits Rectangle {
             if event.text == Key.LeftArrow { EditorState.step-frames(event.modifiers.shift ? -10 : -1); return accept; }
             if event.text == Key.RightArrow { EditorState.step-frames(event.modifiers.shift ? 10 : 1); return accept; }
             if event.text == Key.Home { EditorState.scrub(0); return accept; }
+            // S: snapping on / off (Rust stores it and mirrors it back).
+            if (event.text == "s" || event.text == "S") && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt {
+                EditorState.set-snapping(!EditorState.snapping);
+                return accept;
+            }
             // T: the transition picker of the selected clips (not while texts
             // or the music are selected: the clip inspector is hidden then).
             if event.text == "t" && !event.modifiers.control && !event.modifiers.meta && EditorState.selected-count > 0 && EditorState.text-selected-count == 0 && !EditorState.music-selected {
@@ -2447,6 +2618,16 @@ export component EditorPage inherits Rectangle {
                                 tooltip: @tr("Remove gaps between the selected clips");
                                 enabled: EditorState.selected-count > 0 && EditorState.can-remove-gaps;
                                 clicked => { EditorState.remove-gaps(); }
+                            }
+                            IconButton {
+                                icon: Icons.align-start-horizontal;
+                                checkable: true;
+                                // Two-way: the button flips its own `checked` on a click,
+                                // which would break a one-way binding. Rust still stores
+                                // the state and mirrors it back.
+                                checked <=> EditorState.snapping;
+                                tooltip: @tr("Snap texts to photos and videos (S)");
+                                clicked => { EditorState.set-snapping(self.checked); }
                             }
                             // Narrow editors: the adding buttons give way (they are in
                             // the Edit menu too), the timeline actions stay.

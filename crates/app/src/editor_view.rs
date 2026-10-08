@@ -2,8 +2,10 @@
 //! and media-reference building. No Slint here.
 
 mod collage;
+mod thumb;
 
 pub(crate) use collage::*;
+pub(crate) use thumb::*;
 
 use std::collections::BTreeSet;
 

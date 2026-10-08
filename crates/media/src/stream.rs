@@ -6,7 +6,7 @@
 //! when a read waits too long (`crate::process`).
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use clipforge_core::{FrameRate, Ticks};
@@ -95,7 +95,7 @@ fn seconds(t: Ticks) -> String {
 }
 
 pub(crate) fn spawn(cli: &FfmpegCli, args: &[String], path: &Path) -> Result<Child> {
-    Command::new(&cli.location().ffmpeg)
+    crate::quiet_command(&cli.location().ffmpeg)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
