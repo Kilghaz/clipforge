@@ -32,6 +32,7 @@ use crate::reentry::run_or_defer;
 use crate::session;
 use crate::ui::{EditorState, ExportState, ExportWindow, MainWindow, TimelineClip};
 
+mod cell_menu;
 mod collage;
 mod export;
 mod files;
@@ -201,6 +202,10 @@ struct Inner {
     clipboard_media: Vec<clipforge_core::MediaRef>,
     /// The collage the inspector shows (a new one drops a picked cell).
     collage_shown: Option<clipforge_core::ClipId>,
+    /// Library hook preparing the picture menu for a picture (ST-20).
+    picture_menu: Option<Rc<dyn Fn(MediaId)>>,
+    /// The collage clip and cell the picture menu is open for.
+    menu_cell: Option<(clipforge_core::ClipId, usize)>,
     /// Lays texts out for hit boxes on the preview; created on first use
     /// (the font catalogue loads in the background at start-up).
     text_measure: std::cell::OnceCell<clipforge_render::text::TextRenderer>,
@@ -345,6 +350,8 @@ impl EditorController {
             shifted: None,
             transition_drag: None,
             collage_shown: None,
+            picture_menu: None,
+            menu_cell: None,
             clipboard: Vec::new(),
             clipboard_media: Vec::new(),
             trim: None,
@@ -662,6 +669,11 @@ impl EditorController {
         on!(on_split_collage, |i| i.split_collage());
         on!(on_add_collage, |i| i.add_empty_collage());
         on!(on_collage_remove, |i, cell| i.collage_remove(cell));
+        on!(on_collage_cell_context, |i, cell| i
+            .collage_cell_context(cell));
+        on!(on_clip_context_at, |i, index, x, y| i
+            .clip_context_at(index, x, y));
+        on!(on_cell_menu_remove, |i| i.cell_menu_remove());
 
         let timer = Timer::default();
         {
@@ -705,6 +717,12 @@ impl EditorController {
     pub(crate) fn show_in_timeline_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
         let inner = Rc::clone(&self.inner);
         Rc::new(move |ids| run_or_defer(&inner, move |i| i.show_in_timeline(&ids)))
+    }
+
+    /// The library prepares its picture menu items for a picture (ST-20).
+    #[allow(dead_code)] // wired by ST-24 (main.rs)
+    pub(crate) fn connect_picture_menu(&self, hook: Rc<dyn Fn(MediaId)>) {
+        self.inner.borrow_mut().picture_menu = Some(hook);
     }
 
     /// Library drag over the collage canvas (highlight on / off).
@@ -1174,6 +1192,10 @@ impl Inner {
     /// Right-click on the clip track: an unselected clip becomes the
     /// selection (NN/G contextual menus); the menu learns what applies.
     fn clip_context(&mut self, index: i32) {
+        self.menu_cell = None;
+        if let Some(w) = self.state() {
+            w.global::<EditorState>().set_menu_cell(-1);
+        }
         self.leave_music();
         self.leave_texts();
         let target = usize::try_from(index)

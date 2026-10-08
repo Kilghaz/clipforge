@@ -300,6 +300,18 @@ pub(crate) fn cell_at(cells: &[CellRect], fx: f64, fy: f64) -> Option<usize> {
         .position(|c| fx >= c.x && fx < c.x + c.width && fy >= c.y && fy < c.y + c.height)
 }
 
+/// The filled cell under a point on a timeline card's picture area (fractions
+/// of the frame); an empty cell, a gap or a point outside finds nothing.
+#[must_use]
+pub(crate) fn card_cell_at(collage: &Collage, aspect: f64, fx: f64, fy: f64) -> Option<usize> {
+    cell_at(
+        &cell_fractions(collage.layout, collage.spacing, aspect),
+        fx,
+        fy,
+    )
+    .filter(|i| *i < collage.slots.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -538,5 +550,34 @@ mod tests {
             "the new media came along"
         );
         assert!(p.validate().is_ok());
+    }
+
+    #[test]
+    fn a_point_on_a_filled_card_cell_finds_it() {
+        let collage = Collage {
+            layout: CollageLayout::TwoSideBySide,
+            slots: vec![MediaId::new(), MediaId::new()],
+            background: Default::default(),
+            spacing: CollageSpacing::None,
+        };
+        assert_eq!(card_cell_at(&collage, 16.0 / 9.0, 0.25, 0.5), Some(0));
+        assert_eq!(card_cell_at(&collage, 16.0 / 9.0, 0.75, 0.5), Some(1));
+    }
+
+    #[test]
+    fn an_empty_cell_or_a_gap_finds_nothing() {
+        let mut collage = Collage {
+            layout: CollageLayout::FourGrid,
+            slots: vec![MediaId::new(), MediaId::new()],
+            background: Default::default(),
+            spacing: CollageSpacing::None,
+        };
+        let a = 16.0 / 9.0;
+        assert_eq!(card_cell_at(&collage, a, 0.75, 0.75), None);
+        assert_eq!(card_cell_at(&collage, a, -0.1, 0.5), None);
+        assert_eq!(card_cell_at(&collage, a, 1.1, 0.5), None);
+        collage.layout = CollageLayout::TwoSideBySide;
+        collage.spacing = CollageSpacing::Wide;
+        assert_eq!(card_cell_at(&collage, a, 0.5, 0.5), None);
     }
 }
