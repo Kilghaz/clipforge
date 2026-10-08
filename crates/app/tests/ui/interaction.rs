@@ -112,9 +112,11 @@ fn dragging_a_text_block_or_its_edge_in_a_long_timeline_reaches_the_text() {
     }])));
     let events = Rc::new(RefCell::new(Vec::new()));
     let e = Rc::clone(&events);
-    s.on_text_lane_pressed(move |_, _, _, code, _, _| e.borrow_mut().push(format!("press {code}")));
+    s.on_text_lane_pressed(move |_, _, _, code, _, _| {
+        e.borrow_mut().push(format!("press {code}"));
+    });
     let e = Rc::clone(&events);
-    s.on_text_lane_dragged(move |_, _| e.borrow_mut().push("move".to_owned()));
+    s.on_text_lane_dragged(move |_, _, _| e.borrow_mut().push("move".to_owned()));
     let block = only(
         ElementHandle::find_by_accessible_label(&w, "Summer"),
         "text block",
@@ -152,6 +154,59 @@ fn dragging_a_text_block_or_its_edge_in_a_long_timeline_reaches_the_text() {
     let presses: Vec<&String> = ev.iter().filter(|e| e.starts_with("press")).collect();
     assert_eq!(presses, ["press 0", "press 2"], "{ev:?}");
     assert!(ev.iter().filter(|e| *e == "move").count() >= 4, "{ev:?}");
+}
+
+#[test]
+fn the_text_lane_reports_rows_from_the_lane_area_not_the_block() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    s.set_text_rows(3);
+    s.set_text_blocks(ModelRc::new(VecModel::from(vec![TextBlockView {
+        index: 0,
+        x: 300.0,
+        width: 300.0,
+        row: 0,
+        title: "Summer".into(),
+        selected: true,
+        focused: false,
+    }])));
+    let pressed = Rc::new(RefCell::new(Vec::new()));
+    let dragged = Rc::new(RefCell::new(Vec::new()));
+    let p = Rc::clone(&pressed);
+    s.on_text_lane_pressed(move |_, _, _, _, _, row| p.borrow_mut().push(row));
+    let d = Rc::clone(&dragged);
+    s.on_text_lane_dragged(move |_, row, invert| d.borrow_mut().push((row, invert)));
+    let block = only(
+        ElementHandle::find_by_accessible_label(&w, "Summer"),
+        "text block",
+    );
+    let from = centre(&block);
+    w.window()
+        .dispatch_event(WindowEvent::PointerMoved { position: from });
+    w.window().dispatch_event(WindowEvent::PointerPressed {
+        position: from,
+        button: PointerEventButton::Left,
+    });
+    for step in 1..=4 {
+        w.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(from.x, from.y + 14.0 * step as f32),
+        });
+    }
+    w.window().dispatch_event(WindowEvent::PointerReleased {
+        position: LogicalPosition::new(from.x, from.y + 56.0),
+        button: PointerEventButton::Left,
+    });
+    let pressed = pressed.borrow();
+    assert!((0.0..1.0).contains(&pressed[0]), "{pressed:?}");
+    let dragged = dragged.borrow();
+    let last = dragged.last().expect("moves").0;
+    assert!((2.0..3.0).contains(&last), "{dragged:?}");
+    assert!(
+        dragged.windows(2).all(|w| w[0].0 <= w[1].0),
+        "rows grow with the pointer: {dragged:?}"
+    );
+    assert!(dragged.iter().all(|d| !d.1), "no modifier: {dragged:?}");
 }
 
 #[test]

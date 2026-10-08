@@ -551,11 +551,11 @@ impl EditorController {
         on!(on_text_lane_activate, |i| i.text_lane_activate());
         on!(
             on_text_lane_pressed,
-            |i, idx, shift, toggle, code, x, lane| i
-                .text_lane_pressed(idx, shift, toggle, code, x, lane)
+            |i, idx, shift, toggle, code, x, row| i
+                .text_lane_pressed(idx, shift, toggle, code, x, row)
         );
-        on!(on_text_lane_dragged, |i, x, lane| i
-            .text_lane_dragged(x, lane));
+        on!(on_text_lane_dragged, |i, x, row, invert| i
+            .text_lane_dragged(x, row, invert));
         on!(on_text_lane_context, |i, idx, x, lane| i
             .text_lane_context(idx, x, lane));
         on!(on_text_lane_add_here, |i| i.text_lane_add_here());

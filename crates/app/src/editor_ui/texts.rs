@@ -266,8 +266,10 @@ impl Inner {
         toggle: bool,
         code: i32,
         x: f32,
-        lane: i32,
+        row: f32,
     ) {
+        #[allow(clippy::cast_possible_truncation)]
+        let lane = (row.floor() as i32).max(0);
         let Ok(index) = usize::try_from(index) else {
             return;
         };
@@ -296,7 +298,10 @@ impl Inner {
         self.sync_all();
     }
 
-    pub(super) fn text_lane_dragged(&mut self, x: f32, lane: i32) {
+    pub(super) fn text_lane_dragged(&mut self, x: f32, row: f32, invert_snap: bool) {
+        #[allow(clippy::cast_possible_truncation)]
+        let lane = (row.floor() as i32).max(0);
+        let _ = invert_snap; // snapping: ST-22
         let Some(drag) = self.text_drag.as_mut() else {
             return;
         };
