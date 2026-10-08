@@ -41,6 +41,7 @@ winit.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true
+winresource.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

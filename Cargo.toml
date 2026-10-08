@@ -31,6 +31,8 @@ directories = "6"
 sys-locale = "0.3"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 proptest = "1"
+# Embeds the app icon into clipforge.exe (Windows targets only, #9).
+winresource = "0.1"
 tempfile = "3"
 cargo_metadata = "0.23"
 rusqlite = { version = "0.40", default-features = false, features = ["bundled", "cache"] }

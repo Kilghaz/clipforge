@@ -524,7 +524,17 @@ Things CI cannot verify. Run before tagging a milestone.
 
 ### App icon on Windows and macOS (#9)
 
-- [ ] _Filled in by ST-14._
+- [ ] Windows, after a fresh NSIS install (or with the icon cache cleared): the ClipForge icon with transparent corners, crisp at small sizes, shows in Explorer (`clipforge.exe` in the install folder).
+- [ ] Windows: the same icon in the taskbar.
+- [ ] Windows: the same icon on a pinned taskbar entry.
+- [ ] Windows: the same icon in the Start menu.
+- [ ] Windows: the same icon on the desktop shortcut.
+- [ ] Windows: the same icon in the window title bar.
+- [ ] Windows: the same icon in Alt+Tab.
+- [ ] Windows: the same icon on the installer itself.
+- [ ] macOS: Dock icon with transparent corners, no white square.
+- [ ] macOS: Finder shows the icon on the `.app` and on the `.dmg`, transparent corners, no white square.
+- [ ] macOS: the About window shows the icon, transparent corners, no white square.
 
 ### Picture menu in collages (#10)
 
