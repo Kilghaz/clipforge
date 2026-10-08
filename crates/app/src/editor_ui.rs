@@ -202,7 +202,7 @@ struct Inner {
     clipboard_media: Vec<clipforge_core::MediaRef>,
     /// The collage the inspector shows (a new one drops a picked cell).
     collage_shown: Option<clipforge_core::ClipId>,
-    /// Library hook preparing the picture menu for a picture (ST-20).
+    /// Library hook preparing the picture menu for a picture.
     picture_menu: Option<Rc<dyn Fn(MediaId)>>,
     /// The collage clip and cell the picture menu is open for.
     menu_cell: Option<(clipforge_core::ClipId, usize)>,
@@ -719,7 +719,7 @@ impl EditorController {
         Rc::new(move |ids| run_or_defer(&inner, move |i| i.show_in_timeline(&ids)))
     }
 
-    /// The library prepares its picture menu items for a picture (ST-20).
+    /// The library prepares its picture menu items for a picture.
     pub(crate) fn connect_picture_menu(&self, hook: Rc<dyn Fn(MediaId)>) {
         self.inner.borrow_mut().picture_menu = Some(hook);
     }

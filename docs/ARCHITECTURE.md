@@ -337,5 +337,5 @@ GpuCompositor::render_hlg ─► Frame16 ─► Yuv420::from_frame16 (10-bit BT.
   bundled ffmpeg version and a link to its source (GPL).
 - **Races:** `publish` is never cancelled and refuses to tag when another
   release landed meanwhile.
-- **Where:** `.github/workflows/ci.yml`, `xtask/src/release.rs`,
+- **Where:** `.github/workflows/ci.yml`, `xtask/src/release_plan.rs`,
   `xtask/tests/workflow.rs`.

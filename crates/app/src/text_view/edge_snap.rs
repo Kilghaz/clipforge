@@ -44,7 +44,9 @@ fn candidates(items: &[TextItem], gesture: LaneGesture) -> Vec<Ticks> {
         .collect()
 }
 
-/// The time delta of a lane drag (see `contracts.md`, ST-06).
+/// The time delta of a lane drag: with `snap` the nearest clip edge within
+/// `SNAP_PX` pixels (for any candidate edge of the dragged texts), else the
+/// raw delta in whole frames.
 #[must_use]
 pub(crate) fn snap_lane_dt(
     originals: &[TextItem],

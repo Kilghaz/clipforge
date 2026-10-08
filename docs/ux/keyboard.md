@@ -75,7 +75,7 @@ first, so they edit text in a text field and clips on the timeline.
 | ← → ↑ ↓ (texts selected, preview clicked) | Nudge the selected texts by 0.5 % of the frame; with Shift 5 % | M5 |
 | Enter (one text selected) | Edit the text in place on the preview | M5 |
 | Esc (editing or dragging a text) | End editing / put the dragged text back | M5 |
-| Cmd (macOS) / Ctrl (Windows) while dragging a text | This drag does not snap when snapping is on, and snaps when it is off | v0.2 |
+| Cmd (macOS) / Ctrl (Windows) while dragging a text | This drag does not snap when snapping is on, and snaps when it is off. Holding it already at the press works too: a Cmd/Ctrl press on a selected text keeps it selected and drags it; a Cmd/Ctrl click without movement takes it out of the selection on release | v0.2 |
 | (typing in a text field) | Letters, Space, Delete and arrows edit the text; editor keys wait until the field loses focus | M5 |
 
 ## Library

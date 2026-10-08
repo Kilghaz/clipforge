@@ -512,7 +512,9 @@ Things CI cannot verify. Run before tagging a milestone.
       the nearest edge, spacing kept. Far zoomed out the nearest edge wins.
 - [ ] Snapping off (toolbar, View > Snapping, S all agree): whole-frame
       moves, no guide. Cmd (macOS) / Ctrl (Windows) inverts snapping during
-      a drag.
+      a drag, also when held before the press on an already selected text
+      (it stays selected and moves). A Cmd/Ctrl click without movement
+      takes the text out of the selection on release.
 - [ ] Cmd/Ctrl+Z undoes a snapped move in one step. Esc during a drag puts
       the text back and hides the guide. Restart: the choice is remembered.
 
@@ -520,7 +522,7 @@ Things CI cannot verify. Run before tagging a milestone.
 
 - [ ] Windows, release build (installed from the NSIS installer or cargo run --release): only the ClipForge window opens, no console.
 - [ ] Import a folder with photos and videos, scrub the preview, play, export a short video: no console window flashes up at any point.
-- [ ] From PowerShell: $env:RUST_LOG="info"; & "C:\Program Files\ClipForge\clipforge.exe" prints log lines in that window (they may mix with the prompt).
+- [ ] From PowerShell: $env:RUST_LOG="info"; & "$env:LOCALAPPDATA\ClipForge\clipforge.exe" prints log lines in that window (they may mix with the prompt).
 
 ### App icon on Windows and macOS (#9)
 
@@ -547,7 +549,7 @@ Things CI cannot verify. Run before tagging a milestone.
 
 ### Timeline thumbnails (#12)
 
-- [ ] Off-centre focus in a tall collage cell and in a Fill frame clip: card and inspector slot crop around the subject; a Fit inside clip shows bars. A clip rotated by 90° shows turned in the timeline card and in the inspector's collage slot (only visible in the running app), and keeps the subject. Change focus, framing or rotation: the cards update at once. Zoom in and out of a long show: stays smooth.
+- [ ] Off-centre focus in a tall collage cell and in a Fill frame clip: card and inspector slot crop around the subject; a Fit inside clip shows bars. A single clip rotated by 90° shows turned on its timeline card (only visible in the running app), and keeps the subject. Collage cells only take the library rotation: a picture rotated in the library shows turned in its collage cell and in the inspector's collage slot. Change focus, framing or rotation: the cards update at once. Zoom in and out of a long show: stays smooth.
 
 ### Releases (#13, after the merge to main)
 

@@ -14,7 +14,7 @@ pub(crate) const CARD_PICTURE_HEIGHT: f32 = 73.0;
 pub(crate) const CARD_STRIPE_HEIGHT: f32 = 3.0;
 
 /// Which part of a stored thumbnail a cell shows and how (mirrors the Slint
-/// `ThumbCrop`, ST-08). `Default` (all zero) = "no crop computed".
+/// `ThumbCrop`). `Default` (all zero) = "no crop computed".
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct ThumbCrop {
     /// The image element's box before turning: x and width as fractions of

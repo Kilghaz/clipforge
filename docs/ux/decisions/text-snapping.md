@@ -20,8 +20,10 @@ Decisions:
 - Three controls always show the same state: the toolbar toggle (icon
   "Align Start Horizontal", checked = on, tooltip "Snap texts to photos and
   videos (S)", state in the accessible name), View > Snapping (checked) and
-  the S key. All three only call `set-snapping(!snapping)`; Rust stores the
-  state and mirrors it back.
+  the S key. All three end in `set-snapping(on)`; Rust stores the state and mirrors it
+  back. The menu item is two-way bound (`checked <=> snapping`) and passes
+  its own `checked`, because Slint flips a checkable item before `activated`
+  runs.
 - S is handled by the editor's key scope, so text fields keep the letter; it
   is not a menu shortcut (a plain letter must not be window-wide).
 - Without snapping, text times fall on whole frames.
