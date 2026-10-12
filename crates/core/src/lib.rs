@@ -19,6 +19,7 @@ pub mod project;
 pub mod settings;
 pub mod shuffle;
 pub mod text;
+pub mod text_preset;
 pub mod time;
 pub mod timeline;
 
