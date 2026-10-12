@@ -12,7 +12,7 @@ Redrawn from the code after each milestone. Last update: collages and focus poin
 | `clipforge-render` | GPU compositor (wgpu) with CPU fallback (ADR-0010), caption text | `FrameRenderer` (`render`, `render_hlg`), `best_renderer`, `GpuCompositor`, `colour` (transfer functions, tone map), `Frame16`, `Compositor`, `text::TextRenderer`, `draw::draw`, `transition::apply`, `Frame`, `SourceProvider`, `layout::{place, picture_rect, cell_rect}`, `RenderQuality` |
 | `clipforge-export` | Planner, frames, audio mix, ffmpeg sidecar | `ExportOptions` (+`Advanced`), `EncodePlan`, `Exporter`, `TimelineFrames` (SDR / HDR), `FileSources`, `sdr_frame`, `verify`, `audio::{Mixer, mix, write_mix}`, `EncoderCatalog`, `Yuv420` |
 | `clipforge-jobs` | Background work | `Scheduler`, `Priority`, `CancellationToken`, `Progress`, `JobEvent` |
-| `clipforge-platform` | OS glue | `AppDirs`, `cloud_status`, `icloud_stub`, `hydrate`, `hevc_playback`, `open_uri`, `reveal_in_file_manager` |
+| `clipforge-platform` | OS glue | `AppDirs`, `cloud_status`, `icloud_stub`, `hydrate`, `hevc_playback`, `open_uri`, `reveal_in_file_manager`, `keychain` (`SecretStore`, `OsKeychain`, `MemoryStore`; ADR-0019) |
 | `clipforge-i18n` | Languages | `Language`, `LanguagePreference` |
 | `clipforge-app` | Slint UI | `MainWindow` (library panel + editor), tool windows (`SettingsWindow`, `ExportWindow`, `ProjectSettingsWindow`, `ProjectsWindow`, `FocusWindow`, `AboutWindow`), `LibraryState`/`EditorState`/`Shell` (Slint globals), `LibraryController`, `EditorController`, `Player` (frame fetchers + cpal audio), `editor_view`/`library_view` (pure), `SettingsStore` |
 | `xtask` | Dev tasks | `check-deps`, `fixtures`, `icons` |
