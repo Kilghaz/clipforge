@@ -24,4 +24,10 @@ export global Shell {
     in-out property <length> drag-y;
     in-out property <int> drag-count;
     in-out property <bool> drag-over-timeline;
+    /// What the drag does, for drags that are not library items (a text
+    /// block: "Add text", "Apply to 2 texts"); empty shows the item count.
+    in-out property <string> drag-label;
+
+    /// Library pane tab: 0 media, 1 texts (session only).
+    in-out property <int> library-tab;
 }

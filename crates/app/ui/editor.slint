@@ -22,6 +22,10 @@ export struct StripRect {
     height: float,
     /// Horizontal scroll offset of the strip content (px, >= 0).
     scroll: float,
+    /// Top of the text lanes and their row height, in strip px (drops
+    /// from the text gallery find the lane under the pointer).
+    text-top: float,
+    text-row-height: float,
 }
 
 export struct TimelineClip {
@@ -65,6 +69,8 @@ export struct TextBlockView {
     selected: bool,
     /// Keyboard focus on the lane.
     focused: bool,
+    /// A text block from the gallery would restyle this text if dropped.
+    drop-target: bool,
 }
 
 /// A text visible at the playhead: its box as fractions of the picture.
@@ -762,6 +768,12 @@ export component TextLane inherits Rectangle {
             Icon { source: Icons.text-t; size: Theme.icon-s; color: Theme.text; y: (parent.height - self.height) / 2; }
             Text { text: b.title; color: Theme.text; font-size: Theme.font-caption; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; min-width: 0; }
         }
+        if b.drop-target : Rectangle {
+            border-radius: Theme.radius-s;
+            background: Theme.drop-target;
+            border-width: 2px;
+            border-color: Theme.accent;
+        }
         if root.show-focus && b.focused : Rectangle {
             x: 2px;
             y: 2px;
@@ -1142,6 +1154,8 @@ export component TimelineStrip inherits Rectangle {
         width: root.width / 1px,
         height: root.height / 1px,
         scroll: -flick.content-x / 1px,
+        text-top: root.text-top / 1px,
+        text-row-height: root.text-row-height / 1px,
     };
     property <length> ruler-height: 24px;
     property <length> text-row-height: 28px;

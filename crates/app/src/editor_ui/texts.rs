@@ -866,6 +866,7 @@ impl Inner {
 
     /// Text lane, preview overlay and Text inspector.
     pub(super) fn sync_texts(&self) {
+        self.sync_gallery();
         let Some(w) = self.state() else { return };
         let s = w.global::<EditorState>();
         let texts = self.display_texts();
@@ -895,6 +896,7 @@ impl Inner {
                 focused: texts
                     .get(b.index)
                     .is_some_and(|t| self.text_focus == Some(t.id)),
+                drop_target: self.gallery.drop_targets.contains(&b.index),
             })
             .collect();
         super::update_rows(&self.text_blocks_model, lane);

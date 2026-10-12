@@ -1,0 +1,287 @@
+// The Texts tab of the library pane: ready-made text blocks with their
+// animation (#16, docs/ux/decisions/text-gallery.md). Thin: Rust
+// (`editor_ui/gallery.rs`) adds, applies and draws the tile pictures.
+
+import { ScrollView, Palette } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Icon, ActionButton, Bar, SectionLabel, SecondaryText, PaneTabs, Divider } from "components.slint";
+import { Shell } from "shell.slint";
+
+/// A block's user-facing name and sample wording; `key` matches
+/// `clipforge_core::text_preset::presets()` (same order, checked by a test).
+export struct TextBlockLabel {
+    key: string,
+    name: string,
+    sample: string,
+}
+
+/// One tile: the block's index in the preset list and its picture.
+export struct TextBlockTileData {
+    index: int,
+    image: image,
+    has-image: bool,
+}
+
+/// Tiles under one heading (`category` indexes `TextGalleryPage.headings`).
+export struct TextBlockGroup {
+    category: int,
+    tiles: [TextBlockTileData],
+}
+
+export global TextGalleryState {
+    /// Names and sample wording (strings Rust reads for new texts), in the order
+    /// of `clipforge_core::text_preset::presets()`, matched by key.
+    out property <[TextBlockLabel]> blocks: [
+        { key: "big-title", name: @tr("Big title"), sample: @tr("Summer 2026") },
+        { key: "elegant-title", name: @tr("Elegant title"), sample: @tr("Our wedding") },
+        { key: "bold-title", name: @tr("Bold title"), sample: @tr("Let's go!") },
+        { key: "script-title", name: @tr("Script title"), sample: @tr("Happy birthday") },
+        { key: "simple-caption", name: @tr("Simple caption"), sample: @tr("The view from the top") },
+        { key: "boxed-caption", name: @tr("Caption in a box"), sample: @tr("First day at the beach") },
+        { key: "typewriter-caption", name: @tr("Typewriter caption"), sample: @tr("Day 1: arrival") },
+        { key: "handwritten-note", name: @tr("Handwritten note"), sample: @tr("Best day ever") },
+        { key: "name-lower-third", name: @tr("Name tag"), sample: @tr("Anna Schmidt\nPhotographer") },
+        { key: "clean-lower-third", name: @tr("Place and date"), sample: @tr("Lisbon\nJune 2026") },
+        { key: "marker-lower-third", name: @tr("Highlighter"), sample: @tr("Next stop") },
+        { key: "credits", name: @tr("Credits list"), sample: @tr("Photos\nAnna and Ben\nMusic\nThe Band") },
+        { key: "the-end", name: @tr("The end"), sample: @tr("The end") },
+        { key: "thank-you", name: @tr("Thank you"), sample: @tr("Thank you") },
+        { key: "glitch", name: @tr("Glitch"), sample: @tr("Game on") },
+        { key: "neon", name: @tr("Neon"), sample: @tr("Party night") },
+        { key: "letter-pop", name: @tr("Letter pop"), sample: @tr("Surprise!") },
+        { key: "spin", name: @tr("Spin"), sample: @tr("Wow") },
+        { key: "stretch", name: @tr("Stretch"), sample: @tr("Jump!") },
+    ];
+    in-out property <[TextBlockGroup]> groups;
+    /// Number of blocks (flat, over all groups).
+    in-out property <int> count;
+    /// The block selected in the gallery (-1: none). Owned here.
+    in-out property <int> selected: -1;
+    /// Texts selected on the timeline (for "Apply to N texts").
+    in-out property <int> selected-texts;
+    /// Columns of the grid (set by the page, used for ↑ / ↓).
+    in-out property <int> columns: 2;
+    /// Adds block `index` at the playhead (double-click, Enter).
+    callback activate(int);
+    /// The tile that plays its animation (-1: none).
+    callback play(int);
+    callback tile-pressed(int);
+    /// Pointer moves / release with the button down, window coordinates.
+    callback tile-dragged(int, float, float);
+    callback tile-released(int, float, float);
+    callback cancel-drag();
+    callback apply-to-selection();
+}
+
+/// A block tile (Spectrum "Card", quiet, like the library cell): a 16:9
+/// preview over neutral grey, the name below; hover tint, accent ring when
+/// selected, focus ring outside it. A drag source.
+export component TextBlockTile inherits Rectangle {
+    in property <TextBlockTileData> tile;
+    in property <string> name;
+    in property <bool> selected;
+    in property <bool> show-focus;
+    callback pressed();
+    callback dragged(float, float);
+    callback released(float, float);
+    callback double-clicked();
+    callback hovered(bool);
+    /// The tile became the selected one (scroll it into view).
+    callback became-selected();
+    property <bool> hover: touch.has-hover;
+    changed hover => { root.hovered(self.hover); }
+    changed selected => { if self.selected { root.became-selected(); } }
+    border-radius: Theme.radius-m;
+    background: root.selected ? Theme.selection-tint : (touch.has-hover ? Theme.hover-tint : transparent);
+    border-width: root.selected ? 2px : 0px;
+    border-color: Theme.selection;
+    animate background { duration: Theme.motion-fast; }
+    accessible-role: list-item;
+    accessible-label: root.name;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-item-index: root.tile.index;
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.grab;
+        double-clicked => { root.double-clicked(); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.pressed();
+            } else if e.kind == PointerEventKind.move && self.pressed {
+                root.dragged((root.absolute-position.x + self.mouse-x) / 1px, (root.absolute-position.y + self.mouse-y) / 1px);
+            } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                root.released((root.absolute-position.x + self.mouse-x) / 1px, (root.absolute-position.y + self.mouse-y) / 1px);
+            }
+        }
+    }
+    VerticalLayout {
+        padding: Theme.space-xs;
+        spacing: Theme.space-xs;
+        Rectangle {
+            height: (root.width - 2 * Theme.space-xs) * 9 / 16;
+            border-radius: Theme.radius-s;
+            clip: true;
+            background: Theme.surface-card;
+            if root.tile.has-image : Image {
+                source: root.tile.image;
+                image-fit: fill;
+                width: parent.width;
+                height: parent.height;
+            }
+            if !root.tile.has-image : Icon {
+                source: Icons.text-t;
+                size: Theme.icon-l;
+                color: Theme.text-secondary;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+        Text {
+            text: root.name;
+            color: Theme.text;
+            font-size: Theme.font-caption;
+            overflow: elide;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    if root.show-focus : Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: Theme.radius-m + 3px;
+        border-width: 2px;
+        border-color: Theme.focus-ring;
+    }
+}
+
+/// The Texts tab: tabs, a hint, the block grid under category headings and
+/// an action row with "Apply to N texts".
+export component TextGalleryPage inherits Rectangle {
+    /// Category headings in `PresetCategory::ALL` order.
+    property <[string]> headings: [@tr("Titles"), @tr("Captions"), @tr("Lower thirds"), @tr("Credits"), @tr("Effects")];
+    property <length> gap: Theme.space-s;
+    property <length> inner-width: sv.visible-width - 2 * Theme.space-l;
+    property <int> columns: max(1, floor((self.inner-width + self.gap) / (116px + self.gap)));
+    property <length> tile-w: (self.inner-width - (self.columns - 1) * self.gap) / self.columns;
+    /// Preview, padding, spacing and the name line.
+    property <length> tile-h: (self.tile-w - 2 * Theme.space-xs) * 9 / 16 + 3 * Theme.space-xs + 16px;
+    /// Pointer over this tile (-1: none).
+    property <int> hovered: -1;
+    /// Keyboard focus came from the keyboard (draw the ring).
+    property <bool> keyboard: false;
+    property <int> playing: self.hovered >= 0 ? self.hovered : (grid.has-focus ? TextGalleryState.selected : -1);
+    changed playing => { TextGalleryState.play(self.playing); }
+    changed columns => { TextGalleryState.columns = self.columns; }
+    init => { TextGalleryState.columns = self.columns; }
+
+    background: Theme.surface-pane;
+    forward-focus: grid;
+
+    function move-to(i: int) {
+        if TextGalleryState.count == 0 { return; }
+        root.keyboard = true;
+        TextGalleryState.selected = max(0, min(TextGalleryState.count - 1, i));
+    }
+    VerticalLayout {
+        Bar {
+            side-padding: Theme.space-l;
+            PaneTabs {
+                tabs: [@tr("Media"), @tr("Texts")];
+                label: @tr("Library");
+                selected-index <=> Shell.library-tab;
+            }
+        }
+        grid := FocusScope {
+            vertical-stretch: 1;
+            key-pressed(event) => {
+                if event.text == Key.LeftArrow { root.move-to(TextGalleryState.selected - 1); return accept; }
+                if event.text == Key.RightArrow { root.move-to(TextGalleryState.selected + 1); return accept; }
+                if event.text == Key.UpArrow { root.move-to(TextGalleryState.selected < 0 ? 0 : TextGalleryState.selected - root.columns); return accept; }
+                if event.text == Key.DownArrow { root.move-to(TextGalleryState.selected < 0 ? 0 : TextGalleryState.selected + root.columns); return accept; }
+                if event.text == Key.Home { root.move-to(0); return accept; }
+                if event.text == Key.End { root.move-to(TextGalleryState.count - 1); return accept; }
+                if event.text == Key.Return && TextGalleryState.selected >= 0 { TextGalleryState.activate(TextGalleryState.selected); return accept; }
+                if event.text == Key.Escape {
+                    if Shell.drag-active { TextGalleryState.cancel-drag(); } else { TextGalleryState.selected = -1; }
+                    return accept;
+                }
+                return reject;
+            }
+            focus-changed-event => {
+                if self.has-focus && TextGalleryState.selected < 0 && TextGalleryState.count > 0 {
+                    TextGalleryState.selected = 0;
+                }
+            }
+            accessible-role: list;
+            accessible-label: @tr("Text blocks");
+            sv := ScrollView {
+                content := VerticalLayout {
+                    padding-left: Theme.space-l;
+                    padding-right: Theme.space-l;
+                    padding-bottom: Theme.space-l;
+                    spacing: Theme.space-s;
+                    SecondaryText {
+                        text: @tr("Drag a block onto the timeline, or double-click it to add it at the playhead. Drop it on a text to give that text its look.");
+                        wrap: word-wrap;
+                        overflow: clip;
+                    }
+                    for group in TextGalleryState.groups : VerticalLayout {
+                        spacing: Theme.space-s;
+                        padding-top: Theme.space-s;
+                        SectionLabel {
+                            text: group.category >= 0 && group.category < root.headings.length ? root.headings[group.category] : "";
+                            accessible-role: text;
+                        }
+                        Rectangle {
+                            height: ceil(group.tiles.length / root.columns) * (root.tile-h + root.gap) - root.gap;
+                            for tile[i] in group.tiles : TextBlockTile {
+                                x: mod(i, root.columns) * (root.tile-w + root.gap);
+                                y: floor(i / root.columns) * (root.tile-h + root.gap);
+                                width: root.tile-w;
+                                height: root.tile-h;
+                                tile: tile;
+                                name: tile.index >= 0 && tile.index < TextGalleryState.blocks.length ? TextGalleryState.blocks[tile.index].name : "";
+                                selected: tile.index == TextGalleryState.selected;
+                                show-focus: root.keyboard && grid.has-focus && tile.index == TextGalleryState.selected;
+                                hovered(on) => {
+                                    if on { root.hovered = tile.index; } else if root.hovered == tile.index { root.hovered = -1; }
+                                }
+                                became-selected => {
+                                    // Content y of the tile, then scroll it into view.
+                                    if self.absolute-position.y - sv.absolute-position.y < 0 {
+                                        sv.content-y = min(0px, sv.content-y - (self.absolute-position.y - sv.absolute-position.y));
+                                    } else if self.absolute-position.y - sv.absolute-position.y + self.height > sv.visible-height {
+                                        sv.content-y = sv.content-y - (self.absolute-position.y - sv.absolute-position.y + self.height - sv.visible-height);
+                                    }
+                                }
+                                pressed => {
+                                    root.keyboard = false;
+                                    TextGalleryState.selected = tile.index;
+                                    grid.focus();
+                                    TextGalleryState.tile-pressed(tile.index);
+                                }
+                                dragged(x, y) => { TextGalleryState.tile-dragged(tile.index, x, y); }
+                                released(x, y) => { TextGalleryState.tile-released(tile.index, x, y); }
+                                double-clicked => { TextGalleryState.activate(tile.index); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Divider {}
+        Bar {
+            side-padding: Theme.space-l;
+            Rectangle { horizontal-stretch: 1; }
+            ActionButton {
+                text: TextGalleryState.selected < 0 || TextGalleryState.selected-texts == 0 ? @tr("Apply to selection")
+                    : (TextGalleryState.selected-texts == 1 ? @tr("Apply to 1 text") : @tr("Apply to {} texts", TextGalleryState.selected-texts));
+                enabled: TextGalleryState.selected >= 0 && TextGalleryState.selected-texts > 0;
+                clicked => { TextGalleryState.apply-to-selection(); }
+            }
+        }
+    }
+}

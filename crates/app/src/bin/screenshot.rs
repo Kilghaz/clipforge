@@ -22,6 +22,11 @@
 #[path = "../editor_view/thumb.rs"]
 mod thumb;
 
+/// The app's tile renderer, so the texts scene shows real block pictures.
+#[allow(dead_code)]
+#[path = "../text_gallery/tiles.rs"]
+mod tiles;
+
 /// Generated Slint bindings; lints relaxed only for generated code.
 mod ui {
     #![allow(
@@ -91,6 +96,8 @@ const SCENES: &[&str] = &[
     "quit-export",
     "focus",
     "gallery",
+    "texts",
+    "narrow-texts",
 ];
 
 struct Headless {
@@ -132,7 +139,7 @@ fn main() -> Result<()> {
         let path = out.join(format!("{scene}.png"));
         if scene == "gallery" {
             // 2× so 1 px details (borders, centring) are visible.
-            let (w, h, scale) = (1480, 6800, 2.0);
+            let (w, h, scale) = (1480, 6900, 2.0);
             window.dispatch_event(WindowEvent::ScaleFactorChanged {
                 scale_factor: scale,
             });
@@ -584,6 +591,7 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             title: "Summer in Italy".into(),
             selected: text_selected,
             focused: false,
+            drop_target: false,
         },
         TextBlockView {
             index: 1,
@@ -593,6 +601,7 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             title: "Rome, the Colosseum".into(),
             selected: false,
             focused: false,
+            drop_target: false,
         },
     ])));
     editor.set_text_rows(1);
@@ -602,6 +611,9 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
         editor.set_snap_guide_x(292.0);
     }
 
+    if scene.ends_with("texts") {
+        populate_texts(app);
+    }
     match scene {
         // Export running in the background: the toolbar status button.
         "export-background" => {
@@ -804,6 +816,7 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                     title: "Summer in Italy".into(),
                     selected: false,
                     focused: false,
+                    drop_target: false,
                 },
                 TextBlockView {
                     index: 1,
@@ -813,6 +826,7 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                     title: "Rome, the Colosseum".into(),
                     selected: true,
                     focused: false,
+                    drop_target: false,
                 },
             ])));
         }
@@ -882,6 +896,67 @@ fn deselect_clips(editor: &EditorState<'_>) {
 
 /// A selected three-picture collage: timeline card, inspector section and a
 /// preview rendered by the real compositor (the portrait has a focus).
+/// The Texts tab: every block with its real picture, one tile caught in
+/// the middle of its entrance (the hovered one plays), another selected,
+/// one text selected on the timeline ("Apply to 1 text").
+fn populate_texts(app: &MainWindow) {
+    use clipforge_core::Ticks;
+    use clipforge_core::text_preset::{PresetCategory, presets};
+    app.global::<Shell>().set_library_tab(1);
+    let state = app.global::<ui::TextGalleryState>();
+    let labels = state.get_blocks();
+    let renderer = clipforge_render::text::TextRenderer::with_system_fonts(false);
+    let all = presets();
+    let picture = |i: usize| {
+        let p = &all[i];
+        let sample = labels
+            .row_data(i)
+            .map(|l| l.sample.to_string())
+            .unwrap_or_default();
+        let mut item = p.text(&sample, Ticks::ZERO);
+        item.duration = p.enter.duration + Ticks::from_millis(1200) + p.exit.duration;
+        // As `text_gallery::preview_item`: small text at 96 pt.
+        item.style.points = item.style.points.max(96);
+        // Tile 1 mid-entrance, the others fully shown.
+        let t = if i == 1 {
+            p.enter.duration / 2
+        } else {
+            p.enter.duration + Ticks::from_millis(600)
+        };
+        let frame = tiles::render_tile(&renderer, &item, t);
+        let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+            &frame.rgba,
+            frame.width,
+            frame.height,
+        );
+        slint::Image::from_rgba8(buffer)
+    };
+    let groups: Vec<ui::TextBlockGroup> = PresetCategory::ALL
+        .iter()
+        .enumerate()
+        .map(|(g, c)| {
+            let tiles: Vec<ui::TextBlockTileData> = all
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.category == *c)
+                .map(|(i, _)| ui::TextBlockTileData {
+                    index: i32::try_from(i).unwrap_or(0),
+                    image: picture(i),
+                    has_image: true,
+                })
+                .collect();
+            ui::TextBlockGroup {
+                category: i32::try_from(g).unwrap_or(0),
+                tiles: ModelRc::new(VecModel::from(tiles)),
+            }
+        })
+        .collect();
+    state.set_count(i32::try_from(all.len()).unwrap_or(0));
+    state.set_groups(ModelRc::new(VecModel::from(groups)));
+    state.set_selected(4);
+    state.set_selected_texts(1);
+}
+
 fn populate_collage(app: &MainWindow, fixtures: &Path) -> Result<()> {
     use clipforge_core::{Collage, CollageLayout, CollageSpacing};
     use ui::{CollageCellView, CollageLayoutView};

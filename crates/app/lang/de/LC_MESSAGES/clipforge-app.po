@@ -639,9 +639,6 @@ msgstr "Titelhintergrund"
 
 
 
-msgid "Titles"
-msgstr "Titel und Abspann"
-
 msgid "White"
 msgstr "Weiß"
 
@@ -1585,3 +1582,136 @@ msgstr "Wort für Wort"
 
 msgid "Line by line"
 msgstr "Zeile für Zeile"
+
+# Text block gallery (#16)
+msgid "Media"
+msgstr "Medien"
+
+msgid "Texts"
+msgstr "Texte"
+
+msgid "Titles"
+msgstr "Titel"
+
+msgid "Captions"
+msgstr "Untertitel"
+
+msgid "Lower thirds"
+msgstr "Bauchbinden"
+
+msgid "Credits"
+msgstr "Abspann"
+
+msgid "Effects"
+msgstr "Effekte"
+
+msgid "Text blocks"
+msgstr "Textvorlagen"
+
+msgid "Drag a block onto the timeline, or double-click it to add it at the playhead. Drop it on a text to give that text its look."
+msgstr "Zieh eine Vorlage auf die Zeitleiste oder doppelklicke sie, um sie am Abspielkopf einzufügen. Leg sie auf einem Text ab, um ihm ihr Aussehen zu geben."
+
+msgid "Apply to selection"
+msgstr "Auf Auswahl anwenden"
+
+msgid "Apply to 1 text"
+msgstr "Auf 1 Text anwenden"
+
+msgid "Apply to {} texts"
+msgstr "Auf {} Texte anwenden"
+
+msgid "Big title"
+msgstr "Großer Titel"
+
+msgid "Summer 2026"
+msgstr "Sommer 2026"
+
+msgid "Elegant title"
+msgstr "Eleganter Titel"
+
+msgid "Our wedding"
+msgstr "Unsere Hochzeit"
+
+msgid "Bold title"
+msgstr "Fetter Titel"
+
+msgid "Let's go!"
+msgstr "Los geht's!"
+
+msgid "Script title"
+msgstr "Schreibschrift-Titel"
+
+msgid "Happy birthday"
+msgstr "Alles Gute"
+
+msgid "Simple caption"
+msgstr "Einfacher Untertitel"
+
+msgid "The view from the top"
+msgstr "Der Blick vom Gipfel"
+
+msgid "Caption in a box"
+msgstr "Untertitel mit Kasten"
+
+msgid "First day at the beach"
+msgstr "Erster Tag am Strand"
+
+msgid "Typewriter caption"
+msgstr "Schreibmaschine"
+
+msgid "Day 1: arrival"
+msgstr "Tag 1: Ankunft"
+
+msgid "Handwritten note"
+msgstr "Handschriftliche Notiz"
+
+msgid "Best day ever"
+msgstr "Bester Tag überhaupt"
+
+msgid "Name tag"
+msgstr "Namensschild"
+
+msgid "Anna Schmidt\nPhotographer"
+msgstr "Anna Schmidt\nFotografin"
+
+msgid "Place and date"
+msgstr "Ort und Datum"
+
+msgid "Lisbon\nJune 2026"
+msgstr "Lissabon\nJuni 2026"
+
+msgid "Highlighter"
+msgstr "Textmarker"
+
+msgid "Next stop"
+msgstr "Nächster Halt"
+
+msgid "Credits list"
+msgstr "Abspannliste"
+
+msgid "Photos\nAnna and Ben\nMusic\nThe Band"
+msgstr "Fotos\nAnna und Ben\nMusik\nDie Band"
+
+msgid "Thank you"
+msgstr "Danke"
+
+
+msgid "Game on"
+msgstr "Los geht das Spiel"
+
+msgid "Neon"
+msgstr "Neon"
+
+msgid "Party night"
+msgstr "Partynacht"
+
+msgid "Surprise!"
+msgstr "Überraschung!"
+
+
+msgid "Wow"
+msgstr "Wow"
+
+
+msgid "Jump!"
+msgstr "Spring!"

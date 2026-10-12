@@ -1,7 +1,7 @@
 import { ListView, LineEdit, ComboBox, Button, ScrollView, ProgressIndicator, CheckBox, DatePickerPopup, TimePickerPopup, Date, Time } from "std-widgets.slint";
 import { Shell } from "shell.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, SearchField, Bar, SectionLabel, Caption, BodyText, Title, Divider, Badge, EmptyState, InfoBar, SwatchGroup } from "components.slint";
+import { Icon, IconButton, ActionButton, SearchField, Bar, SectionLabel, Caption, BodyText, Title, Divider, Badge, EmptyState, InfoBar, SwatchGroup, PaneTabs } from "components.slint";
 
 export struct MediaCell {
     index: int,
@@ -819,9 +819,12 @@ export component LibraryPage inherits Rectangle {
         // Header: title, count, add actions.
         Bar {
             side-padding: Theme.space-l;
-                Title { text: @tr("Library"); }
-                Caption { text: root.total-count == 1 ? @tr("1 item") : @tr("{} items", root.total-count); }
-                Rectangle { horizontal-stretch: 1; }
+                PaneTabs {
+                    tabs: [@tr("Media"), @tr("Texts")];
+                    label: @tr("Library");
+                    selected-index <=> Shell.library-tab;
+                }
+                Caption { text: root.total-count == 1 ? @tr("1 item") : @tr("{} items", root.total-count); min-width: 0; horizontal-stretch: 1; }
                 IconButton { icon: Icons.document-add; tooltip: @tr("Import files…"); clicked => { LibraryState.add-files(); } }
                 IconButton { icon: Icons.folder-open; tooltip: @tr("Import folder…"); clicked => { LibraryState.add-folder(); } }
         }
