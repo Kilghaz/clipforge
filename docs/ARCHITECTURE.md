@@ -14,6 +14,7 @@ Redrawn from the code after each milestone. Last update: collages and focus poin
 | `clipforge-jobs` | Background work | `Scheduler`, `Priority`, `CancellationToken`, `Progress`, `JobEvent` |
 | `clipforge-platform` | OS glue | `AppDirs`, `cloud_status`, `icloud_stub`, `hydrate`, `hevc_playback`, `open_uri`, `reveal_in_file_manager`, `keychain` (`SecretStore`, `OsKeychain`, `MemoryStore`; ADR-0019) |
 | `clipforge-i18n` | Languages | `Language`, `LanguagePreference` |
+| `clipforge-online` | Network services (ADR-0019): ElevenLabs Music with the user's own key | `Client` (`compose`), `Transport` / `HttpTransport` (blocking ureq + rustls), `MusicError`, `Model`, `track_lengths`, `generate` (job body: tracks in order, cancel + cleanup) |
 | `clipforge-app` | Slint UI | `MainWindow` (library panel + editor), tool windows (`SettingsWindow`, `ExportWindow`, `ProjectSettingsWindow`, `ProjectsWindow`, `FocusWindow`, `AboutWindow`), `LibraryState`/`EditorState`/`Shell` (Slint globals), `LibraryController`, `EditorController`, `Player` (frame fetchers + cpal audio), `editor_view`/`library_view` (pure), `SettingsStore` |
 | `xtask` | Dev tasks | `check-deps`, `fixtures`, `icons` |
 
@@ -33,16 +34,17 @@ window.
 ## Dependency graph
 
 ```
-                 ┌────────── app ──────────┐
-                 │      │      │     │     │
-              export  library  render i18n platform
-               │  │     │  │     │
-             render jobs media jobs media
+                 ┌────────── app ──────────────────┐
+                 │      │      │     │     │      │
+              export  library  render i18n platform online
+               │  │     │  │     │                  │
+             render jobs media jobs media           jobs
                │          │
              core ◄───────┘
 ```
 
-`core`, `jobs`, `platform`, `i18n` have no internal dependencies.
+`core`, `jobs`, `platform`, `i18n` have no internal dependencies; `online`
+depends on `jobs` only (lengths are plain milliseconds, not `Ticks`).
 
 ## Library pipeline (Milestone 1)
 

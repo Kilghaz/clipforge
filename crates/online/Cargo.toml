@@ -1,0 +1,27 @@
+[package]
+name = "clipforge-online"
+description = "Online services (ElevenLabs music generation with the user's own key, ADR-0019)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+clipforge-jobs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+# Blocking HTTPS client (ADR-0019): no async runtime, rustls instead of
+# OpenSSL (banned in deny.toml), the OS trust store via
+# rustls-platform-verifier (no bundled root list), ring as crypto provider.
+ureq = { version = "3.4", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
