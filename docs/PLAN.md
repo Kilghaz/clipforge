@@ -26,6 +26,9 @@ Multi-track video compositing, keyframe animation editor, filters and colour
 grading, screen or webcam recording, stock media, cloud APIs, any AI features,
 collaboration, mobile.
 
+> Superseded in part by ADR-0019 (2026-10-12): music generation with
+> ElevenLabs and the user's own API key is the first, optional online feature.
+
 ### 1.3 Feature set v1
 
 **Media library**

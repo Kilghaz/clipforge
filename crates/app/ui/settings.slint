@@ -1,6 +1,7 @@
-import { ComboBox } from "std-widgets.slint";
+import { ComboBox, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { BodyText, Caption, Section, IconButton } from "components.slint";
+import { Shell } from "shell.slint";
+import { BodyText, Caption, Section, IconButton, ActionButton } from "components.slint";
 import { Icons } from "theme.slint";
 
 /// Settings content; the window around it lives in settings_window.slint.
@@ -11,6 +12,17 @@ export component SettingsPage inherits VerticalLayout {
     in property <[string]> watched-folders;
     callback language-selected(int);
     callback stop-watching(int);
+    /// ElevenLabs API key for "Generate music" (#18): stored in the OS
+    /// keychain; the page only learns whether one is set and its last digits.
+    in property <bool> elevenlabs-key-set;
+    in property <string> elevenlabs-key-hint;
+    /// The keychain refused to store or remove the key.
+    in property <bool> elevenlabs-key-error;
+    /// "Change" was clicked: the field shows although a key is set.
+    in-out property <bool> elevenlabs-changing;
+    callback save-elevenlabs-key(string);
+    callback remove-elevenlabs-key();
+    callback open-elevenlabs-keys();
 
     alignment: start;
     spacing: Theme.space-xl;
@@ -51,6 +63,49 @@ export component SettingsPage inherits VerticalLayout {
                     tooltip: @tr("Stop watching (the items stay in the library)");
                     clicked => { root.stop-watching(i); }
                 }
+            }
+        }
+    }
+
+    Section {
+        title: @tr("Music generation");
+        VerticalLayout {
+            spacing: Theme.space-s;
+            Caption {
+                text: Shell.macos ? @tr("Generate music for your slideshow with your own ElevenLabs API key. The key is kept in the macOS Keychain, never in projects.")
+                    : @tr("Generate music for your slideshow with your own ElevenLabs API key. The key is kept in the Windows Credential Manager, never in projects.");
+                wrap: word-wrap;
+            }
+            if root.elevenlabs-key-set && !root.elevenlabs-changing : HorizontalLayout {
+                spacing: Theme.space-s;
+                BodyText { text: @tr("API key {0}", root.elevenlabs-key-hint); overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                ActionButton { text: @tr("Change"); clicked => { root.elevenlabs-changing = true; } }
+                ActionButton { text: @tr("Remove"); clicked => { root.remove-elevenlabs-key(); } }
+            }
+            if !root.elevenlabs-key-set || root.elevenlabs-changing : HorizontalLayout {
+                spacing: Theme.space-s;
+                key-field := LineEdit {
+                    input-type: password;
+                    placeholder-text: @tr("Paste your ElevenLabs API key");
+                    accessible-label: @tr("ElevenLabs API key");
+                    horizontal-stretch: 1;
+                    accepted(t) => { if t != "" { root.save-elevenlabs-key(t); self.text = ""; } }
+                }
+                ActionButton {
+                    text: @tr("Save key");
+                    enabled: key-field.text != "";
+                    clicked => { root.save-elevenlabs-key(key-field.text); key-field.text = ""; }
+                }
+                if root.elevenlabs-key-set : ActionButton { text: @tr("Cancel"); clicked => { root.elevenlabs-changing = false; } }
+            }
+            if root.elevenlabs-key-error : Caption {
+                text: @tr("The key could not be stored or removed: the system keychain is not available.");
+                color: Theme.danger;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                ActionButton { text: @tr("Get an API key at elevenlabs.io"); clicked => { root.open-elevenlabs-keys(); } }
             }
         }
     }

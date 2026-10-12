@@ -36,6 +36,7 @@ mod cell_menu;
 mod collage;
 mod export;
 mod files;
+mod generate;
 mod gestures;
 mod music_titles;
 mod snapping;
@@ -43,6 +44,7 @@ mod texts;
 
 use export::ExportRun;
 use files::adopt_fixes;
+pub(crate) use generate::{API_KEYS_URL, KeyOp};
 use gestures::{TransitionDrag, TrimState};
 
 const AUTOSAVE_DELAY: Duration = Duration::from_secs(3);
@@ -184,6 +186,8 @@ struct Inner {
     /// The music lane is selected (the inspector shows the music).
     music_selected: bool,
     pending_songs: music_titles::PendingSongs,
+    /// "Generate music" (#18): its window, job, preview and result.
+    music_gen: generate::MusicGen,
     /// Selected texts (exclusive with clips and music).
     text_selection: Vec<clipforge_core::TextId>,
     /// A text drag on the preview or the lane in progress.
@@ -373,6 +377,7 @@ impl EditorController {
             },
             music_selected: false,
             pending_songs: music_titles::PendingSongs::default(),
+            music_gen: generate::MusicGen::new(),
             text_selection: Vec::new(),
             text_drag: None,
             snapping: true,
@@ -556,6 +561,35 @@ impl EditorController {
             window.on_quit(move || run_or_defer(&quitting, Inner::request_quit));
         }
         on!(on_quit_cancel_export, |i| i.quit_cancel_export());
+        on!(on_generate_music, |i| i.open_generate());
+        if let Some(gw) = inner.borrow().music_gen.window() {
+            let gs = gw.global::<crate::ui::GenerateState>();
+            macro_rules! on_gen {
+                ($setter:ident, |$i:ident $(, $arg:ident)*| $body:expr) => {{
+                    let inner = Rc::clone(&inner);
+                    gs.$setter(move |$($arg),*| {
+                        run_or_defer(&inner, move |$i| {
+                            $body;
+                        });
+                    });
+                }};
+            }
+            on_gen!(on_edited, |i| i.gen_refresh());
+            on_gen!(on_generate, |i| i.generate_start());
+            on_gen!(on_cancel, |i| i.generate_cancel());
+            on_gen!(on_add, |i| i.generate_add());
+            on_gen!(on_discard, |i| i.generate_discard());
+            on_gen!(on_toggle_play, |i, index| i.generate_toggle_play(index));
+            on_gen!(on_use_suggestion, |i| i.generate_use_suggestion());
+            on_gen!(on_open_settings, |i| i.generate_open_settings());
+            on_gen!(on_open_terms, |_i| generate::open_terms());
+            on_gen!(on_close, |i| i.close_generate());
+            let closing = Rc::clone(&inner);
+            gw.window().on_close_requested(move || {
+                run_or_defer(&closing, Inner::generate_window_closing);
+                slint::CloseRequestResponse::HideWindow
+            });
+        }
         on!(on_add_text, |i| i.add_text());
         on!(on_text_lane_focus_entered, |i| i.text_lane_focus_entered());
         on!(on_text_lane_navigate, |i, forward, mode| i
@@ -843,6 +877,35 @@ impl EditorController {
     /// Saves the autosave file now (app exit).
     pub(crate) fn flush_autosave(&self) {
         self.inner.borrow_mut().autosave();
+    }
+
+    /// "Generate music" (#18): the key store (OS keychain), the model chosen
+    /// last time and where to remember a new choice.
+    pub(crate) fn connect_music_generation(
+        &self,
+        keys: Arc<dyn clipforge_platform::SecretStore>,
+        model_id: &str,
+        on_model: Rc<dyn Fn(String)>,
+    ) {
+        let mut i = self.inner.borrow_mut();
+        i.music_gen.connect(keys, model_id, on_model);
+        i.sweep_generated();
+    }
+
+    /// Settings > Music generation: the window to show the key state in,
+    /// and a handle that reads, saves or removes the key on a job thread.
+    pub(crate) fn connect_key_settings(
+        &self,
+        settings: slint::Weak<crate::ui::SettingsWindow>,
+    ) -> Rc<dyn Fn(generate::KeyOp)> {
+        self.inner.borrow_mut().music_gen.connect_settings(settings);
+        let inner = Rc::clone(&self.inner);
+        Rc::new(move |op| run_or_defer(&inner, move |i| i.key_job(op)))
+    }
+
+    /// Quitting: stop a running generation, drop an unadded result.
+    pub(crate) fn shutdown_music_generation(&self) {
+        self.inner.borrow_mut().generate_shutdown();
     }
 }
 
@@ -1579,6 +1642,7 @@ impl Inner {
             }
             self.playing = true;
             self.last_tick = Instant::now();
+            self.preview_replaced();
             self.preview.player.play_audio(&self.project, self.playhead);
         } else {
             self.playing = false;
@@ -1676,6 +1740,7 @@ impl Inner {
         }
         self.poll_export();
         self.poll_pending_songs(false);
+        self.poll_generate();
     }
 
     // ----- preview ----------------------------------------------------------

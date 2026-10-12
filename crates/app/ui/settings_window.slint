@@ -13,6 +13,13 @@ export component SettingsWindow inherits Window {
     in property <[string]> watched-folders;
     callback language-selected(int);
     callback stop-watching(int);
+    in property <bool> elevenlabs-key-set;
+    in property <string> elevenlabs-key-hint;
+    in property <bool> elevenlabs-key-error;
+    in-out property <bool> elevenlabs-changing;
+    callback save-elevenlabs-key(string);
+    callback remove-elevenlabs-key();
+    callback open-elevenlabs-keys();
     callback close-window();
     title: @tr("Settings");
     icon: @image-url("../../../assets/icons/256x256.png");
@@ -39,6 +46,13 @@ export component SettingsWindow inherits Window {
                 language-selected(i) => { root.language-selected(i); }
                 watched-folders: root.watched-folders;
                 stop-watching(i) => { root.stop-watching(i); }
+                elevenlabs-key-set: root.elevenlabs-key-set;
+                elevenlabs-key-hint: root.elevenlabs-key-hint;
+                elevenlabs-key-error: root.elevenlabs-key-error;
+                elevenlabs-changing <=> root.elevenlabs-changing;
+                save-elevenlabs-key(k) => { root.save-elevenlabs-key(k); }
+                remove-elevenlabs-key => { root.remove-elevenlabs-key(); }
+                open-elevenlabs-keys => { root.open-elevenlabs-keys(); }
             }
             DialogButtons {
                 macos: Shell.macos;
