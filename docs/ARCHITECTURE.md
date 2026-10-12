@@ -15,7 +15,7 @@ Redrawn from the code after each milestone. Last update: collages and focus poin
 | `clipforge-platform` | OS glue | `AppDirs`, `cloud_status`, `icloud_stub`, `hydrate`, `hevc_playback`, `open_uri`, `reveal_in_file_manager`, `keychain` (`SecretStore`, `OsKeychain`, `MemoryStore`; ADR-0019) |
 | `clipforge-i18n` | Languages | `Language`, `LanguagePreference` |
 | `clipforge-online` | Network services (ADR-0019): ElevenLabs Music with the user's own key | `Client` (`compose`), `Transport` / `HttpTransport` (blocking ureq + rustls), `MusicError`, `Model`, `track_lengths`, `generate` (job body: tracks in order, cancel + cleanup) |
-| `clipforge-app` | Slint UI | `MainWindow` (library panel + editor), tool windows (`SettingsWindow`, `ExportWindow`, `ProjectSettingsWindow`, `ProjectsWindow`, `FocusWindow`, `AboutWindow`), `LibraryState`/`EditorState`/`Shell` (Slint globals), `LibraryController`, `EditorController`, `Player` (frame fetchers + cpal audio), `editor_view`/`library_view` (pure), `SettingsStore` |
+| `clipforge-app` | Slint UI | `MainWindow` (library panel + editor), tool windows (`SettingsWindow`, `ExportWindow`, `GenerateMusicWindow`, `ProjectSettingsWindow`, `ProjectsWindow`, `FocusWindow`, `AboutWindow`), `LibraryState`/`EditorState`/`Shell` (Slint globals), `LibraryController`, `EditorController`, `Player` (frame fetchers + cpal audio), `editor_view`/`library_view`/`generate_view` (pure), `SettingsStore` |
 | `xtask` | Dev tasks | `check-deps`, `fixtures`, `icons` |
 
 ### App layout
@@ -26,7 +26,7 @@ window.
 
 | Controller | Parts |
 |---|---|
-| `editor_ui` | the controller, commands and sync; `gestures` (trim, transition drag, clip press / drag), `texts`, `music_titles`, `collage`, `files` (projects, autosave, project settings window), `export` (export window and job) |
+| `editor_ui` | the controller, commands and sync; `gestures` (trim, transition drag, clip press / drag), `texts`, `music_titles`, `collage`, `files` (projects, autosave, project settings window), `export` (export window and job), `generate` (Generate music window, ElevenLabs job, preview, Add / Discard) |
 | `editor_view` | timeline geometry, selection, media references; `collage` (make, fill, split, cell geometry) |
 | `library_ui` | the controller, grid sync and library events; `selection` (keyboard, marquee, drag and drop), `organise` (folders, tags, fixes), `focus` (focus point window) |
 | `library_view` | grid geometry, navigation, focus point geometry |
@@ -45,6 +45,22 @@ window.
 
 `core`, `jobs`, `platform`, `i18n` have no internal dependencies; `online`
 depends on `jobs` only (lengths are plain milliseconds, not `Ticks`).
+
+## Generated music (#18, ADR-0019)
+
+```
+"Generate music…" ──► GenerateMusicWindow (key from platform::keychain,
+   plan = online::track_lengths(total_duration)) ──► Generate
+   ──► job "generate-music" (Soon): online::generate
+        per track: Client::compose (POST /v1/music, Transport = ureq)
+        ─► stream body to <data>/generated-music/<name>.mp3 (cancel checks)
+        ─► Progress; cancel / error removes the files
+   ──► result: Player::play_file preview ──► Add: Library::import, wait
+        until probed ─► ONE Command::SetMusic (one undo step) | Discard: delete
+```
+
+The key never leaves the keychain except into the request header; settings
+remember only the model.
 
 ## Library pipeline (Milestone 1)
 

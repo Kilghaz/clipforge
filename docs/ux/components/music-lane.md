@@ -1,8 +1,8 @@
 # MusicLane (spec card)
 
-Status: draft 2026-09-25
+Status: draft 2026-09-25, touched 2026-10-12 (#18 "Generate music…")
 Implementation: `crates/app/ui/editor.slint` → `MusicLane` (inside `TimelineStrip`)
-Gallery rows: "MusicLane (40 px): songs with a looped repeat and fade-out; selected + keyboard focus; empty; songs but no clips"
+Gallery rows: "MusicLane (40 px): songs with a looped repeat and fade-out; selected + keyboard focus; empty (Add music… and Generate music…), empty at 330 px (narrow window); songs but no clips"
 
 ## References (read, not remembered)
 
@@ -22,7 +22,8 @@ Gallery rows: "MusicLane (40 px): songs with a looped repeat and fade-out; selec
 | Song name | label on the block | music icon 16 px + caption 11 px, elided | ✅ | gallery |
 | Looped repeat | — (ours) | same block at 22 %, so the first pass reads as "the playlist" | ✅ | gallery row 1 |
 | Fade-out | waveform/ramp in editors | gradient to `surface-window` from fade start to music end | ✅ | gallery rows 1–2 |
-| Empty state | Primer: what + one action + drag hint | icon, "Drop songs here or", `ActionButton` "Add music…" | ✅ | gallery row 3 |
+| Empty state | Primer: what + one action + drag hint | icon, "Drop songs here or", `ActionButton` "Add music…", secondary `ActionButton` "Generate music…" (#18) | ✅ | gallery row 3 |
+| Empty state, narrow | nothing overlaps or truncates without ellipsis (DESIGN §5) | below 520 px the hint goes, below 400 px "Generate music…" becomes an `IconButton` with that tooltip | ✅ | gallery row 4 |
 | Songs but no clips | — | caption "{n} songs play under the slideshow once it has clips" | ✅ | gallery row 4 |
 
 ## States
@@ -65,7 +66,8 @@ Gallery rows: "MusicLane (40 px): songs with a looped repeat and fade-out; selec
 
 ## Wording
 
-"Drop songs here or" + "Add music…" (ellipsis: opens a file picker), "Music:
+"Drop songs here or" + "Add music…" (ellipsis: opens a file picker) +
+"Generate music…" (opens the Generate music window), "Music:
 {} songs", "{} songs play under the slideshow once it has clips". German:
 "Musik hier ablegen oder", "Musik hinzufügen…", "Musikstücke" (not "Titel",
 which collides with title cards).

@@ -118,6 +118,9 @@ first, so they edit text in a text field and clips on the timeline.
 | Esc, Cmd/Ctrl+W (settings window) | Close the settings window (changes already apply) | M3 |
 | Esc, Enter, Cmd/Ctrl+W (project settings window) | Apply what is typed and close | Audit |
 | Esc, Cmd/Ctrl+W (export window) | Close the export window; a running export keeps going | M6 |
+| Enter (generate music window) | Generate; with a result: Add to slideshow | #18 |
+| Esc, Cmd/Ctrl+W (generate music window) | Close the window; a running generation keeps going, a result stays | #18 |
+| Enter (Settings, API key field) | Save the ElevenLabs API key | #18 |
 | ← → ↑ ↓ (focus point window) | Move the focus point by 1 % of the photo; with Shift 10 % | Collage |
 | Enter / Esc, Cmd/Ctrl+W (focus point window) | Save / cancel, close (cancel) | Collage |
 
