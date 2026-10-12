@@ -21,6 +21,7 @@ pub mod layout;
 pub mod quality;
 pub mod source;
 pub mod text;
+pub mod text_motion;
 pub mod transition;
 
 pub use compositor::Compositor;

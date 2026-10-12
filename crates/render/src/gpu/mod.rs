@@ -38,7 +38,8 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Targets of the HDR (HLG) render path: enough precision for 10-bit output.
 const HDR_TARGET: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Uniform slots per frame (each 256 bytes, the dynamic offset alignment).
-const SLOTS: u64 = 64;
+/// Letter-by-letter text motions draw one piece per moving letter.
+const SLOTS: u64 = 1024;
 const SLOT_SIZE: u64 = 256;
 /// Upper bound for cached still textures (bytes, including mip chains).
 const STILL_BUDGET: u64 = 768 * 1024 * 1024;
@@ -53,6 +54,8 @@ struct QuadUniform {
     uv: [f32; 4],
     colour: [f32; 4],
     params: [f32; 4],
+    /// cos, sin of a clockwise turn around the centre; half the target size.
+    xf: [f32; 4],
 }
 
 /// A texture the shader can sample, with its bind group.
@@ -166,13 +169,25 @@ enum Paint<'a> {
         /// The texture holds SDR pixels (converted to HLG in HDR output).
         sdr: bool,
     },
+    /// A part of a texture (`uv`), turned around the centre of `dst` by
+    /// `rotation` radians clockwise (text pieces).
+    Piece {
+        bind_group: &'a wgpu::BindGroup,
+        dst: RectF,
+        uv: [f32; 4],
+        rotation: f64,
+        alpha: f32,
+        scissor: Option<Scissor>,
+    },
     /// A solid colour over the whole target.
     Solid { rgb: [u8; 3], alpha: f32 },
-    /// A solid colour in a rectangle (a collage cell still loading).
+    /// A solid colour in a rectangle (a collage cell still loading, a text
+    /// box).
     Fill {
         bind_group: &'a wgpu::BindGroup,
         dst: RectF,
         rgb: [u8; 3],
+        alpha: f32,
         scissor: Option<Scissor>,
     },
 }
@@ -664,14 +679,33 @@ impl GpuCompositor {
                     quad(dst, size.0, size.1, rotate, alpha, None, hdr && sdr),
                     scissor,
                 ),
+                Paint::Piece {
+                    bind_group,
+                    dst,
+                    uv,
+                    rotation,
+                    alpha,
+                    scissor,
+                } => {
+                    let mut u = quad(dst, size.0, size.1, Quarter::None, alpha, None, hdr);
+                    u.uv = uv;
+                    if rotation != 0.0 {
+                        #[allow(clippy::cast_possible_truncation)]
+                        let (sin, cos) = (rotation.sin() as f32, rotation.cos() as f32);
+                        u.xf[0] = cos;
+                        u.xf[1] = sin;
+                    }
+                    (bind_group, u, scissor)
+                }
                 Paint::Fill {
                     bind_group,
                     dst,
                     rgb,
+                    alpha,
                     scissor,
                 } => (
                     bind_group,
-                    quad(dst, size.0, size.1, Quarter::None, 1.0, Some(rgb), hdr),
+                    quad(dst, size.0, size.1, Quarter::None, alpha, Some(rgb), hdr),
                     scissor,
                 ),
                 Paint::Solid { rgb, alpha } => {
@@ -854,8 +888,10 @@ impl GpuCompositor {
             let Some(d) = text_draw(item, &img, t, (w, h)) else {
                 continue;
             };
+            let (img, d) = self.text.resolve(&img, d);
+            let img = Arc::clone(d.source(&img));
             let bg = self.text_texture(state, &img);
-            draws.push((bg, d));
+            draws.push((bg, img, d));
         }
         if draws.is_empty() {
             return;
@@ -863,15 +899,50 @@ impl GpuCompositor {
         let Some((_, targets)) = state.targets.as_ref() else {
             return;
         };
+        #[allow(clippy::cast_possible_truncation)]
+        let white = self.white.as_ref().map(|w| &w.bind_group);
         let paints: Vec<Paint<'_>> = draws
             .iter()
-            .map(|(bg, d)| Paint::Texture {
-                bind_group: bg,
-                dst: d.dst,
-                rotate: Quarter::None,
-                alpha: d.alpha,
-                scissor: d.clip.map(|c| scissor_of(c, w, h)),
-                sdr: true,
+            .flat_map(|(bg, img, d)| {
+                let backdrop = d
+                    .backdrop
+                    .as_ref()
+                    .zip(white)
+                    .map(|(b, white)| Paint::Fill {
+                        bind_group: white,
+                        dst: b.dst,
+                        rgb: [b.colour[0], b.colour[1], b.colour[2]],
+                        alpha: f32::from(b.colour[3]) / 255.0 * b.alpha,
+                        scissor: b.clip.map(|c| scissor_of(c, w, h)),
+                    });
+                backdrop.into_iter().chain(d.pieces.iter().map(move |p| {
+                    let scissor = p.clip.map(|c| scissor_of(c, w, h));
+                    if p.is_whole(img) {
+                        Paint::Texture {
+                            bind_group: bg,
+                            dst: p.dst,
+                            rotate: Quarter::None,
+                            alpha: p.alpha,
+                            scissor,
+                            sdr: true,
+                        }
+                    } else {
+                        let (iw, ih) = (f64::from(img.width), f64::from(img.height));
+                        Paint::Piece {
+                            bind_group: bg,
+                            dst: p.dst,
+                            uv: [
+                                (p.src.x / iw) as f32,
+                                (p.src.y / ih) as f32,
+                                ((p.src.x + p.src.width) / iw) as f32,
+                                ((p.src.y + p.src.height) / ih) as f32,
+                            ],
+                            rotation: p.rotation,
+                            alpha: p.alpha,
+                            scissor,
+                        }
+                    }
+                }))
             })
             .collect();
         self.pass(encoder, &targets[2].view, (w, h), None, &paints, slot, hdr);
@@ -1059,6 +1130,8 @@ fn quad(
             if solid.is_some() { 1.0 } else { 0.0 },
             if convert_to_hlg { 1.0 } else { 0.0 },
         ],
+        #[allow(clippy::cast_precision_loss)]
+        xf: [1.0, 0.0, w as f32 / 2.0, h as f32 / 2.0],
     }
 }
 
@@ -1214,6 +1287,7 @@ impl GpuCompositor {
                             bind_group: white,
                             dst: *cell,
                             rgb: PLACEHOLDER_RGB,
+                            alpha: 1.0,
                             scissor,
                         }),
                         (None, None) => {}

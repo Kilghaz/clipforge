@@ -9,7 +9,7 @@ Redrawn from the code after each milestone. Last update: collages and focus poin
 | `clipforge-core` | Model, commands, undo, time | `Project`, `Clip` (photo / video / colour card / collage), `Collage` (`CollageLayout`, `CollageSpacing`, `arrange`), `Focus` (`crop_window`), `TextItem` (text track), `TransitionKind`, `Motion`, `Music` (`Song`, `song_spans`, `MusicEnvelope`), `Command`, `History` (with merge groups), `shuffle`, `timeline::{placements, frame_at, opening_overlap, entry_overlap}`, `Ticks`, `FrameRate` |
 | `clipforge-media` | Probing, stills, streaming decode | `MediaInfo`, `Prober`, `StillDecoder`, `ImageBackend`, `FfmpegCli` (+`frame_at`), `VideoReader`, `AudioReader`, `Backends` |
 | `clipforge-library` | Catalogue, cache, import jobs | `Catalogue`, `Query`, `MediaRecord`, `ThumbCache`, `Library`, `LibraryEvent` |
-| `clipforge-render` | GPU compositor (wgpu) with CPU fallback (ADR-0010), caption text | `FrameRenderer` (`render`, `render_hlg`), `best_renderer`, `GpuCompositor`, `colour` (transfer functions, tone map), `Frame16`, `Compositor`, `text::TextRenderer`, `draw::draw`, `transition::apply`, `Frame`, `SourceProvider`, `layout::{place, picture_rect, cell_rect}`, `RenderQuality` |
+| `clipforge-render` | GPU compositor (wgpu) with CPU fallback (ADR-0010), caption text | `FrameRenderer` (`render`, `render_hlg`), `best_renderer`, `GpuCompositor`, `colour` (transfer functions, tone map), `Frame16`, `Compositor`, `text::TextRenderer`, `text_motion::{text_draw, TextDraw}`, `draw::draw`, `transition::apply`, `Frame`, `SourceProvider`, `layout::{place, picture_rect, cell_rect}`, `RenderQuality` |
 | `clipforge-export` | Planner, frames, audio mix, ffmpeg sidecar | `ExportOptions` (+`Advanced`), `EncodePlan`, `Exporter`, `TimelineFrames` (SDR / HDR), `FileSources`, `sdr_frame`, `verify`, `audio::{Mixer, mix, write_mix}`, `EncoderCatalog`, `Yuv420` |
 | `clipforge-jobs` | Background work | `Scheduler`, `Priority`, `CancellationToken`, `Progress`, `JobEvent` |
 | `clipforge-platform` | OS glue | `AppDirs`, `cloud_status`, `icloud_stub`, `hydrate`, `hevc_playback`, `open_uri`, `reveal_in_file_manager` |
@@ -228,7 +228,11 @@ ClipSource::Title { duration, background }   colour card on the video track
 Project.texts: [TextItem { text, start, duration, x, y, width, style, enter, exit }]
 render::text::TextRenderer (parley + swash, six bundled OFL fonts, no system fonts)
    text block image cached by (text, style, box width, frame size); position applied at draw
-   text_draw(item, t) → rect, alpha, clip (fade / slide / wipe / zoom in and out)
+   text_motion::text_draw(item, t) → TextDraw (ADR-0019): pieces of the block image
+      (src rect, dst rect, rotation, alpha, clip), optional TextEffect (blur, glitch:
+      CPU image, cached per renderer via TextRenderer::resolve), optional box fill
+      whole-block motions: one piece; letter / word / line motions: the image cut into
+      line bands split at letters (TextImage.lines), staggered over the animation
    both compositors draw the text track over the finished frame (after transitions)
 app: TextLane (time), TextOverlay (WYSIWYG on the preview), text_view (pure gestures)
 ```

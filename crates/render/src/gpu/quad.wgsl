@@ -14,6 +14,9 @@ struct Quad {
     // x: quarter turns clockwise (0..3), y: opacity, z: solid,
     // w: convert SDR (sRGB, BT.709) to HLG (BT.2020) for HDR output.
     params: vec4<f32>,
+    // Turn of the quad around its centre: cos, sin (clockwise on screen),
+    // and half the target size in pixels (so the turn keeps right angles).
+    xf: vec4<f32>,
 };
 
 @group(0) @binding(0) var tex: texture_2d<f32>;
@@ -29,8 +32,19 @@ struct VOut {
 fn vs_main(@builtin(vertex_index) i: u32) -> VOut {
     // Triangle strip corners: (0,0) (1,0) (0,1) (1,1); y grows downwards.
     let c = vec2<f32>(f32(i & 1u), f32((i >> 1u) & 1u));
-    let x = mix(q.dst.x, q.dst.z, c.x);
-    let y = mix(q.dst.y, q.dst.w, c.y);
+    var x = mix(q.dst.x, q.dst.z, c.x);
+    var y = mix(q.dst.y, q.dst.w, c.y);
+    if (q.xf.y != 0.0) {
+        // Same maths as the CPU text pieces: offsets in pixels, y down.
+        let cx = (q.dst.x + q.dst.z) * 0.5;
+        let cy = (q.dst.y + q.dst.w) * 0.5;
+        let dx = (x - cx) * q.xf.z;
+        let dy = -(y - cy) * q.xf.w;
+        let rx = q.xf.x * dx - q.xf.y * dy;
+        let ry = q.xf.y * dx + q.xf.x * dy;
+        x = cx + rx / q.xf.z;
+        y = cy - ry / q.xf.w;
+    }
     // A picture rotated clockwise by r quarter turns shows, at position c,
     // the source texel at t (matches the CPU `rotate`).
     let r = u32(q.params.x + 0.5) % 4u;

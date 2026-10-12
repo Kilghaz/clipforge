@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use clipforge_core::text::{DEFAULT_FONT, FRAME_UNITS, TextAlign, TextItem, TextMotion, TextStyle};
+use clipforge_core::text::{DEFAULT_FONT, FRAME_UNITS, TextAlign, TextItem, TextStyle};
 use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
 use parley::{
     Alignment, AlignmentOptions, FontContext, FontFamily, FontStyle, FontWeight, Layout,
@@ -22,7 +22,8 @@ use swash::scale::{Render, ScaleContext, Source};
 use swash::zeno::{Angle, Format, Transform, Vector};
 
 use crate::draw::RectF;
-use crate::frame::Frame;
+pub use crate::text_motion::{TextDraw, TextPiece, draw_text, text_draw};
+use crate::text_motion::{TextEffect, apply_effect};
 
 /// The bundled fonts.
 static FONTS: [&[u8]; 6] = [
@@ -51,6 +52,43 @@ pub struct TextImage {
     /// Size of the text box: the item's width × the laid-out height.
     pub box_width: u32,
     pub box_height: u32,
+    /// The laid-out lines, top to bottom, for motions that move letters,
+    /// words or lines.
+    pub lines: Vec<TextLine>,
+    /// The background box, when the style has one.
+    pub backdrop: Option<TextBackdrop>,
+}
+
+/// The background box of a text image and the image without it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextBackdrop {
+    /// The box, image pixels (`x1`, `y1` exclusive).
+    pub x0: u32,
+    pub y0: u32,
+    pub x1: u32,
+    pub y1: u32,
+    /// Straight-alpha RGBA.
+    pub colour: [u8; 4],
+    /// The glyphs alone, same size as the whole image.
+    pub glyphs: Arc<TextImage>,
+}
+
+/// One laid-out line of a text image (image pixels).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextLine {
+    pub top: u32,
+    pub bottom: u32,
+    /// Letters (grapheme clusters) left to right.
+    pub cells: Vec<TextCell>,
+}
+
+/// One letter or space of a line: its advance, image pixels.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct TextCell {
+    pub x0: u32,
+    pub x1: u32,
+    /// White space (or a line break): belongs to the letter before it.
+    pub space: bool,
 }
 
 impl TextImage {
@@ -97,7 +135,14 @@ struct Engine {
 struct Cache {
     images: HashMap<Key, Arc<TextImage>>,
     order: Vec<Key>,
+    /// Images with an effect applied, most recently used last; the source
+    /// image is kept so its pointer stays unique.
+    effects: Vec<(Arc<TextImage>, TextEffect, Arc<TextImage>)>,
 }
+
+/// Effect images kept per renderer (one animation needs a few dozen over
+/// its duration, each once).
+const EFFECT_ENTRIES: usize = 8;
 
 /// Lays out and rasterises text items. Owned by each compositor (and by
 /// the editor, for hit boxes).
@@ -137,6 +182,7 @@ impl TextRenderer {
             cache: Mutex::new(Cache {
                 images: HashMap::new(),
                 order: Vec::new(),
+                effects: Vec::new(),
             }),
         }
     }
@@ -217,6 +263,45 @@ impl TextRenderer {
             cache.images.insert(key, Arc::clone(&image));
         }
         Some(image)
+    }
+
+    /// The image and draw for `d` (made for `img`) without an effect left:
+    /// with an effect, the effect's image (cached) and the pieces moved
+    /// onto it. Both compositors draw what this returns.
+    #[must_use]
+    pub fn resolve(&self, img: &Arc<TextImage>, d: TextDraw) -> (Arc<TextImage>, TextDraw) {
+        let Some(effect) = d.effect else {
+            return (Arc::clone(img), d);
+        };
+        let cached = self.cache.lock().ok().and_then(|mut c| {
+            let pos = c
+                .effects
+                .iter()
+                .position(|(src, e, _)| Arc::ptr_eq(src, img) && *e == effect)?;
+            let entry = c.effects.remove(pos);
+            let out = Arc::clone(&entry.2);
+            c.effects.push(entry);
+            Some(out)
+        });
+        let out = cached.unwrap_or_else(|| {
+            let out = Arc::new(apply_effect(img, effect));
+            if let Ok(mut c) = self.cache.lock() {
+                if c.effects.len() >= EFFECT_ENTRIES {
+                    c.effects.remove(0);
+                }
+                c.effects.push((Arc::clone(img), effect, Arc::clone(&out)));
+            }
+            out
+        });
+        let pieces = crate::text_motion::pieces_for_effect(img, &out, &d.pieces);
+        (
+            out,
+            TextDraw {
+                pieces,
+                effect: None,
+                backdrop: None,
+            },
+        )
     }
 
     /// The text box of `item` in a `w × h` frame (pixels), for hit testing
@@ -346,6 +431,7 @@ fn render_block(
     for px in rgba.as_chunks_mut::<4>().0 {
         *px = [r, g, b, 0];
     }
+    let mut backdrop = None;
     if let Some(bg) = style.background {
         // A box around the lines actually drawn, not the whole text box.
         let (x0, x1) = extent;
@@ -353,6 +439,7 @@ fn render_block(
         let bx1 = ((ox + x1 + pad_bg as f32).ceil() as u32).min(cw);
         let by0 = margin - pad_bg;
         let by1 = (margin + box_height + pad_bg).min(ch);
+        backdrop = Some((bx0, by0, bx1, by1, bg));
         for y in by0..by1 {
             for x in bx0..bx1 {
                 let i = ((y * cw + x) * 4) as usize;
@@ -387,6 +474,34 @@ fn render_block(
         }
         px[3] = (out_a * 255.0).round() as u8;
     }
+    let lines = line_cells(&layout, cw, ch, ox, oy);
+    // With a box, the glyphs alone too: letter / word / line motions move
+    // the glyphs over a box that stays.
+    let backdrop = backdrop.map(|(x0, y0, x1, y1, colour)| {
+        let mut glyphs = vec![0u8; rgba.len()];
+        for (px, &m) in glyphs.as_chunks_mut::<4>().0.iter_mut().zip(&mask) {
+            let alpha = (f32::from(m) / 255.0 * text_alpha * 255.0).round() as u8;
+            *px = [r, g, b, alpha];
+        }
+        TextBackdrop {
+            x0,
+            y0,
+            x1,
+            y1,
+            colour,
+            glyphs: Arc::new(TextImage {
+                width: cw,
+                height: ch,
+                rgba: glyphs,
+                box_x: margin,
+                box_y: margin,
+                box_width,
+                box_height,
+                lines: lines.clone(),
+                backdrop: None,
+            }),
+        }
+    });
     Some(TextImage {
         width: cw,
         height: ch,
@@ -395,7 +510,54 @@ fn render_block(
         box_y: margin,
         box_width,
         box_height,
+        lines,
+        backdrop,
     })
+}
+
+/// The lines and letters of the layout on a `cw × ch` canvas, the layout
+/// origin at (`ox`, `oy`).
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)]
+fn line_cells(layout: &Layout<[u8; 4]>, cw: u32, ch: u32, ox: f32, oy: f32) -> Vec<TextLine> {
+    let px = |v: f32, max: u32| (v.round().max(0.0) as u32).min(max);
+    layout
+        .lines()
+        .map(|line| {
+            let m = line.metrics();
+            let mut cells = Vec::new();
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(glyph_run) = item else {
+                    continue;
+                };
+                let mut x = ox + glyph_run.offset();
+                let run = glyph_run.run();
+                for cluster in run.visual_clusters() {
+                    let x1 = x + cluster.advance();
+                    if !cluster.is_ligature_continuation() {
+                        cells.push(TextCell {
+                            x0: px(x, cw),
+                            x1: px(x1, cw),
+                            space: cluster.is_space_or_nbsp()
+                                || cluster.is_hard_line_break()
+                                || cluster.source_char().is_whitespace(),
+                        });
+                    } else if let Some(last) = cells.last_mut() {
+                        last.x1 = px(x1, cw);
+                    }
+                    x = x1;
+                }
+            }
+            TextLine {
+                top: px(oy + m.block_min_coord, ch),
+                bottom: px(oy + m.block_max_coord, ch),
+                cells,
+            }
+        })
+        .collect()
 }
 
 /// Coverage mask (0–255) of the layout on a `cw × ch` canvas, and the
@@ -562,221 +724,12 @@ fn box_blur(mask: &[u8], w: u32, h: u32, radius: u32) -> Vec<u8> {
     a.into_iter().map(|v| v.min(255) as u8).collect()
 }
 
-/// How a text is drawn at one instant: where, how opaque, what part.
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub struct TextDraw {
-    /// Destination of the whole image (after movement and zoom).
-    pub dst: RectF,
-    pub alpha: f32,
-    /// Only this part of the frame shows the text (wipes), frame pixels.
-    pub clip: Option<RectF>,
-}
-
-/// Smoothstep, as for clip transitions.
-fn ease(p: f32) -> f32 {
-    let p = p.clamp(0.0, 1.0);
-    p * p * (3.0 - 2.0 * p)
-}
-
-/// Applies the item's entrance and exit at `t` to its resting rectangle.
-/// `None` when the item is not visible.
-#[must_use]
-pub fn text_draw(
-    item: &TextItem,
-    img: &TextImage,
-    t: clipforge_core::Ticks,
-    (w, h): (u32, u32),
-) -> Option<TextDraw> {
-    if !item.visible_at(t) {
-        return None;
-    }
-    let phase = item.phase_at(t);
-    let rest = img.rect(item, (w, h));
-    let bx = box_rect(item, img, (w, h));
-    let mut draw = TextDraw {
-        dst: rest,
-        alpha: 1.0,
-        clip: None,
-    };
-    // Slides travel 8 % of the short side.
-    let dist = f64::from(w.min(h)) * 0.08;
-    for (kind, p, entering) in [
-        (phase.enter.0, phase.enter.1, true),
-        (phase.exit.0, phase.exit.1, false),
-    ] {
-        if p >= 1.0 {
-            continue;
-        }
-        let e = ease(p);
-        let away = f64::from(1.0 - e) * dist;
-        // Entering moves *towards* the named direction and arrives; exiting
-        // continues in the named direction and leaves.
-        let sign = if entering { 1.0 } else { -1.0 };
-        match kind {
-            TextMotion::Cut => {}
-            TextMotion::Fade => draw.alpha *= e,
-            TextMotion::SlideLeft => {
-                draw.dst.x += sign * away;
-                draw.alpha *= e;
-            }
-            TextMotion::SlideRight => {
-                draw.dst.x -= sign * away;
-                draw.alpha *= e;
-            }
-            TextMotion::SlideUp => {
-                draw.dst.y += sign * away;
-                draw.alpha *= e;
-            }
-            TextMotion::SlideDown => {
-                draw.dst.y -= sign * away;
-                draw.alpha *= e;
-            }
-            TextMotion::WipeLeft
-            | TextMotion::WipeRight
-            | TextMotion::WipeUp
-            | TextMotion::WipeDown => {
-                // The visible part of the block grows (entering) or shrinks
-                // (exiting) with the edge moving in the named direction.
-                let full = rest;
-                let f = f64::from(e);
-                let c = match (kind, entering) {
-                    (TextMotion::WipeLeft, true) | (TextMotion::WipeRight, false) => RectF {
-                        x: full.x + full.width * (1.0 - f),
-                        width: full.width * f,
-                        ..full
-                    },
-                    (TextMotion::WipeRight, true) | (TextMotion::WipeLeft, false) => RectF {
-                        width: full.width * f,
-                        ..full
-                    },
-                    (TextMotion::WipeUp, true) | (TextMotion::WipeDown, false) => RectF {
-                        y: full.y + full.height * (1.0 - f),
-                        height: full.height * f,
-                        ..full
-                    },
-                    _ => RectF {
-                        height: full.height * f,
-                        ..full
-                    },
-                };
-                draw.clip = Some(match draw.clip {
-                    Some(prev) => intersect(prev, c),
-                    None => c,
-                });
-            }
-            TextMotion::Zoom => {
-                let s = 0.7 + 0.3 * f64::from(e);
-                let (cx, cy) = (bx.x + bx.width / 2.0, bx.y + bx.height / 2.0);
-                draw.dst = RectF {
-                    x: cx + (draw.dst.x - cx) * s,
-                    y: cy + (draw.dst.y - cy) * s,
-                    width: draw.dst.width * s,
-                    height: draw.dst.height * s,
-                };
-                draw.alpha *= e;
-            }
-        }
-    }
-    Some(draw)
-}
-
-fn intersect(a: RectF, b: RectF) -> RectF {
-    let x0 = a.x.max(b.x);
-    let y0 = a.y.max(b.y);
-    let x1 = (a.x + a.width).min(b.x + b.width);
-    let y1 = (a.y + a.height).min(b.y + b.height);
-    RectF {
-        x: x0,
-        y: y0,
-        width: (x1 - x0).max(0.0),
-        height: (y1 - y0).max(0.0),
-    }
-}
-
-/// Draws a text image over a frame (CPU): bilinear sampling into `d.dst`,
-/// straight-alpha "over", limited to `d.clip`.
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_possible_wrap,
-    clippy::cast_precision_loss
-)]
-pub fn draw_text(frame: &mut Frame, img: &TextImage, d: &TextDraw) {
-    if d.alpha <= 0.0 || d.dst.width <= 0.0 || d.dst.height <= 0.0 {
-        return;
-    }
-    let (fw, fh) = (i64::from(frame.width), i64::from(frame.height));
-    let area = match d.clip {
-        Some(c) => intersect(d.dst, c),
-        None => d.dst,
-    };
-    let x0 = area.x.floor().max(0.0) as i64;
-    let y0 = area.y.floor().max(0.0) as i64;
-    let x1 = ((area.x + area.width).ceil() as i64).min(fw);
-    let y1 = ((area.y + area.height).ceil() as i64).min(fh);
-    let (iw, ih) = (i64::from(img.width), i64::from(img.height));
-    let sx = f64::from(img.width) / d.dst.width;
-    let sy = f64::from(img.height) / d.dst.height;
-    let texel = |x: i64, y: i64| -> [f32; 4] {
-        let x = x.clamp(0, iw - 1);
-        let y = y.clamp(0, ih - 1);
-        let i = ((y * iw + x) * 4) as usize;
-        let a = f32::from(img.rgba[i + 3]) / 255.0;
-        // Premultiply for filtering.
-        [
-            f32::from(img.rgba[i]) * a,
-            f32::from(img.rgba[i + 1]) * a,
-            f32::from(img.rgba[i + 2]) * a,
-            a,
-        ]
-    };
-    for y in y0..y1 {
-        let v = (y as f64 + 0.5 - d.dst.y) * sy - 0.5;
-        let vy = v.floor();
-        let fy = (v - vy) as f32;
-        for x in x0..x1 {
-            // Hard wipe edge: pixel centres decide.
-            if let Some(c) = d.clip {
-                let px = x as f64 + 0.5;
-                let py = y as f64 + 0.5;
-                if px < c.x || px >= c.x + c.width || py < c.y || py >= c.y + c.height {
-                    continue;
-                }
-            }
-            let u = (x as f64 + 0.5 - d.dst.x) * sx - 0.5;
-            let ux = u.floor();
-            let fx = (u - ux) as f32;
-            let (ix, iy) = (ux as i64, vy as i64);
-            let q = [
-                texel(ix, iy),
-                texel(ix + 1, iy),
-                texel(ix, iy + 1),
-                texel(ix + 1, iy + 1),
-            ];
-            let mut s = [0.0f32; 4];
-            for (k, v) in s.iter_mut().enumerate() {
-                let top = q[0][k] + (q[1][k] - q[0][k]) * fx;
-                let bottom = q[2][k] + (q[3][k] - q[2][k]) * fx;
-                *v = top + (bottom - top) * fy;
-            }
-            let alpha = s[3] * d.alpha;
-            if alpha <= 0.0 {
-                continue;
-            }
-            let di = ((y * fw + x) * 4) as usize;
-            // `s` is premultiplied by the texel alpha.
-            for (out, src) in frame.rgba[di..di + 3].iter_mut().zip(&s[..3]) {
-                let blended = src * d.alpha + f32::from(*out) * (1.0 - alpha);
-                *out = blended.round().clamp(0.0, 255.0) as u8;
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame::Frame;
     use clipforge_core::Ticks;
+    use clipforge_core::text::TextMotion;
 
     fn item(text: &str) -> TextItem {
         TextItem::new(text, Ticks::ZERO, Ticks::from_seconds(4))
@@ -953,7 +906,10 @@ mod tests {
         let img = t.image(&i, (1920, 1080)).unwrap();
         let rest = img.rect(&i, (1920, 1080));
         let at = |i: &TextItem, ms: i64| {
-            text_draw(i, &img, Ticks::from_millis(ms), (1920, 1080)).unwrap()
+            let d = text_draw(i, &img, Ticks::from_millis(ms), (1920, 1080)).unwrap();
+            assert_eq!(d.pieces.len(), 1);
+            assert!(d.effect.is_none());
+            d.pieces[0]
         };
         assert!(text_draw(&i, &img, Ticks::from_seconds(4), (1920, 1080)).is_none());
         // Fade in / out.
@@ -988,38 +944,48 @@ mod tests {
             box_y: 0,
             box_width: 20,
             box_height: 20,
+            lines: Vec::new(),
+            backdrop: None,
         };
         let px = |f: &Frame, x: usize, y: usize| {
             let i = (y * 100 + x) * 4;
             [f.rgba[i], f.rgba[i + 1], f.rgba[i + 2]]
         };
-        let d = TextDraw {
-            dst: RectF {
-                x: 10.0,
-                y: 10.0,
-                width: 20.0,
-                height: 20.0,
-            },
-            alpha: 1.0,
+        let d = TextPiece {
             clip: Some(RectF {
                 x: 10.0,
                 y: 10.0,
                 width: 10.0,
                 height: 20.0,
             }),
+            ..TextPiece::whole(
+                &img,
+                RectF {
+                    x: 10.0,
+                    y: 10.0,
+                    width: 20.0,
+                    height: 20.0,
+                },
+            )
         };
+        let one = |p: TextPiece| TextDraw {
+            pieces: vec![p],
+            effect: None,
+            backdrop: None,
+        };
+        let img = Arc::new(img);
         let mut frame = Frame::solid(100, 50, [0, 0, 255]);
-        draw_text(&mut frame, &img, &d);
+        draw_text(&mut frame, &img, &one(d));
         assert_eq!(px(&frame, 15, 20), [255, 255, 255]);
         assert_eq!(px(&frame, 25, 20), [0, 0, 255], "clipped away");
         assert_eq!(px(&frame, 50, 20), [0, 0, 255]);
-        let half = TextDraw {
+        let half = TextPiece {
             alpha: 0.5,
             clip: None,
             ..d
         };
         let mut frame = Frame::solid(100, 50, [0, 0, 255]);
-        draw_text(&mut frame, &img, &half);
+        draw_text(&mut frame, &img, &one(half));
         let p = px(&frame, 20, 20);
         assert!(p[0].abs_diff(128) <= 1 && p[2] == 255, "{p:?}");
     }

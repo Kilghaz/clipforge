@@ -452,6 +452,107 @@ fn text_track_matches_through_its_animations() {
     );
 }
 
+/// Over the text's own pixels (where either renderer drew it), the share
+/// off by more than 24 must stay small: a whole-frame mean would hide a
+/// misplaced letter.
+fn assert_text_same(label: &str, p: &Project, t: Ticks, sources: &dyn SourceProvider) {
+    let Some(g) = gpu() else { return };
+    let q = RenderQuality::Preview;
+    let cpu = Compositor::new().render(p, t, q, sources);
+    let gpu = g.render(p, t, q, sources);
+    let mut bare = p.clone();
+    bare.texts.clear();
+    let base = Compositor::new().render(&bare, t, q, sources);
+    let (mut text, mut bad) = (0u64, 0u64);
+    let far = |a: &[u8; 4], b: &[u8; 4]| (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap_or(0);
+    for ((c, g), b) in cpu
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(gpu.rgba.as_chunks::<4>().0)
+        .zip(base.rgba.as_chunks::<4>().0)
+    {
+        if far(c, b) > 8 || far(g, b) > 8 {
+            text += 1;
+            if far(c, g) > 24 {
+                bad += 1;
+            }
+        }
+    }
+    let share = if text == 0 {
+        0.0
+    } else {
+        bad as f64 / text as f64
+    };
+    assert!(
+        share < 0.04,
+        "{label}: {:.2} % of {text} text pixels off",
+        share * 100.0
+    );
+    let (mean, _) = diff(&cpu, &gpu);
+    assert!(mean < 3.0, "{label}: mean diff {mean:.2}");
+}
+
+#[test]
+fn new_text_animations_match_while_they_play() {
+    use clipforge_core::{TextItem, TextMotion};
+    let (mut p, provider) = scene(TransitionKind::Cut);
+    let kinds = [
+        TextMotion::ZoomOut,
+        TextMotion::Pop,
+        TextMotion::Bounce,
+        TextMotion::Drop,
+        TextMotion::Rise,
+        TextMotion::Spin,
+        TextMotion::Stretch,
+        TextMotion::Blur,
+        TextMotion::Flicker,
+        TextMotion::Glitch,
+        TextMotion::Typewriter,
+        TextMotion::LetterByLetter,
+        TextMotion::LetterPop,
+        TextMotion::WordByWord,
+        TextMotion::LineByLine,
+    ];
+    for kind in kinds {
+        // One text at a time, two lines with a box, entering over a second
+        // and leaving over the last.
+        let mut text = TextItem::new(
+            "Summer in Italy\nJuly 2024",
+            Ticks::ZERO,
+            Ticks::from_seconds(4),
+        );
+        text.style.points = 90;
+        text.style.background = Some([0, 0, 0, 140]);
+        text.enter.kind = kind;
+        text.enter.duration = Ticks::SECOND;
+        text.exit.kind = kind;
+        text.exit.duration = Ticks::SECOND;
+        p.texts = vec![text];
+        for ms in [80, 330, 500, 760, 2_000, 3_400] {
+            assert_text_same(
+                &format!("{kind:?} at {ms} ms"),
+                &p,
+                Ticks::from_millis(ms),
+                &provider,
+            );
+        }
+        if let Some(g) = gpu() {
+            let t = Ticks::from_millis(330);
+            let name = format!("{kind:?}").to_lowercase();
+            dump(
+                &format!("anim_{name}"),
+                &Compositor::new().render(&p, t, RenderQuality::Preview, &provider),
+            );
+            dump(
+                &format!("anim_{name}_gpu"),
+                &g.render(&p, t, RenderQuality::Preview, &provider),
+            );
+        }
+    }
+}
+
 /// Provider for the HDR test: a photo (SDR) and a video whose HLG frames
 /// are a known ramp.
 struct HdrSources {

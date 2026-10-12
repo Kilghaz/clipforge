@@ -89,6 +89,7 @@ impl Compositor {
             if let Some(img) = self.text.image(item, size)
                 && let Some(d) = text_draw(item, &img, t, size)
             {
+                let (img, d) = self.text.resolve(&img, d);
                 draw_text(&mut frame, &img, &d);
             }
         }
