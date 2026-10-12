@@ -15,6 +15,14 @@ pub(crate) struct Settings {
     /// Texts snap to photo and video edges on the timeline (#7). On by default.
     #[serde(default = "default_true")]
     pub snap_texts: bool,
+    /// ElevenLabs music model last chosen in "Generate music" (#18). The API
+    /// key itself lives in the OS keychain, never here (ADR-0019).
+    #[serde(default = "default_music_model")]
+    pub music_model: String,
+}
+
+fn default_music_model() -> String {
+    clipforge_online::Model::default().id().to_owned()
 }
 
 fn default_true() -> bool {
@@ -26,6 +34,7 @@ impl Default for Settings {
         Settings {
             language: LanguagePreference::default(),
             snap_texts: true,
+            music_model: default_music_model(),
         }
     }
 }
@@ -86,6 +95,7 @@ mod tests {
         let s = Settings {
             language: LanguagePreference::Fixed(Language::German),
             snap_texts: true,
+            music_model: "music_v1".into(),
         };
         store.save(&s).unwrap();
         assert_eq!(store.load(), s);
@@ -130,5 +140,16 @@ mod tests {
         };
         store.save(&s).unwrap();
         assert!(!store.load().snap_texts);
+    }
+
+    #[test]
+    fn music_model_defaults_to_the_newest_and_no_key_is_stored() {
+        let s: Settings = serde_json::from_str(r#"{"language":"system"}"#).unwrap();
+        assert_eq!(s.music_model, "music_v2_5");
+        let json = serde_json::to_string(&Settings::default()).unwrap();
+        assert!(
+            !json.contains("key"),
+            "settings must not hold the API key: {json}"
+        );
     }
 }

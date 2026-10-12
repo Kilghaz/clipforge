@@ -566,3 +566,15 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] The installed app's About dialog shows the release version.
 - [ ] The release notes link the ffmpeg source code.
 - [ ] A pull request run has no `release-plan` or `publish` job.
+
+### Generate music with ElevenLabs (#18, needs a real API key on a paid plan)
+
+- [ ] No key stored: the music lane (empty), the Music inspector and Edit > Generate music… each open the same window with "API key needed"; "Open Settings…" opens Settings; Generate is disabled.
+- [ ] Settings > Music generation: paste the key, Save key (or Enter): "API key ••••xxxx" shows; quit and restart: still set; the key is in Keychain Access (macOS, "ClipForge") / Credential Manager (Windows); `settings.json` and the saved `.clipforge` project do not contain it. Change replaces it, Remove removes it (the window says the key is needed again).
+- [ ] A 1-minute show: the window says "One track of 1:00"; a 12-minute show: "3 tracks of about 4:00 each, 12:00 in total". Add or remove clips with the window open: the line follows.
+- [ ] Generate with "calm piano, warm, slow": progress runs, editing the timeline meanwhile works, closing the window keeps it running and the status line says when it is ready; Cancel generation stops it and leaves no file in the data folder's `generated-music`.
+- [ ] Result: play / stop each track, the timeline stops while a track plays; Add to slideshow puts all tracks on the music track in order and in the library, Cmd/Ctrl+Z removes them in one step; Discard leaves project and library unchanged and deletes the files.
+- [ ] Vocals on gives singing, off gives instrumental. The model choice is remembered after a restart.
+- [ ] Wrong key: "did not accept your API key" with Open Settings…; Wi-Fi off: "could not be reached"; a free-tier key: "does not include music generation"; a description naming an artist: rejected, the suggestion (if any) and "Use suggestion" fill the field. The project is unchanged in every case.
+- [ ] German UI: every text in the window and in Settings is German and fits.
+

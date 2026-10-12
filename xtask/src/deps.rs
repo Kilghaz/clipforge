@@ -12,6 +12,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("clipforge-jobs", &[]),
     ("clipforge-platform", &[]),
     ("clipforge-i18n", &[]),
+    ("clipforge-online", &["clipforge-jobs"]),
     ("clipforge-media", &["clipforge-core"]),
     (
         "clipforge-library",
@@ -43,6 +44,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "clipforge-platform",
             "clipforge-i18n",
             "clipforge-media",
+            "clipforge-online",
         ],
     ),
     ("xtask", &[]),
@@ -61,6 +63,10 @@ const FORBIDDEN_TRANSITIVE: &[(&str, &[&str])] = &[
     ("clipforge-media", &["slint", "winit"]),
     ("clipforge-library", &["slint", "winit", "wgpu"]),
     ("clipforge-export", &["slint", "winit"]),
+    (
+        "clipforge-online",
+        &["slint", "winit", "tokio", "openssl-sys"],
+    ),
 ];
 
 pub(crate) fn check() -> Result<()> {

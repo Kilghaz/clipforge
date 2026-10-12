@@ -9,7 +9,9 @@
 //! open, `export-running`, `export-done`, `export-small` scrolling),
 //! `export-background` (toolbar progress), `settings`, `narrow` (900 × 560),
 //! `collage` / `narrow-collage` (a selected collage), `focus` (the focus
-//! point dialog)
+//! point dialog), "Generate music" (`generate`, `generate-no-key`,
+//! `generate-running`, `generate-result`, `generate-error`), `settings-key`
+//! (an ElevenLabs key stored)
 //! and `gallery` (every component in every state, at 2× scale). Default is
 //! all of them, written to `target/screenshots/<scene>.png`.
 
@@ -53,9 +55,10 @@ use slint::{ComponentHandle, ModelRc, PhysicalSize, VecModel};
 use slint::{Model, Rgb8Pixel};
 
 use ui::{
-    Crumb, EditorState, ExportState, ExportWindow, FolderCell, GalleryWindow, GridRow,
-    InspectorInfo, LibraryState, MainWindow, MediaCell, PreviewText, Shell, SongBlockView,
-    SongItem, Strings, TagChip, TagView, TextBlockView, TimelineClip,
+    Crumb, EditorState, ExportState, ExportWindow, FolderCell, GalleryWindow, GenerateMusicWindow,
+    GenerateState, GeneratedTrack, GridRow, InspectorInfo, LibraryState, MainWindow, MediaCell,
+    PreviewText, Shell, SongBlockView, SongItem, Strings, TagChip, TagView, TextBlockView,
+    TimelineClip,
 };
 
 const SCENES: &[&str] = &[
@@ -66,6 +69,12 @@ const SCENES: &[&str] = &[
     "export-done",
     "export-background",
     "settings",
+    "settings-key",
+    "generate",
+    "generate-no-key",
+    "generate-running",
+    "generate-result",
+    "generate-error",
     "narrow",
     "export-small",
     "export-hevc",
@@ -242,7 +251,22 @@ fn main() -> Result<()> {
             about.hide()?;
             continue;
         }
-        if scene == "settings" {
+        if scene.starts_with("generate") {
+            // The Generate music window on its own, sized to its content.
+            let generate = GenerateMusicWindow::new()?;
+            populate_generate(&generate, &scene);
+            generate.show()?;
+            let w = 520;
+            window.set_size(PhysicalSize::new(w, 760));
+            render(&window, w, 760, &path)?;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let h = generate.get_content_height().clamp(320.0, 760.0) as u32;
+            window.set_size(PhysicalSize::new(w, h));
+            render(&window, w, h, &path)?;
+            generate.hide()?;
+            continue;
+        }
+        if scene == "settings" || scene == "settings-key" {
             // The settings window on its own, at its natural size.
             let settings = ui::SettingsWindow::new()?;
             settings.global::<Shell>().set_macos(false);
@@ -255,8 +279,12 @@ fn main() -> Result<()> {
                 slint::SharedString::from("/Users/you/Pictures/Italy 2026"),
                 "/Volumes/NAS/Family/Camera Uploads".into(),
             ])));
+            if scene == "settings-key" {
+                settings.set_elevenlabs_key_set(true);
+                settings.set_elevenlabs_key_hint("••••3f9a".into());
+            }
             settings.show()?;
-            let (w, h) = (520, 560);
+            let (w, h) = (520, 760);
             window.set_size(PhysicalSize::new(w, h));
             render(&window, w, h, &path)?;
             settings.hide()?;
@@ -330,6 +358,47 @@ fn populate_export(export: &ExportWindow, scene: &str) {
             s.set_export_status(2);
             s.set_export_output_name("Summer in Italy.mp4".into());
         }
+    }
+}
+
+fn populate_generate(generate: &GenerateMusicWindow, scene: &str) {
+    generate.global::<Shell>().set_macos(false);
+    let s = generate.global::<GenerateState>();
+    s.set_has_key(scene != "generate-no-key");
+    s.set_track_count(3);
+    s.set_each_text("4:00".into());
+    s.set_total_text("12:00".into());
+    if scene != "generate-no-key" {
+        s.set_description("Warm acoustic guitar, gentle, summer evening".into());
+        s.set_can_generate(true);
+    }
+    match scene {
+        "generate-running" => {
+            s.set_status(1);
+            s.set_progress(0.42);
+            s.set_current_track(2);
+        }
+        "generate-result" => {
+            s.set_status(2);
+            let track = |n: u32, playing| GeneratedTrack {
+                title: format!("Warm acoustic guitar gentle summer evening 3f2a9c1d {n}").into(),
+                duration_text: "4:00".into(),
+                playing,
+            };
+            s.set_tracks(ModelRc::new(VecModel::from(vec![
+                track(1, true),
+                track(2, false),
+                track(3, false),
+            ])));
+        }
+        "generate-error" => {
+            s.set_status(3);
+            s.set_error(6);
+            s.set_suggestion(
+                "Warm acoustic guitar with soft percussion, relaxed summer mood".into(),
+            );
+        }
+        _ => {}
     }
 }
 

@@ -6,13 +6,14 @@ import { Shell } from "shell.slint";
 import { GalleryWindow } from "gallery.slint";
 import { ExportWindow, ExportState } from "export_window.slint";
 import { SettingsWindow } from "settings_window.slint";
+import { GenerateMusicWindow, GenerateState, GeneratedTrack } from "generate_music_window.slint";
 import { AboutWindow } from "about_window.slint";
 import { ProjectSettingsWindow } from "project_settings_window.slint";
 import { ProjectsWindow, ProjectCard } from "projects_window.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Title, Caption, BodyText, DialogFrame } from "components.slint";
 
-export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard, AboutWindow, ProjectSettingsWindow, FocusWindow, InspectorSections, Theme }
+export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard, AboutWindow, ProjectSettingsWindow, FocusWindow, InspectorSections, Theme, GenerateMusicWindow, GenerateState, GeneratedTrack }
 
 /// Strings Rust needs in the current UI language.
 export global Strings {
@@ -30,6 +31,9 @@ export global Strings {
     out property <string> video-broken: @tr("\"{0}\" could not be decoded and shows as black.", self.name);
     out property <string> skipped-cloud: @tr("{0} files are not downloaded yet. Select them and choose Download.", self.count);
     out property <string> added-songs: @tr("Added {} songs to the music", self.count);
+    /// Generated music finished while its window was closed (#18).
+    out property <string> music-ready: @tr("Your generated music is ready. Open Generate music… to listen to it.");
+    out property <string> music-failed: @tr("Generating music failed. Open Generate music… for details.");
     out property <string> opening-title: @tr("My slideshow");
     /// Placeholder of a new text (selected, so typing replaces it).
     out property <string> new-text: @tr("Your text");
@@ -104,6 +108,7 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Add opening title"); activated => { EditorState.add-opening-title(); } }
             MenuItem { title: @tr("Add closing card"); activated => { EditorState.add-closing-card(); } }
             MenuItem { title: @tr("Add music…"); activated => { EditorState.add-music(); } }
+            MenuItem { title: @tr("Generate music…"); activated => { EditorState.generate-music(); } }
         }
         // The library's item commands, also for the keyboard (the item
         // context menu has the same ones).
