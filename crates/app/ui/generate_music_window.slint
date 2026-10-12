@@ -180,6 +180,7 @@ export component GenerateMusicWindow inherits Window {
                             color: Theme.text;
                         }
                         Caption { text: @tr("This can take a few minutes. You can keep editing and close this window."); wrap: word-wrap; }
+                        Caption { text: @tr("Cancelling still uses credits for the track in progress."); wrap: word-wrap; }
                     }
                     if GenerateState.status == 2 : Section {
                         title: GenerateState.tracks.length == 1 ? @tr("Your music") : @tr("Your music ({0} tracks)", GenerateState.tracks.length);
@@ -218,6 +219,7 @@ export component GenerateMusicWindow inherits Window {
                                     : GenerateState.error == 7 ? @tr("ElevenLabs did not accept the request. Try a shorter or simpler description.")
                                     : GenerateState.error == 9 ? @tr("The music could not be saved on this computer. Check the free disk space and try again.")
                                     : GenerateState.error == 10 ? @tr("Your slideshow is empty. Add photos or videos first.")
+                                    : GenerateState.error == 12 ? @tr("The generated music could not be read, so nothing was added. Try generating it again.")
                                     : @tr("ElevenLabs could not generate the music. Try again later.");
                             }
                             if GenerateState.suggestion != "" : Caption {

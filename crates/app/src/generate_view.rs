@@ -156,6 +156,38 @@ pub(crate) fn suggestion(error: &GenerateError) -> Option<&str> {
     }
 }
 
+/// `GenerateState.error` when no generated track could be read after Add.
+pub(crate) const ERROR_UNREADABLE: i32 = 12;
+
+/// How far the library got with one generated track after Add.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TrackProbe {
+    Ready,
+    Failed,
+    Waiting,
+}
+
+/// What to do with the generated tracks after Add, checked each tick.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum AddDecision {
+    /// Some are still being read: ask again later.
+    Wait,
+    /// Add these (indices, in order) as one command; remove and delete the
+    /// others. `add` empty means nothing could be added.
+    Finish { add: Vec<usize>, drop: Vec<usize> },
+}
+
+/// Waits until every track is read (or `timed_out`), so all readable
+/// tracks go on the music track together, in one undo step.
+#[must_use]
+pub(crate) fn add_decision(probes: &[TrackProbe], timed_out: bool) -> AddDecision {
+    if !timed_out && probes.contains(&TrackProbe::Waiting) {
+        return AddDecision::Wait;
+    }
+    let (add, drop) = (0..probes.len()).partition(|&i| probes[i] == TrackProbe::Ready);
+    AddDecision::Finish { add, drop }
+}
+
 /// Overall progress in `0..=1` from the job's progress.
 #[must_use]
 pub(crate) fn fraction(progress: &clipforge_jobs::Progress) -> f32 {
@@ -270,6 +302,67 @@ mod tests {
         });
         assert_eq!(suggestion(&rejected), Some("bright pop"));
         assert_eq!(suggestion(&GenerateError::Empty), None);
+    }
+
+    #[test]
+    fn tracks_read_in_different_ticks_are_added_together() {
+        use TrackProbe::{Failed, Ready, Waiting};
+        // Tick 1: one read, two waiting. Tick 2: two read. Tick 3: all.
+        assert_eq!(
+            add_decision(&[Ready, Waiting, Waiting], false),
+            AddDecision::Wait
+        );
+        assert_eq!(
+            add_decision(&[Ready, Ready, Waiting], false),
+            AddDecision::Wait
+        );
+        assert_eq!(
+            add_decision(&[Ready, Ready, Ready], false),
+            AddDecision::Finish {
+                add: vec![0, 1, 2],
+                drop: vec![]
+            }
+        );
+        // A failed probe does not hold the others back once all are done.
+        assert_eq!(add_decision(&[Failed, Waiting], false), AddDecision::Wait);
+        assert_eq!(
+            add_decision(&[Ready, Failed, Ready], false),
+            AddDecision::Finish {
+                add: vec![0, 2],
+                drop: vec![1]
+            }
+        );
+    }
+
+    #[test]
+    fn timeout_adds_only_the_readable_tracks() {
+        use TrackProbe::{Ready, Waiting};
+        assert_eq!(
+            add_decision(&[Waiting, Ready, Waiting], true),
+            AddDecision::Finish {
+                add: vec![1],
+                drop: vec![0, 2]
+            }
+        );
+    }
+
+    #[test]
+    fn nothing_readable_adds_nothing() {
+        use TrackProbe::{Failed, Waiting};
+        assert_eq!(
+            add_decision(&[Failed, Failed], false),
+            AddDecision::Finish {
+                add: vec![],
+                drop: vec![0, 1]
+            }
+        );
+        assert_eq!(
+            add_decision(&[Waiting], true),
+            AddDecision::Finish {
+                add: vec![],
+                drop: vec![0]
+            }
+        );
     }
 
     #[test]

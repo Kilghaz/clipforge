@@ -19,8 +19,8 @@ use tracing::{info, warn};
 use super::Inner;
 use crate::editor_view::media_ref_for;
 use crate::format;
-use crate::generate_view::{self, Plan, Status};
-use crate::ui::{GenerateMusicWindow, GenerateState, GeneratedTrack, Shell};
+use crate::generate_view::{self, AddDecision, Plan, Status, TrackProbe};
+use crate::ui::{GenerateMusicWindow, GenerateState, GeneratedTrack, SettingsWindow, Shell};
 
 /// Generated tracks the library has not read after this long are given up.
 const ADD_TIMEOUT: Duration = Duration::from_secs(120);
@@ -30,6 +30,22 @@ pub(crate) const API_KEYS_URL: &str = "https://elevenlabs.io/app/settings/api-ke
 enum GenEvent {
     Progress(Progress),
     Finished(Result<Vec<PathBuf>, GenerateError>),
+}
+
+/// What a keychain job does. All keychain access runs on job threads: on
+/// macOS a read can show a permission prompt, which must not freeze the UI.
+pub(crate) enum KeyOp {
+    Read,
+    Save(String),
+    Remove,
+}
+
+/// The key state after a keychain job.
+struct KeyEvent {
+    has_key: bool,
+    hint: String,
+    /// `Some(stored)` after Save / Remove.
+    op_ok: Option<bool>,
 }
 
 struct Run {
@@ -59,6 +75,14 @@ pub(super) struct MusicGen {
     /// Called with the chosen model id so `main` can remember it.
     model_hook: Option<Rc<dyn Fn(String)>>,
     last_refresh: Option<Instant>,
+    /// Whether a key is stored, as last read by a keychain job.
+    has_key: Option<bool>,
+    key_events: (
+        crossbeam_channel::Sender<KeyEvent>,
+        crossbeam_channel::Receiver<KeyEvent>,
+    ),
+    /// The Settings window, to show the key state there.
+    settings: Option<slint::Weak<SettingsWindow>>,
 }
 
 impl MusicGen {
@@ -68,6 +92,8 @@ impl MusicGen {
             .ok();
         if let Some(w) = &window {
             w.global::<Shell>().set_macos(cfg!(target_os = "macos"));
+            // Until a keychain job says otherwise (no "key needed" flash).
+            w.global::<GenerateState>().set_has_key(true);
         }
         MusicGen {
             window,
@@ -83,6 +109,9 @@ impl MusicGen {
             playing: None,
             model_hook: None,
             last_refresh: None,
+            has_key: None,
+            key_events: crossbeam_channel::unbounded(),
+            settings: None,
         }
     }
 
@@ -106,14 +135,65 @@ impl MusicGen {
         self.window.as_ref()
     }
 
-    fn key(&self) -> Option<String> {
-        match self.keys.get() {
-            Ok(key) => key,
-            Err(e) => {
-                warn!(error = %e, "cannot read the ElevenLabs key");
-                None
+    pub(super) fn connect_settings(&mut self, settings: slint::Weak<SettingsWindow>) {
+        self.settings = Some(settings);
+    }
+
+    /// Unknown counts as present until a keychain job says otherwise, so
+    /// the "key needed" message does not flash on every open.
+    fn has_key(&self) -> bool {
+        self.has_key.unwrap_or(true)
+    }
+}
+
+/// Reads the key from `keys`, logging (never showing) errors.
+fn read_key(keys: &dyn SecretStore) -> Option<String> {
+    keys.get()
+        .inspect_err(|e| warn!(error = %e, "cannot read the ElevenLabs key"))
+        .ok()
+        .flatten()
+}
+
+/// Cancelled runs that ended: drop them, deleting any tracks they finished
+/// anyway. Runs still going stay.
+fn drain_cancelled(runs: &mut Vec<Run>) {
+    runs.retain(|run| {
+        loop {
+            match run.events.try_recv() {
+                Ok(GenEvent::Finished(result)) => {
+                    if let Ok(paths) = result {
+                        clipforge_online::remove_files(&paths);
+                    }
+                    return false;
+                }
+                Ok(GenEvent::Progress(_)) => {}
+                Err(crossbeam_channel::TryRecvError::Empty) => return true,
+                Err(crossbeam_channel::TryRecvError::Disconnected) => return false,
             }
         }
+    });
+}
+
+/// "Discard": delete the generated files and forget them.
+fn discard_files(result: &mut Vec<(PathBuf, u64)>) {
+    let paths: Vec<PathBuf> = result.drain(..).map(|(p, _)| p).collect();
+    clipforge_online::remove_files(&paths);
+}
+
+/// Deletes files in `dir` that `known` does not claim: tracks of a run
+/// that crashed or was never added. Subfolders are left alone.
+pub(super) fn sweep_unknown(dir: &std::path::Path, known: &dyn Fn(&std::path::Path) -> bool) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let stale: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && !known(p))
+        .collect();
+    if !stale.is_empty() {
+        info!(files = stale.len(), "removing unused generated music");
+        clipforge_online::remove_files(&stale);
     }
 }
 
@@ -148,7 +228,8 @@ impl Inner {
                 crate::window_chrome::keep_above_main(gw.window(), main.window());
             }
         }
-        self.gen_key_changed();
+        self.key_job(KeyOp::Read);
+        self.gen_refresh();
         if first {
             self.fit_generate_window();
         }
@@ -186,13 +267,61 @@ impl Inner {
         gw.window().set_size(slint::LogicalSize::new(width, height));
     }
 
-    /// The key was saved or removed in Settings (or the window opened).
-    pub(super) fn gen_key_changed(&mut self) {
-        let has_key = self.music_gen.key().is_some();
+    /// Reads, saves or removes the key on a job thread; the result comes
+    /// back through `poll_generate` to this window and to Settings.
+    pub(super) fn key_job(&self, op: KeyOp) {
+        let keys = Arc::clone(&self.music_gen.keys);
+        let tx = self.music_gen.key_events.0.clone();
+        self.scheduler
+            .submit(Priority::Interactive, "keychain", move |_| {
+                let op_ok = match op {
+                    KeyOp::Read => None,
+                    KeyOp::Save(key) => Some(
+                        keys.set(&key)
+                            .inspect_err(|e| warn!(error = %e, "cannot store the ElevenLabs key"))
+                            .is_ok(),
+                    ),
+                    KeyOp::Remove => Some(
+                        keys.delete()
+                            .inspect_err(|e| warn!(error = %e, "cannot remove the ElevenLabs key"))
+                            .is_ok(),
+                    ),
+                };
+                let key = read_key(keys.as_ref());
+                let _ = tx.send(KeyEvent {
+                    has_key: key.is_some(),
+                    hint: key
+                        .as_deref()
+                        .map(generate_view::key_hint)
+                        .unwrap_or_default(),
+                    op_ok,
+                });
+                Ok(())
+            });
+    }
+
+    fn key_known(&mut self, ev: KeyEvent) {
+        self.music_gen.has_key = Some(ev.has_key);
         if let Some(s) = self.gen_state() {
-            s.set_has_key(has_key);
+            s.set_has_key(ev.has_key);
+        }
+        if let Some(w) = self
+            .music_gen
+            .settings
+            .as_ref()
+            .and_then(slint::Weak::upgrade)
+        {
+            w.set_elevenlabs_key_set(ev.has_key);
+            w.set_elevenlabs_key_hint(ev.hint.into());
+            if let Some(ok) = ev.op_ok {
+                w.set_elevenlabs_key_error(!ok);
+                if ok {
+                    w.set_elevenlabs_changing(false);
+                }
+            }
         }
         self.gen_refresh();
+        self.fit_generate_window();
     }
 
     /// Recomputes the plan line and whether Generate may start. While a
@@ -207,7 +336,7 @@ impl Inner {
         }
         s.set_can_generate(generate_view::can_generate(
             &s.get_description(),
-            s.get_has_key(),
+            self.music_gen.has_key(),
             &plan,
             self.music_gen.status,
         ));
@@ -219,12 +348,13 @@ impl Inner {
         let vocals = s.get_vocals();
         let model = generate_view::model_at(s.get_model_index());
         drop(s);
-        let Some(key) = self.music_gen.key() else {
-            self.gen_key_changed();
-            return;
-        };
         let plan = Plan::for_show(total_duration(&self.project.clips));
-        if !generate_view::can_generate(&description, true, &plan, self.music_gen.status) {
+        if !generate_view::can_generate(
+            &description,
+            self.music_gen.has_key(),
+            &plan,
+            self.music_gen.status,
+        ) {
             return;
         }
         if let Some(hook) = &self.music_gen.model_hook {
@@ -237,6 +367,7 @@ impl Inner {
             show_ms: plan.lengths_ms.iter().sum(),
         };
         let client = self.music_gen.client.clone();
+        let keys = Arc::clone(&self.music_gen.keys);
         let dir = self.dirs.data.join(clipforge_online::generate::FOLDER);
         let (tx, rx) = crossbeam_channel::unbounded();
         info!(
@@ -247,6 +378,11 @@ impl Inner {
         let handle = self
             .scheduler
             .submit(Priority::Soon, "generate-music", move |ctx| {
+                // The key is read here, never on the UI thread.
+                let Some(key) = read_key(keys.as_ref()) else {
+                    let _ = tx.send(GenEvent::Finished(Err(GenerateError::NoKey)));
+                    return Ok(());
+                };
                 let progress_tx = tx.clone();
                 let result = clipforge_online::generate(
                     &client,
@@ -293,18 +429,12 @@ impl Inner {
 
     /// Called from the timer: job events, the preview's end, and adding.
     pub(super) fn poll_generate(&mut self) {
+        let key_events: Vec<KeyEvent> = self.music_gen.key_events.1.try_iter().collect();
+        for ev in key_events {
+            self.key_known(ev);
+        }
         // Cancelled runs that finished anyway leave nothing behind.
-        self.music_gen.cancelled.retain(|run| {
-            for ev in run.events.try_iter() {
-                if let GenEvent::Finished(result) = ev {
-                    if let Ok(paths) = result {
-                        clipforge_online::remove_files(&paths);
-                    }
-                    return false;
-                }
-            }
-            true
-        });
+        drain_cancelled(&mut self.music_gen.cancelled);
         if let Some(run) = &self.music_gen.run {
             let events: Vec<GenEvent> = run.events.try_iter().collect();
             let count = run.lengths_ms.len();
@@ -369,6 +499,17 @@ impl Inner {
                 }
             }
             Err(GenerateError::Cancelled) => self.set_gen_status(Status::Compose),
+            // The key was removed meanwhile: the window's "API key needed".
+            Err(GenerateError::NoKey) => {
+                self.music_gen.has_key = Some(false);
+                if let Some(s) = self.gen_state() {
+                    s.set_has_key(false);
+                }
+                self.set_gen_status(Status::Compose);
+                if hidden {
+                    self.status_text(|s| s.get_music_failed());
+                }
+            }
             Err(e) => {
                 warn!(error = %e, "music generation failed");
                 if let Some(s) = self.gen_state() {
@@ -463,51 +604,83 @@ impl Inner {
     }
 
     /// Waits until the library read every generated track, then appends
-    /// them in order as ONE `SetMusic` (one undo step).
+    /// them in order as ONE `SetMusic` (one undo step). Tracks the library
+    /// cannot read are removed from it and deleted; if none is left the
+    /// window says so and the project stays as it was.
     fn poll_generated_adds(&mut self) {
         let Some(since) = self.music_gen.adding_since else {
             return;
         };
+        let mut probes = Vec::new();
         let mut refs = Vec::new();
-        let mut waiting = false;
-        let mut failed = 0usize;
+        let mut ids = Vec::new();
         {
             let cat = self.library.catalogue();
             for (path, _) in &self.music_gen.result {
-                match cat.find_by_path(path).ok().flatten() {
-                    Some(record) if record.probe == ProbeState::Done => {
-                        match media_ref_for(&record) {
-                            Some(r) if r.kind == clipforge_core::RefKind::Audio => refs.push(r),
-                            _ => failed += 1,
+                let record = cat.find_by_path(path).ok().flatten();
+                ids.push(record.as_ref().map(|r| r.id));
+                let (probe, media) = match record {
+                    Some(r) if r.probe == ProbeState::Done => match media_ref_for(&r) {
+                        Some(m) if m.kind == clipforge_core::RefKind::Audio => {
+                            (TrackProbe::Ready, Some(m))
                         }
+                        _ => (TrackProbe::Failed, None),
+                    },
+                    Some(r) if matches!(r.probe, ProbeState::Failed(_)) => {
+                        (TrackProbe::Failed, None)
                     }
-                    Some(record) if matches!(record.probe, ProbeState::Failed(_)) => failed += 1,
-                    _ => waiting = true,
-                }
+                    _ => (TrackProbe::Waiting, None),
+                };
+                probes.push(probe);
+                refs.push(media);
             }
         }
-        if waiting && since.elapsed() < ADD_TIMEOUT {
+        let AddDecision::Finish { add, drop } =
+            generate_view::add_decision(&probes, since.elapsed() >= ADD_TIMEOUT)
+        else {
             return;
-        }
-        let added = refs.len();
-        if let Some(cmd) = self.songs_command(refs) {
+        };
+        let added = add.len();
+        let ready: Vec<_> = add.iter().filter_map(|&i| refs[i].clone()).collect();
+        if let Some(cmd) = self.songs_command(ready) {
             self.apply(cmd);
+        }
+        if !drop.is_empty() {
+            warn!(
+                unreadable = drop.len(),
+                "generated tracks could not be read"
+            );
+            let gone: Vec<_> = drop.iter().filter_map(|&i| ids[i]).collect();
+            if let Err(e) = self.library.remove(&gone) {
+                warn!(error = %e, "cannot remove unreadable tracks from the library");
+            }
+            let paths: Vec<PathBuf> = drop
+                .iter()
+                .map(|&i| self.music_gen.result[i].0.clone())
+                .collect();
+            clipforge_online::remove_files(&paths);
         }
         self.music_gen.adding_since = None;
         self.music_gen.result.clear();
         self.sync_gen_tracks();
+        if added == 0 {
+            if let Some(s) = self.gen_state() {
+                s.set_error(generate_view::ERROR_UNREADABLE);
+                s.set_suggestion(SharedString::default());
+            }
+            self.set_gen_status(Status::Failed);
+            return;
+        }
         self.set_gen_status(Status::Compose);
-        if added > 0 {
-            self.close_generate();
+        self.close_generate();
+        if drop.is_empty() {
             self.status_text(|s| {
                 s.set_count(i32::try_from(added).unwrap_or(i32::MAX));
                 s.get_added_songs()
             });
-        }
-        if failed > 0 || waiting {
-            warn!(failed, waiting, "generated tracks could not be read");
+        } else {
             self.status_text(|s| {
-                s.set_count(i32::try_from(failed.max(1)).unwrap_or(i32::MAX));
+                s.set_count(i32::try_from(drop.len()).unwrap_or(i32::MAX));
                 s.get_skipped_items()
             });
         }
@@ -516,8 +689,7 @@ impl Inner {
     /// "Discard": delete the generated files; the project is untouched.
     pub(super) fn generate_discard(&mut self) {
         self.stop_preview();
-        let paths: Vec<PathBuf> = self.music_gen.result.drain(..).map(|(p, _)| p).collect();
-        clipforge_online::remove_files(&paths);
+        discard_files(&mut self.music_gen.result);
         self.sync_gen_tracks();
         self.set_gen_status(Status::Compose);
     }
@@ -529,9 +701,22 @@ impl Inner {
             run.token.cancel();
         }
         if self.music_gen.adding_since.is_none() {
-            let paths: Vec<PathBuf> = self.music_gen.result.drain(..).map(|(p, _)| p).collect();
-            clipforge_online::remove_files(&paths);
+            discard_files(&mut self.music_gen.result);
         }
+    }
+
+    /// Start-up: delete generated tracks the library does not know (a
+    /// crash mid-run, or a result never added). Off the UI thread, idle.
+    pub(super) fn sweep_generated(&self) {
+        let dir = self.dirs.data.join(clipforge_online::generate::FOLDER);
+        let library = Arc::clone(&self.library);
+        self.scheduler
+            .submit(Priority::Idle, "generated-music-sweep", move |_| {
+                sweep_unknown(&dir, &|p| {
+                    library.catalogue().find_by_path(p).ok().flatten().is_some()
+                });
+                Ok(())
+            });
     }
 
     pub(super) fn generate_use_suggestion(&mut self) {
@@ -554,5 +739,79 @@ impl Inner {
 pub(super) fn open_terms() {
     if let Err(e) = clipforge_platform::open_uri(clipforge_online::elevenlabs::TERMS_URL) {
         warn!(error = %e, "cannot open the ElevenLabs terms");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(dir: &std::path::Path, name: &str) -> PathBuf {
+        let p = dir.join(name);
+        std::fs::write(&p, b"audio").unwrap();
+        p
+    }
+
+    fn run() -> (crossbeam_channel::Sender<GenEvent>, Run) {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        (
+            tx,
+            Run {
+                token: CancellationToken::new(),
+                events: rx,
+                lengths_ms: vec![1000],
+            },
+        )
+    }
+
+    #[test]
+    fn discard_deletes_the_files_and_forgets_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut result = vec![
+            (track(dir.path(), "a.mp3"), 1000),
+            (track(dir.path(), "b.mp3"), 1000),
+        ];
+        discard_files(&mut result);
+        assert!(result.is_empty());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn cancelled_runs_are_drained_and_their_late_tracks_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let late = track(dir.path(), "late.mp3");
+        let (still_running_tx, still_running) = run();
+        let (finished_tx, finished) = run();
+        let (_, vanished) = run(); // sender dropped without a result
+        let mut runs = vec![still_running, finished, vanished];
+        finished_tx
+            .send(GenEvent::Progress(Progress::of(1, 2, "")))
+            .unwrap();
+        finished_tx
+            .send(GenEvent::Finished(Ok(vec![late.clone()])))
+            .unwrap();
+        drain_cancelled(&mut runs);
+        assert_eq!(runs.len(), 1, "only the run still going stays");
+        assert!(!late.exists());
+        still_running_tx
+            .send(GenEvent::Finished(Err(GenerateError::Cancelled)))
+            .unwrap();
+        drain_cancelled(&mut runs);
+        assert!(runs.is_empty());
+    }
+
+    #[test]
+    fn sweep_deletes_only_unknown_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let known = track(dir.path(), "added.mp3");
+        let stale = track(dir.path(), "crashed.mp3");
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        let keep = known.clone();
+        sweep_unknown(dir.path(), &move |p| p == keep);
+        assert!(known.exists());
+        assert!(!stale.exists());
+        assert!(dir.path().join("sub").exists());
+        // A missing folder is fine.
+        sweep_unknown(&dir.path().join("missing"), &|_| false);
     }
 }

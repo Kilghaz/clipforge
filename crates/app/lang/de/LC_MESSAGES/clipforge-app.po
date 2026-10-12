@@ -1722,3 +1722,9 @@ msgstr "Der Schlüssel konnte nicht gespeichert oder entfernt werden: Der Schlü
 
 msgid "Get an API key at elevenlabs.io"
 msgstr "API-Schlüssel auf elevenlabs.io holen"
+
+msgid "Cancelling still uses credits for the track in progress."
+msgstr "Auch beim Abbrechen wird Guthaben für das gerade erzeugte Stück verbraucht."
+
+msgid "The generated music could not be read, so nothing was added. Try generating it again."
+msgstr "Die erzeugte Musik konnte nicht gelesen werden, daher wurde nichts hinzugefügt. Versuche es noch einmal."

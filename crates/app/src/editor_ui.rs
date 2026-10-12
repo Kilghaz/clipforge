@@ -44,7 +44,7 @@ mod texts;
 
 use export::ExportRun;
 use files::adopt_fixes;
-pub(crate) use generate::API_KEYS_URL;
+pub(crate) use generate::{API_KEYS_URL, KeyOp};
 use gestures::{TransitionDrag, TrimState};
 
 const AUTOSAVE_DELAY: Duration = Duration::from_secs(3);
@@ -887,16 +887,20 @@ impl EditorController {
         model_id: &str,
         on_model: Rc<dyn Fn(String)>,
     ) {
-        self.inner
-            .borrow_mut()
-            .music_gen
-            .connect(keys, model_id, on_model);
+        let mut i = self.inner.borrow_mut();
+        i.music_gen.connect(keys, model_id, on_model);
+        i.sweep_generated();
     }
 
-    /// Settings saved or removed the API key.
-    pub(crate) fn music_key_changed_handle(&self) -> Rc<dyn Fn()> {
+    /// Settings > Music generation: the window to show the key state in,
+    /// and a handle that reads, saves or removes the key on a job thread.
+    pub(crate) fn connect_key_settings(
+        &self,
+        settings: slint::Weak<crate::ui::SettingsWindow>,
+    ) -> Rc<dyn Fn(generate::KeyOp)> {
+        self.inner.borrow_mut().music_gen.connect_settings(settings);
         let inner = Rc::clone(&self.inner);
-        Rc::new(move || run_or_defer(&inner, Inner::gen_key_changed))
+        Rc::new(move |op| run_or_defer(&inner, move |i| i.key_job(op)))
     }
 
     /// Quitting: stop a running generation, drop an unadded result.

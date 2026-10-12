@@ -47,8 +47,19 @@ generation; result: Add to slideshow (default) + Discard; adding: Close.
 
 ## Behaviour
 
-- Generate runs as a job (`Priority::Soon`); cancel answers at once, the
-  job stops at its next check and deletes what it wrote.
+- Generate runs as a job (`Priority::Soon`); each track's request runs on a
+  detached helper thread, so cancel (and quitting) answers at once; the
+  helper finishes on its own and deletes what it wrote. Cancelling does not
+  refund the track ElevenLabs is composing; a caption next to "Cancel
+  generation" says so.
+- The API key is only ever read or written on job threads (a keychain
+  prompt must not freeze the UI); the window learns "key stored or not"
+  from a one-shot job when it opens or Settings change the key.
+- Add with tracks the library cannot read: the readable ones are added
+  (one command), the others are removed from the library and deleted; if
+  none is readable the window shows an error and nothing is added.
+- On start-up an idle job deletes files in `generated-music` the library
+  does not know (a crash mid-run).
 - Closing the window (Esc, Cmd/Ctrl+W, title bar, Close) never cancels and
   never discards; reopening shows the same state. Finishing while closed
   puts "Your generated music is ready…" (or the failure) in the status line.

@@ -26,7 +26,7 @@ Behaviour decisions: `docs/ux/decisions/generate-music.md`
 | form | labelled fields | `Section`s, `LineEdit`, `Switch`, `ComboBox` | ✅ | `generate` |
 | plan line | system status before acting | track count, length, total | ✅ | `generate` |
 | privacy note + link | | caption + "ElevenLabs music terms" | ✅ | `generate` |
-| progress | percent, stop | `ProgressIndicator`, "Generating track 2 of 3… 42 %", Cancel generation | ✅ | `generate-running` |
+| progress | percent, stop | `ProgressIndicator`, "Generating track 2 of 3… 42 %", Cancel generation, caption that cancelling still uses credits for the track in progress | ✅ | `generate-running` |
 | result | | `PreviewTrackRow` per track | ✅ | `generate-result` |
 | error | what, why, next step | icon + message per cause, suggestion + "Use suggestion", "Your slideshow was not changed." | ✅ | `generate-error` |
 | button row | fixed at the bottom, platform order | `DialogButtons` | ✅ | all scenes |
@@ -39,7 +39,7 @@ Behaviour decisions: `docs/ux/decisions/generate-music.md`
 | running | progress, stop | form disabled; Close + Cancel generation | ✅ | `generate-running` |
 | result | | Add to slideshow (default) + Discard | ✅ | `generate-result` |
 | failed | | form usable again, text kept | ✅ | `generate-error` |
-| adding | | indeterminate progress, Close | ✅ | code |
+| adding | | indeterminate progress, Close; unreadable tracks are removed, none readable → error "could not be read, nothing was added" | ✅ | `generate_view::add_decision` tests |
 | closed while running | status stays visible | status line when it finishes; reopening shows the state | ✅ | manual-checks #18 |
 
 ## Metrics
