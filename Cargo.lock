@@ -794,6 +794,7 @@ dependencies = [
  "clipforge-jobs",
  "clipforge-library",
  "clipforge-media",
+ "clipforge-online",
  "clipforge-platform",
  "clipforge-render",
  "cpal",

@@ -16,6 +16,7 @@ mod editor_ui;
 mod editor_view;
 mod export_view;
 mod format;
+mod generate_view;
 mod language;
 mod library_ui;
 mod library_view;
@@ -238,7 +239,10 @@ fn main() -> Result<()> {
     library.rescan_watched();
     library.watch();
     // Settings > Watched folders: the list is read each time it opens.
+    // `settings_opened` is filled later by parts that need the same moment.
+    let settings_opened: SettingsHook = Rc::new(RefCell::new(None));
     {
+        let opened = Rc::clone(&settings_opened);
         let refresh: Rc<dyn Fn()> = {
             let weak = settings_window.as_weak();
             let library = Arc::clone(&library);
@@ -270,6 +274,10 @@ fn main() -> Result<()> {
         let main = window.as_weak();
         window.global::<ui::Shell>().on_open_settings(move || {
             refresh();
+            let hook = opened.borrow().clone();
+            if let Some(hook) = hook {
+                hook();
+            }
             if let Some(w) = weak.upgrade() {
                 if let Err(e) = w.show() {
                     warn!(error = %e, "cannot show the settings window");
@@ -315,6 +323,33 @@ fn main() -> Result<()> {
     );
     editor_controller.connect_used(library_controller.used_handle());
     editor_controller.init_snapping(current.borrow().snap_texts);
+    // "Generate music" (#18, ADR-0019): the API key lives in the OS
+    // keychain; settings remember only the model.
+    let keys: Arc<dyn clipforge_platform::SecretStore> =
+        Arc::new(clipforge_platform::OsKeychain::elevenlabs_key());
+    {
+        let current = Rc::clone(&current);
+        let store = store.clone();
+        let model = current.borrow().music_model.clone();
+        editor_controller.connect_music_generation(
+            Arc::clone(&keys),
+            &model,
+            Rc::new(move |id| {
+                if current.borrow().music_model != id {
+                    current.borrow_mut().music_model = id;
+                    if let Err(e) = store.save(&current.borrow()) {
+                        warn!(error = %e, "could not save settings");
+                    }
+                }
+            }),
+        );
+    }
+    elevenlabs_settings(
+        &settings_window,
+        &settings_opened,
+        keys,
+        editor_controller.music_key_changed_handle(),
+    );
     {
         let current = Rc::clone(&current);
         let store = store.clone();
@@ -362,8 +397,82 @@ fn main() -> Result<()> {
     slint::run_event_loop()?;
     let _ = window.hide();
     editor_controller.flush_autosave();
+    editor_controller.shutdown_music_generation();
     marker.release();
     drop(library_controller);
     drop(editor_controller);
     Ok(())
+}
+
+/// Runs when the Settings window opens.
+type SettingsHook = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+
+/// Settings > Music generation: enter, change or remove the ElevenLabs API
+/// key. The page learns only whether a key is set and its last characters.
+fn elevenlabs_settings(
+    settings_window: &ui::SettingsWindow,
+    on_open: &SettingsHook,
+    keys: Arc<dyn clipforge_platform::SecretStore>,
+    changed: Rc<dyn Fn()>,
+) {
+    let show: Rc<dyn Fn(Option<bool>)> = {
+        let weak = settings_window.as_weak();
+        let keys = Arc::clone(&keys);
+        // `Some(ok)` after a save or remove: show whether the keychain took it.
+        Rc::new(move |result| {
+            let Some(w) = weak.upgrade() else { return };
+            let key = keys.get().unwrap_or_else(|e| {
+                warn!(error = %e, "cannot read the ElevenLabs key");
+                None
+            });
+            w.set_elevenlabs_key_set(key.is_some());
+            w.set_elevenlabs_key_hint(
+                key.as_deref()
+                    .map(generate_view::key_hint)
+                    .unwrap_or_default()
+                    .into(),
+            );
+            if let Some(ok) = result {
+                w.set_elevenlabs_key_error(!ok);
+                if ok {
+                    w.set_elevenlabs_changing(false);
+                }
+            }
+        })
+    };
+    {
+        let keys = Arc::clone(&keys);
+        let show = Rc::clone(&show);
+        let changed = Rc::clone(&changed);
+        settings_window.on_save_elevenlabs_key(move |input| {
+            let Some(key) = generate_view::normalize_key(&input) else {
+                return;
+            };
+            let ok = keys
+                .set(&key)
+                .inspect_err(|e| warn!(error = %e, "cannot store the ElevenLabs key"))
+                .is_ok();
+            show(Some(ok));
+            changed();
+        });
+    }
+    {
+        let show = Rc::clone(&show);
+        settings_window.on_remove_elevenlabs_key(move || {
+            let ok = keys
+                .delete()
+                .inspect_err(|e| warn!(error = %e, "cannot remove the ElevenLabs key"))
+                .is_ok();
+            show(Some(ok));
+            changed();
+        });
+    }
+    settings_window.on_open_elevenlabs_keys(|| {
+        if let Err(e) = clipforge_platform::open_uri(editor_ui::API_KEYS_URL) {
+            warn!(error = %e, "cannot open the ElevenLabs website");
+        }
+    });
+    // Read the key state when Settings opens, not at start-up: the
+    // keychain may ask the user for permission.
+    *on_open.borrow_mut() = Some(Rc::new(move || show(None)));
 }

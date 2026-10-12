@@ -255,27 +255,42 @@ impl AudioOutput {
     }
 
     fn start_feeder(&mut self, factory: ReaderFactory, project: Project, from: Ticks) {
+        self.start_source(move |fill| {
+            let mut mixer = Mixer::new(&project, &factory, from);
+            fill(&mut |buf| mixer.fill(buf));
+        });
+    }
+
+    /// Feeds the ring from `source` on a new feeder thread. `source` gets a
+    /// function that pumps a sample source (`read` returns 0 at the end).
+    fn start_source(
+        &mut self,
+        source: impl FnOnce(&mut dyn FnMut(&mut dyn FnMut(&mut [f32]) -> usize)) + Send + 'static,
+    ) {
         self.stop_feeder();
         let stop = Arc::new(AtomicBool::new(false));
         self.feeder_stop = Arc::clone(&stop);
         let ring = Arc::clone(&self.ring);
         self.feeder = std::thread::Builder::new()
             .name("clipforge-audio-feed".into())
-            .spawn(move || feed_loop(&stop, &ring, &factory, &project, from))
+            .spawn(move || source(&mut |read| feed_loop(&stop, &ring, read)))
             .ok();
+    }
+
+    /// Whether the feeder still runs or samples wait in the ring.
+    fn busy(&self) -> bool {
+        let fed = self.feeder.as_ref().is_some_and(|t| !t.is_finished());
+        fed || self.ring.lock().is_ok_and(|r| !r.is_empty())
     }
 }
 
-/// Mixes the timeline from `from` into the ring, staying at most
-/// `RING_FRAMES` ahead of the output.
+/// Pumps `read` (the timeline mix, or one file) into the ring, staying at
+/// most `RING_FRAMES` ahead of the output.
 fn feed_loop(
     stop: &AtomicBool,
     ring: &Mutex<VecDeque<f32>>,
-    factory: &ReaderFactory,
-    project: &Project,
-    from: Ticks,
+    read: &mut dyn FnMut(&mut [f32]) -> usize,
 ) {
-    let mut mixer = Mixer::new(project, factory, from);
     let mut buf = vec![0.0f32; 2048 * AUDIO_CHANNELS];
     loop {
         if stop.load(Ordering::SeqCst) {
@@ -292,7 +307,7 @@ fn feed_loop(
             continue;
         }
         let want = room.min(2048) * AUDIO_CHANNELS;
-        let n = mixer.fill(&mut buf[..want]);
+        let n = read(&mut buf[..want]);
         if n == 0 {
             return;
         }
@@ -421,6 +436,42 @@ impl Player {
                 .collect();
             out.start_feeder(ReaderFactory { cli, paths }, project.clone(), from);
         }
+    }
+
+    /// Plays one audio file from its start (the "Generate music" preview);
+    /// replaces whatever plays. `false` if there is no ffmpeg or no output.
+    pub(crate) fn play_file(&self, path: &std::path::Path) -> bool {
+        let Some(cli) = self.cli.clone() else {
+            return false;
+        };
+        let Ok(mut audio) = self.audio.lock() else {
+            return false;
+        };
+        if audio.is_none() && !self.audio_failed.load(Ordering::SeqCst) {
+            *audio = AudioOutput::open();
+            if audio.is_none() {
+                warn!("no audio output device");
+                self.audio_failed.store(true, Ordering::SeqCst);
+            }
+        }
+        let Some(out) = audio.as_mut() else {
+            return false;
+        };
+        let path = path.to_path_buf();
+        out.start_source(
+            move |fill| match AudioReader::open(&cli, &path, Ticks::ZERO) {
+                Ok(mut reader) => fill(&mut |buf| reader.read(buf).unwrap_or(0)),
+                Err(e) => warn!(error = %e, "cannot play the generated track"),
+            },
+        );
+        true
+    }
+
+    /// Whether audio is still playing (a file preview ends by itself).
+    pub(crate) fn audio_busy(&self) -> bool {
+        self.audio
+            .lock()
+            .is_ok_and(|a| a.as_ref().is_some_and(AudioOutput::busy))
     }
 
     pub(crate) fn stop_audio(&self) {
