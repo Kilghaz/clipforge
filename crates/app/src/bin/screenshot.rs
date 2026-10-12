@@ -757,7 +757,13 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             editor.set_text_color_index(0);
             editor.set_text_shadow(true);
             editor.set_text_duration(4.0);
-            editor.set_text_enter_index(10);
+            // A letter motion in, open in the inspector with the exit.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+            editor
+                .set_text_enter_index(clipforge_core::text::TextMotion::Typewriter.index() as i32);
+            let sections = app.global::<ui::InspectorSections>();
+            sections.set_enter(true);
+            sections.set_exit(true);
             editor.set_text_enter_seconds(0.8);
             editor.set_text_exit_index(1);
             editor.set_text_exit_seconds(0.5);

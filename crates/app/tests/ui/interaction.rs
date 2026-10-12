@@ -1319,3 +1319,22 @@ fn a_right_click_on_a_collage_card_reports_the_point() {
     );
     assert!(y > 3.0, "y {y} is inside the picture area");
 }
+
+/// The "Animation in" / "Animation out" pickers list every text motion,
+/// in `TextMotion::ALL` order (the index is the motion).
+#[test]
+fn text_motion_pickers_list_every_motion_in_order() {
+    let w = window();
+    let names = w.global::<ui::TextMotions>().get_names();
+    assert_eq!(
+        names.row_count(),
+        clipforge_core::text::TextMotion::ALL.len()
+    );
+    let name = |i: usize| names.row_data(i).unwrap_or_default();
+    assert_eq!(name(0), "None");
+    assert_eq!(name(10), "Zoom", "the motions from before keep their index");
+    let typewriter = clipforge_core::text::TextMotion::Typewriter.index();
+    assert_eq!(name(typewriter), "Typewriter");
+    let last = clipforge_core::text::TextMotion::LineByLine.index();
+    assert_eq!(name(last), "Line by line");
+}

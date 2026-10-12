@@ -1543,3 +1543,45 @@ msgstr "Einrasten"
 
 msgid "Snap texts to photos and videos (S)"
 msgstr "Texte an Fotos und Videos einrasten (S)"
+
+msgid "Pop"
+msgstr "Aufploppen"
+
+msgid "Bounce"
+msgstr "Hüpfen"
+
+msgid "Drop"
+msgstr "Fallen"
+
+msgid "Rise"
+msgstr "Aufsteigen"
+
+msgid "Spin"
+msgstr "Drehen"
+
+msgid "Stretch"
+msgstr "Dehnen"
+
+msgid "Blur"
+msgstr "Unschärfe"
+
+msgid "Flicker"
+msgstr "Flackern"
+
+msgid "Glitch"
+msgstr "Glitch"
+
+msgid "Typewriter"
+msgstr "Schreibmaschine"
+
+msgid "Letter by letter"
+msgstr "Buchstabe für Buchstabe"
+
+msgid "Letter pop"
+msgstr "Buchstaben aufploppen"
+
+msgid "Word by word"
+msgstr "Wort für Wort"
+
+msgid "Line by line"
+msgstr "Zeile für Zeile"

@@ -551,6 +551,13 @@ Things CI cannot verify. Run before tagging a milestone.
 
 - [ ] Off-centre focus in a tall collage cell and in a Fill frame clip: card and inspector slot crop around the subject; a Fit inside clip shows bars. A single clip rotated by 90° shows turned on its timeline card (only visible in the running app), and keeps the subject. Collage cells only take the library rotation: a picture rotated in the library shows turned in its collage cell and in the inspector's collage slot. Change focus, framing or rotation: the cards update at once. Zoom in and out of a long show: stays smooth.
 
+### Text animations (#16)
+
+- [ ] Inspector "Animation in" and "Animation out" list None … Zoom as before, then Zoom out, Pop, Bounce, Drop, Rise, Spin, Stretch, Blur, Flicker, Glitch, then Typewriter, Letter by letter, Letter pop, Word by word, Line by line; the list scrolls and arrow keys walk it. German labels in German.
+- [ ] Each new animation as entrance and as exit on a two-line text with and without a box: scrubbing and playing show the motion; the exit plays the entrance backwards (Typewriter erases from the end); the duration slider changes its length; a boxed text keeps its box whole while letters / words / lines move.
+- [ ] Export a short show with several new animations (once on a GPU machine, once with `CLIPFORGE_RENDERER=cpu`): the video shows the same motions at the same moments as the preview.
+- [ ] A project saved before the change opens with every text moving as before.
+
 ### Releases (#13, after the merge to main)
 
 - [ ] The first push to main after the merge creates the pre-release `v0.2.0` with four assets: `.dmg`, `.exe`, `THIRD_PARTY_LICENSES.html`, `SHA256SUMS.txt`.
