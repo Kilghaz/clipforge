@@ -1,15 +1,23 @@
 //! The music generation job: compose the tracks for a show one after the
 //! other and write them to disk.
 //!
-//! Run it inside a [`clipforge_jobs::Scheduler`] job: it observes the
-//! [`CancellationToken`] between tracks and while reading each response, and
-//! reports [`Progress`] in thousandths of the whole run (per track, and
-//! within a track while its audio arrives). Files are removed again on
-//! cancel or error, so a failed run leaves nothing behind.
+//! Run it inside a [`clipforge_jobs::Scheduler`] job. Each track's request
+//! runs on its own short-lived helper thread, because composing blocks for
+//! minutes before the first byte: the job waits for the helper and checks
+//! the [`CancellationToken`] several times a second, so a cancel (or quitting
+//! the app) returns at once and never holds a scheduler worker. An abandoned
+//! helper finishes on its own and deletes what it wrote; its result is never
+//! handed out. [`Progress`] is reported in thousandths of the whole run (per
+//! track, and within a track while its audio arrives). Files are removed
+//! again on cancel or error, so a failed run leaves nothing behind.
 
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 
 use clipforge_jobs::{CancellationToken, Progress};
 
@@ -24,6 +32,8 @@ pub const FOLDER: &str = "generated-music";
 const MAX_TRACK_BYTES: u64 = 100 * 1024 * 1024;
 /// Progress units per track.
 const UNITS: u64 = 1000;
+/// How often the job looks at the cancellation token while a helper works.
+const CANCEL_POLL: Duration = Duration::from_millis(100);
 
 /// What to generate for a show.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +58,10 @@ pub enum GenerateError {
     /// The show is empty, so there is nothing to generate.
     #[error("nothing to generate")]
     Empty,
+    /// No API key is stored (found out on the job thread, where the key is
+    /// read; the keychain must not be touched on the UI thread).
+    #[error("no API key")]
+    NoKey,
 }
 
 /// Composes all tracks for `request` into `out_dir` and returns their paths
@@ -79,12 +93,9 @@ pub fn generate(
                 model: request.model,
                 instrumental: request.instrumental,
             };
-            let response = client.compose(api_key, &track)?;
-            check(token)?;
             let path = out_dir.join(file_name(&request.prompt, &run[..8], i, lengths.len()));
-            written.push(path.clone());
-            let size = response.content_length;
-            save(response.body, &path, token, &mut |bytes| {
+            let helper = Helper::start(client.clone(), api_key, track, path.clone(), token)?;
+            helper.wait(token, &mut |bytes, size| {
                 if let Some(size) = size.filter(|s| *s > 0) {
                     progress(Progress::of(
                         base + bytes.min(size) * UNITS / size,
@@ -93,7 +104,9 @@ pub fn generate(
                     ));
                 }
             })?;
+            written.push(path);
         }
+        check(token)?;
         progress(Progress::of(total, total, ""));
         Ok(())
     })();
@@ -144,6 +157,117 @@ pub fn remove_files(paths: &[PathBuf]) {
         {
             tracing::warn!("could not remove {}: {e}", path.display());
         }
+    }
+}
+
+enum Msg {
+    /// Bytes saved so far and the announced size.
+    Bytes(u64, Option<u64>),
+    Done(Result<(), GenerateError>),
+}
+
+/// One track composed and saved on a detached thread.
+struct Helper {
+    events: Receiver<Msg>,
+    /// Set by the job when it stops waiting; read by the helper under the
+    /// same lock before it reports, so exactly one side owns the file.
+    abandoned: Arc<Mutex<bool>>,
+    path: PathBuf,
+}
+
+impl Helper {
+    fn start(
+        client: Client,
+        api_key: &str,
+        track: MusicRequest,
+        path: PathBuf,
+        token: &CancellationToken,
+    ) -> Result<Helper, GenerateError> {
+        let (tx, events) = crossbeam_channel::unbounded();
+        let abandoned = Arc::new(Mutex::new(false));
+        let key = api_key.to_owned();
+        let token = token.clone();
+        let flag = Arc::clone(&abandoned);
+        let file = path.clone();
+        std::thread::Builder::new()
+            .name("clipforge-compose".into())
+            .spawn(move || compose_and_save(&client, &key, &track, &file, &token, &tx, &flag))
+            .map_err(|e| GenerateError::Write(e.to_string()))?;
+        Ok(Helper {
+            events,
+            abandoned,
+            path,
+        })
+    }
+
+    /// Waits for the helper; on cancel returns at once and leaves the file
+    /// to the helper (or deletes one it already reported).
+    fn wait(
+        self,
+        token: &CancellationToken,
+        on_bytes: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<(), GenerateError> {
+        loop {
+            if token.is_cancelled() {
+                self.abandon();
+                return Err(GenerateError::Cancelled);
+            }
+            match self.events.recv_timeout(CANCEL_POLL) {
+                Ok(Msg::Bytes(bytes, size)) => on_bytes(bytes, size),
+                Ok(Msg::Done(result)) => return result,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    remove_files(std::slice::from_ref(&self.path));
+                    return Err(MusicError::Service {
+                        status: 0,
+                        message: "compose helper ended".into(),
+                    }
+                    .into());
+                }
+            }
+        }
+    }
+
+    fn abandon(&self) {
+        let mut abandoned = self
+            .abandoned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *abandoned = true;
+        // A result reported before we let go: its file is ours to delete.
+        for msg in self.events.try_iter() {
+            if let Msg::Done(Ok(())) = msg {
+                remove_files(std::slice::from_ref(&self.path));
+            }
+        }
+    }
+}
+
+fn compose_and_save(
+    client: &Client,
+    key: &str,
+    track: &MusicRequest,
+    path: &Path,
+    token: &CancellationToken,
+    tx: &Sender<Msg>,
+    abandoned: &Mutex<bool>,
+) {
+    let result = client
+        .compose(key, track)
+        .map_err(GenerateError::from)
+        .and_then(|response| {
+            check(token)?;
+            let size = response.content_length;
+            save(response.body, path, token, &mut |bytes| {
+                let _ = tx.send(Msg::Bytes(bytes, size));
+            })
+        });
+    let abandoned = abandoned.lock().unwrap_or_else(PoisonError::into_inner);
+    if result.is_err() || *abandoned {
+        remove_files(&[path.to_path_buf()]);
+    }
+    if !*abandoned {
+        let _ = tx.send(Msg::Done(result));
     }
 }
 
@@ -347,6 +471,120 @@ mod tests {
         .unwrap_err();
         assert_eq!(err, GenerateError::Empty);
         assert!(s.lengths.lock().unwrap().is_empty());
+    }
+
+    /// Waits up to 3 s for an abandoned helper to clean up.
+    fn eventually_empty(dir: &Path) -> bool {
+        for _ in 0..300 {
+            if files_in(dir) == 0 {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        false
+    }
+
+    /// Blocks every POST until the test releases it, like a track that
+    /// takes minutes to compose.
+    #[derive(Debug)]
+    struct Blocking {
+        release: Mutex<Option<crossbeam_channel::Receiver<()>>>,
+    }
+
+    impl Transport for Blocking {
+        fn post(&self, _: &str, _: &str, _: Vec<u8>) -> Result<Response, String> {
+            let rx = self.release.lock().unwrap().take().unwrap();
+            let _ = rx.recv();
+            Ok(Response {
+                status: 200,
+                content_length: Some(5),
+                body: Box::new(Cursor::new(b"audio".to_vec())),
+            })
+        }
+    }
+
+    #[test]
+    fn cancel_returns_at_once_while_a_track_is_still_composing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (release, gate) = crossbeam_channel::bounded(1);
+        let client = Client::new(Arc::new(Blocking {
+            release: Mutex::new(Some(gate)),
+        }));
+        let token = CancellationToken::new();
+        let canceller = token.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            canceller.cancel();
+        });
+        let started = std::time::Instant::now();
+        let err = generate(
+            &client,
+            "k",
+            &request(60_000),
+            dir.path(),
+            &token,
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(err, GenerateError::Cancelled);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        // The helper finishes later and must not leave its track behind.
+        release.send(()).unwrap();
+        assert!(eventually_empty(dir.path()));
+    }
+
+    /// A body that cancels the run after its first chunk.
+    struct CancelAfterFirstChunk {
+        token: CancellationToken,
+        sent: bool,
+    }
+
+    impl Read for CancelAfterFirstChunk {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.sent {
+                self.token.cancel();
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                buf[0] = 1;
+                return Ok(1);
+            }
+            self.sent = true;
+            buf[..4].copy_from_slice(b"ID3x");
+            Ok(4)
+        }
+    }
+
+    #[derive(Debug)]
+    struct Chunked(CancellationToken);
+
+    impl Transport for Chunked {
+        fn post(&self, _: &str, _: &str, _: Vec<u8>) -> Result<Response, String> {
+            Ok(Response {
+                status: 200,
+                content_length: None,
+                body: Box::new(CancelAfterFirstChunk {
+                    token: self.0.clone(),
+                    sent: false,
+                }),
+            })
+        }
+    }
+
+    #[test]
+    fn cancel_while_saving_leaves_no_partial_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let token = CancellationToken::new();
+        let client = Client::new(Arc::new(Chunked(token.clone())));
+        let err = generate(
+            &client,
+            "k",
+            &request(60_000),
+            dir.path(),
+            &token,
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(err, GenerateError::Cancelled);
+        assert!(eventually_empty(dir.path()));
     }
 
     #[test]

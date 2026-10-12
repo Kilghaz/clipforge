@@ -124,7 +124,9 @@ pub(crate) fn model_at(index: i32) -> Model {
 /// Which message the window shows for an error (`GenerateState.error`):
 /// 1 invalid key, 2 no network, 3 quota used up, 4 plan or key without music,
 /// 5 busy, 6 description rejected, 7 request not accepted, 8 service error,
-/// 9 could not save, 10 the slideshow is empty. 0 is no error (cancelled).
+/// 9 could not save, 10 the slideshow is empty, 11 no key stored (the window
+/// shows its "API key needed" state), 12 the generated music could not be
+/// read (nothing added). 0 is no error (cancelled).
 #[must_use]
 pub(crate) fn error_code(error: &GenerateError) -> i32 {
     match error {
@@ -141,6 +143,7 @@ pub(crate) fn error_code(error: &GenerateError) -> i32 {
         },
         GenerateError::Write(_) => 9,
         GenerateError::Empty => 10,
+        GenerateError::NoKey => 11,
     }
 }
 
@@ -253,9 +256,10 @@ mod tests {
             }),
             GenerateError::Write(String::new()),
             GenerateError::Empty,
+            GenerateError::NoKey,
         ];
         let codes: Vec<i32> = errors.iter().map(error_code).collect();
-        assert_eq!(codes, (1..=10).collect::<Vec<_>>());
+        assert_eq!(codes, (1..=11).collect::<Vec<_>>());
         assert_eq!(error_code(&GenerateError::Cancelled), 0);
     }
 
