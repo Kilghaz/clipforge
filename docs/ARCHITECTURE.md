@@ -6,7 +6,7 @@ Redrawn from the code after each milestone. Last update: collages and focus poin
 
 | Crate | Purpose | Key types today |
 |---|---|---|
-| `clipforge-core` | Model, commands, undo, time | `Project`, `Clip` (photo / video / colour card / collage), `Collage` (`CollageLayout`, `CollageSpacing`, `arrange`), `Focus` (`crop_window`), `TextItem` (text track), `TransitionKind`, `Motion`, `Music` (`Song`, `song_spans`, `MusicEnvelope`), `Command`, `History` (with merge groups), `shuffle`, `timeline::{placements, frame_at, opening_overlap, entry_overlap}`, `Ticks`, `FrameRate` |
+| `clipforge-core` | Model, commands, undo, time | `Project`, `Clip` (photo / video / colour card / collage), `Collage` (`CollageLayout`, `CollageSpacing`, `arrange`), `Focus` (`crop_window`), `TextItem` (text track), `text_preset` (gallery blocks), `TransitionKind`, `Motion`, `Music` (`Song`, `song_spans`, `MusicEnvelope`), `Command`, `History` (with merge groups), `shuffle`, `timeline::{placements, frame_at, opening_overlap, entry_overlap}`, `Ticks`, `FrameRate` |
 | `clipforge-media` | Probing, stills, streaming decode | `MediaInfo`, `Prober`, `StillDecoder`, `ImageBackend`, `FfmpegCli` (+`frame_at`), `VideoReader`, `AudioReader`, `Backends` |
 | `clipforge-library` | Catalogue, cache, import jobs | `Catalogue`, `Query`, `MediaRecord`, `ThumbCache`, `Library`, `LibraryEvent` |
 | `clipforge-render` | GPU compositor (wgpu) with CPU fallback (ADR-0010), caption text | `FrameRenderer` (`render`, `render_hlg`), `best_renderer`, `GpuCompositor`, `colour` (transfer functions, tone map), `Frame16`, `Compositor`, `text::TextRenderer`, `text_motion::{text_draw, TextDraw}`, `draw::draw`, `transition::apply`, `Frame`, `SourceProvider`, `layout::{place, picture_rect, cell_rect}`, `RenderQuality` |
@@ -25,10 +25,11 @@ window.
 
 | Controller | Parts |
 |---|---|
-| `editor_ui` | the controller, commands and sync; `gestures` (trim, transition drag, clip press / drag), `texts`, `music_titles`, `collage`, `files` (projects, autosave, project settings window), `export` (export window and job) |
+| `editor_ui` | the controller, commands and sync; `gestures` (trim, transition drag, clip press / drag), `texts`, `gallery` (text block gallery: tile pictures, add, drag, apply), `music_titles`, `collage`, `files` (projects, autosave, project settings window), `export` (export window and job) |
 | `editor_view` | timeline geometry, selection, media references; `collage` (make, fill, split, cell geometry) |
 | `library_ui` | the controller, grid sync and library events; `selection` (keyboard, marquee, drag and drop), `organise` (folders, tags, fixes), `focus` (focus point window) |
 | `library_view` | grid geometry, navigation, focus point geometry |
+| `text_gallery` | pure gallery logic (block → text, drop target, restyle targets, preview loop); `tiles` (tile pictures on a worker thread) |
 
 ## Dependency graph
 
@@ -235,6 +236,9 @@ render::text::TextRenderer (parley + swash, six bundled OFL fonts, no system fon
       line bands split at letters (TextImage.lines), staggered over the animation
    both compositors draw the text track over the finished frame (after transitions)
 app: TextLane (time), TextOverlay (WYSIWYG on the preview), text_view (pure gestures)
+core::text_preset::presets() → TextPreset (gallery block: look, place, motion, length; no IO)
+   preset.text(wording, start) → independent TextItem; preset.apply_to(item) keeps wording and timing
+app: TextGalleryPage (Texts tab), text_gallery (pure), editor_ui::gallery (InsertTexts / SetTexts)
 ```
 
 Commands: `SetMusic` (songs and settings in one), `InsertTexts`,

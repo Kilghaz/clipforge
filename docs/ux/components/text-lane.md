@@ -29,6 +29,7 @@ Gallery rows: "TextLane (28 px rows): texts, a selected one, overlaps stacked in
 |---|---|---|---|---|
 | default / hover / selected | selection ring (DESIGN §3) | tint steps + 2 px `selection` border | ✅ | gallery |
 | dragging | live | block and preview follow; committed on release | ✅ | manual-checks M5 |
+| drop target (gallery block over a text) | NN/G drag and drop: highlight the target | `drop-target` tint + 2 px accent border on every text the drop restyles | ✅ | gallery ("July 2024"), manual-checks "Text gallery (#16)" |
 
 ## Behaviour and keyboard
 

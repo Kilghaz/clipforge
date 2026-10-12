@@ -558,6 +558,18 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] Export a short show with several new animations (once on a GPU machine, once with `CLIPFORGE_RENDERER=cpu`): the video shows the same motions at the same moments as the preview.
 - [ ] A project saved before the change opens with every text moving as before.
 
+### Text gallery (#16)
+
+- [ ] Library pane: Media and Texts tabs in the header; Tab reaches them, ← / → switch; the Media tab keeps its scroll position and selection after a round trip.
+- [ ] Texts tab: 19 blocks under Titles, Captions, Lower thirds, Credits, Effects; the stills appear within a moment; the names and sample wording follow the language (switch to German in Settings while the tab is open).
+- [ ] Pointing at a tile plays its entrance, a hold and its exit in a loop; leaving it shows the still again; with the keyboard the selected tile plays while the grid has the focus. The app stays fluent while a tile plays.
+- [ ] Double-click and Enter add the block at the playhead in a free lane, selected, with its look, place, animations and length; Cmd/Ctrl+Z removes it in one step.
+- [ ] Drag a block onto empty timeline space: the ghost turns accent and says "Add text"; the text lands at the pointer's time (snapping to clip edges when snapping is on) in the lane under the pointer if free, else in a free lane; one undo removes it. Dropping outside the timeline or pressing Esc during the drag does nothing.
+- [ ] Drag a block over an unselected text: only that text is outlined, the ghost says "Apply to 1 text"; dropping restyles it and keeps its wording, start, length and lane. Over a selected text: every selected text is outlined and restyled. One undo step each.
+- [ ] Select texts, select a block, "Apply to N texts" restyles them all in one undo step; without a selected text or block the button is disabled and reads "Apply to selection".
+- [ ] Edit a text added from the gallery (move, retype, restyle, change motion): the gallery tile does not change.
+- [ ] Narrow pane (280 px) and German: two columns, the footer button fits, the hint wraps.
+
 ### Releases (#13, after the merge to main)
 
 - [ ] The first push to main after the merge creates the pre-release `v0.2.0` with four assets: `.dmg`, `.exe`, `THIRD_PARTY_LICENSES.html`, `SHA256SUMS.txt`.

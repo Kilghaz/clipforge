@@ -95,6 +95,16 @@ first, so they edit text in a text field and clips on the timeline.
 | F2 (folder focused) | Rename the folder (Enter keeps, Esc cancels) | M8+ |
 | Delete (folder focused) | Delete the folder; its items move up a level | M8+ |
 
+## Library pane: Texts tab (text gallery)
+
+| Key | Action | Since |
+|---|---|---|
+| ← / →, Home / End (tabs focused) | Switch between Media and Texts | #16 |
+| ← → ↑ ↓, Home / End (blocks focused) | Move the selection between blocks (↑ ↓ a row of the grid) | #16 |
+| Enter, double-click | Add the selected block at the playhead in the first free text lane (one undo step) | #16 |
+| Esc | Cancel a drag of a block; else clear the gallery selection | #16 |
+| Drag a block onto the timeline | Add it where it is dropped; dropped on a text: restyle that text (or the whole selection when the text is selected) | #16 |
+
 ## Controls
 
 | Key | Action | Since |
