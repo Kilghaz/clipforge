@@ -640,105 +640,128 @@ impl GpuCompositor {
             }
             None => wgpu::LoadOp::Load,
         };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("compose"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(if hdr {
-            &self.pipeline_hdr
-        } else {
-            &self.pipeline
-        });
-        for paint in paints {
-            if *slot >= SLOTS {
-                tracing::warn!("too many draws in one frame; skipping");
-                return;
-            }
-            let (bind_group, uniform, scissor) = match *paint {
-                Paint::Texture {
-                    bind_group,
-                    dst,
-                    rotate,
-                    alpha,
-                    scissor,
-                    sdr,
-                } => (
-                    bind_group,
-                    quad(dst, size.0, size.1, rotate, alpha, None, hdr && sdr),
-                    scissor,
-                ),
-                Paint::Piece {
-                    bind_group,
-                    dst,
-                    uv,
-                    rotation,
-                    alpha,
-                    scissor,
-                } => {
-                    let mut u = quad(dst, size.0, size.1, Quarter::None, alpha, None, hdr);
-                    u.uv = uv;
-                    if rotation != 0.0 {
-                        #[allow(clippy::cast_possible_truncation)]
-                        let (sin, cos) = (rotation.sin() as f32, rotation.cos() as f32);
-                        u.xf[0] = cos;
-                        u.xf[1] = sin;
+        // The uniform ring holds `SLOTS` draws per submit: when it is full,
+        // the pass ends, the work so far is submitted (its uniform writes
+        // apply before it runs), and a new pass goes on from slot 0 on top
+        // of what is drawn (as the mips do).
+        let mut load = load;
+        let mut start = 0;
+        loop {
+            let mut resume = None;
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("compose"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: target,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(if hdr {
+                    &self.pipeline_hdr
+                } else {
+                    &self.pipeline
+                });
+                for (i, paint) in paints.iter().enumerate().skip(start) {
+                    if *slot >= SLOTS {
+                        resume = Some(i);
+                        break;
                     }
-                    (bind_group, u, scissor)
-                }
-                Paint::Fill {
-                    bind_group,
-                    dst,
-                    rgb,
-                    alpha,
-                    scissor,
-                } => (
-                    bind_group,
-                    quad(dst, size.0, size.1, Quarter::None, alpha, Some(rgb), hdr),
-                    scissor,
-                ),
-                Paint::Solid { rgb, alpha } => {
-                    let Some(white) = self.white.as_ref() else {
-                        continue;
+                    let (bind_group, uniform, scissor) = match *paint {
+                        Paint::Texture {
+                            bind_group,
+                            dst,
+                            rotate,
+                            alpha,
+                            scissor,
+                            sdr,
+                        } => (
+                            bind_group,
+                            quad(dst, size.0, size.1, rotate, alpha, None, hdr && sdr),
+                            scissor,
+                        ),
+                        Paint::Piece {
+                            bind_group,
+                            dst,
+                            uv,
+                            rotation,
+                            alpha,
+                            scissor,
+                        } => {
+                            let mut u = quad(dst, size.0, size.1, Quarter::None, alpha, None, hdr);
+                            u.uv = uv;
+                            if rotation != 0.0 {
+                                #[allow(clippy::cast_possible_truncation)]
+                                let (sin, cos) = (rotation.sin() as f32, rotation.cos() as f32);
+                                u.xf[0] = cos;
+                                u.xf[1] = sin;
+                            }
+                            (bind_group, u, scissor)
+                        }
+                        Paint::Fill {
+                            bind_group,
+                            dst,
+                            rgb,
+                            alpha,
+                            scissor,
+                        } => (
+                            bind_group,
+                            quad(dst, size.0, size.1, Quarter::None, alpha, Some(rgb), hdr),
+                            scissor,
+                        ),
+                        Paint::Solid { rgb, alpha } => {
+                            let Some(white) = self.white.as_ref() else {
+                                continue;
+                            };
+                            let full = RectF {
+                                x: 0.0,
+                                y: 0.0,
+                                width: f64::from(size.0),
+                                height: f64::from(size.1),
+                            };
+                            (
+                                &white.bind_group,
+                                quad(full, size.0, size.1, Quarter::None, alpha, Some(rgb), hdr),
+                                None,
+                            )
+                        }
                     };
-                    let full = RectF {
-                        x: 0.0,
-                        y: 0.0,
-                        width: f64::from(size.0),
-                        height: f64::from(size.1),
-                    };
-                    (
-                        &white.bind_group,
-                        quad(full, size.0, size.1, Quarter::None, alpha, Some(rgb), hdr),
-                        None,
-                    )
+                    match scissor {
+                        Some((_, _, 0, _) | (_, _, _, 0)) => continue,
+                        Some((x, y, w, h)) => pass.set_scissor_rect(x, y, w, h),
+                        None => pass.set_scissor_rect(0, 0, size.0, size.1),
+                    }
+                    self.queue.write_buffer(
+                        &self.uniforms,
+                        *slot * SLOT_SIZE,
+                        bytemuck::bytes_of(&uniform),
+                    );
+                    #[allow(clippy::cast_possible_truncation)]
+                    pass.set_bind_group(0, bind_group, &[(*slot * SLOT_SIZE) as u32]);
+                    pass.draw(0..4, 0..1);
+                    *slot += 1;
                 }
-            };
-            match scissor {
-                Some((_, _, 0, _) | (_, _, _, 0)) => continue,
-                Some((x, y, w, h)) => pass.set_scissor_rect(x, y, w, h),
-                None => pass.set_scissor_rect(0, 0, size.0, size.1),
             }
-            self.queue.write_buffer(
-                &self.uniforms,
-                *slot * SLOT_SIZE,
-                bytemuck::bytes_of(&uniform),
+            let Some(i) = resume else { return };
+            let done = std::mem::replace(
+                encoder,
+                self.device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("compose"),
+                    }),
             );
-            #[allow(clippy::cast_possible_truncation)]
-            pass.set_bind_group(0, bind_group, &[(*slot * SLOT_SIZE) as u32]);
-            pass.draw(0..4, 0..1);
-            *slot += 1;
+            self.queue.submit(Some(done.finish()));
+            *slot = 0;
+            load = wgpu::LoadOp::Load;
+            start = i;
         }
     }
 

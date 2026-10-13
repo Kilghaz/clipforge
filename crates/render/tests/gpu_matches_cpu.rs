@@ -828,3 +828,37 @@ fn collages_match_in_every_layout_with_focus_rotation_and_video() {
         }
     }
 }
+
+/// More draws in one frame than the GPU's uniform ring holds (1024): the
+/// ring is flushed and reused, so the texts drawn last (on top) still show.
+#[test]
+fn more_texts_than_uniform_slots_all_draw() {
+    use clipforge_core::TextItem;
+    let (mut p, provider) = scene(TransitionKind::Cut);
+    let mut texts = Vec::new();
+    for i in 0..1_100 {
+        let mut t = TextItem::new("·", Ticks::ZERO, Ticks::from_seconds(4));
+        t.x = 500 + (i % 40) * 225;
+        t.y = 500 + (i / 40) * 320;
+        t.width = 600;
+        t.style.points = 24;
+        t.lane = 1;
+        texts.push((i as usize, t));
+    }
+    // Drawn last (lane 0 is on top): a large red box over most of the frame.
+    let mut top = TextItem::new("AAAA\nBBBB", Ticks::ZERO, Ticks::from_seconds(4));
+    top.width = 20_000;
+    top.style.points = 400;
+    top.style.background = Some([220, 30, 30, 255]);
+    texts.push((texts.len(), top));
+    Command::InsertTexts { entries: texts }
+        .apply(&mut p)
+        .unwrap();
+    assert_same(
+        "1100 texts",
+        &p,
+        Ticks::from_seconds(2),
+        RenderQuality::Preview,
+        &provider,
+    );
+}
