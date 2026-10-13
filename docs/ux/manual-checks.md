@@ -538,6 +538,12 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] macOS: Finder shows the icon on the `.app` and on the `.dmg`, transparent corners, no white square.
 - [ ] macOS: the About window shows the icon, transparent corners, no white square.
 
+### German texts in the Windows installer
+
+- [ ] Windows, installer started in German (language selector or German Windows) with ClipForge already installed: the "already installed" page shows a German header, explanation and the two options "Komponenten hinzufügen/neu installieren" and "ClipForge deinstallieren"; umlauts are correct.
+- [ ] Windows, German installer over an older version: the options read "Vor der Installation deinstallieren" and "Nicht deinstallieren".
+- [ ] Windows, German installer: the "Desktopverknüpfung erstellen" checkbox on the finish page and the "Anwendungsdaten löschen" checkbox in the uninstaller have text.
+
 ### Picture menu in collages (#10)
 
 - [ ] Inspector right-click on a picture: focus ring, menu with the seven items, a picked cell stays picked. Focus point… on a photo opens the focus window and the cell shows the new crop; disabled on a video. Rotate left/right turns the picture in the cell and in the library. Tags toggles on that picture only. New tag… shows the picture in the library and opens the tag popup. Show in library clears search and filters, opens its folder, selects and scrolls to it, shows a hidden library. Show in folder opens Finder / Explorer at the file. Remove from collage = ×. Menu key / Shift+F10 opens the menu at the focused cell.
