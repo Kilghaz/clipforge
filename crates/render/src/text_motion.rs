@@ -430,13 +430,13 @@ fn staggered(img: &TextImage, base: &TextPiece, kind: TextMotion, p: f32) -> Vec
             });
             continue;
         }
-        for (ci, c) in line.cells.iter().enumerate() {
-            let x0 = if ci == 0 { 0.0 } else { f64::from(c.x0) };
-            let x1 = if ci + 1 == n {
-                iw
-            } else {
-                f64::from(line.cells[ci + 1].x0)
-            };
+        // Units are numbered in reading order (right to left in Hebrew or
+        // Arabic), the cells stay in their left-to-right places.
+        let mut reading: Vec<usize> = (0..n).collect();
+        reading.sort_by_key(|&ci| (line.cells[ci].source, ci));
+        let mut unit_of = vec![0usize; n];
+        for &ci in &reading {
+            let c = &line.cells[ci];
             if !c.space {
                 letters += 1;
                 if !in_word {
@@ -444,11 +444,20 @@ fn staggered(img: &TextImage, base: &TextPiece, kind: TextMotion, p: f32) -> Vec
                 }
             }
             in_word = !c.space;
-            let unit = match kind {
+            unit_of[ci] = match kind {
                 TextMotion::LineByLine => li,
                 TextMotion::WordByWord => words.saturating_sub(1),
                 _ => letters.saturating_sub(1),
             };
+        }
+        for (ci, c) in line.cells.iter().enumerate() {
+            let x0 = if ci == 0 { 0.0 } else { f64::from(c.x0) };
+            let x1 = if ci + 1 == n {
+                iw
+            } else {
+                f64::from(line.cells[ci + 1].x0)
+            };
+            let unit = unit_of[ci];
             cells.push(Cell {
                 line: li,
                 x0,
@@ -699,6 +708,7 @@ fn straight(
                         x0: c.x0 + pad.0,
                         x1: c.x1 + pad.0,
                         space: c.space,
+                        source: c.source,
                     })
                     .collect(),
             })
@@ -1434,6 +1444,142 @@ mod tests {
         assert_eq!(px(12, 20), [255, 0, 255]);
         assert_eq!(px(21, 20), [0, 0, 255], "nothing past the part");
         assert_eq!(px(9, 20), [0, 0, 255], "nothing before it");
+    }
+
+    /// Hebrew reads right to left: the letter, word and typewriter motions
+    /// start at the right end (the first letter in reading order).
+    #[test]
+    fn right_to_left_text_reveals_from_the_right() {
+        for kind in [
+            TextMotion::Typewriter,
+            TextMotion::LetterByLetter,
+            TextMotion::LetterPop,
+            TextMotion::WordByWord,
+        ] {
+            let mut i = item(kind);
+            i.text = "שלום עולם".into();
+            i.style.background = None;
+            let img = image(&i);
+            let line = &img.lines[0];
+            let (lo, hi) = line
+                .cells
+                .iter()
+                .filter(|c| !c.space)
+                .fold((u32::MAX, 0), |(lo, hi), c| (lo.min(c.x0), hi.max(c.x1)));
+            assert!(hi > lo, "{kind:?}: letters laid out");
+            let d = at(&i, 0.3);
+            let shown: Vec<&TextPiece> = d.pieces.iter().filter(|p| p.alpha > 0.0).collect();
+            assert!(!shown.is_empty(), "{kind:?}: something shows");
+            // Where the shown ink lies (weighted by how far it has come).
+            let (sum, weight) = shown.iter().fold((0.0, 0.0), |(s, w), p| {
+                let m = f64::from(p.alpha) * p.src.width * p.src.height;
+                (s + m * (p.src.x + p.src.width / 2.0), w + m)
+            });
+            let centre = sum / weight;
+            let mid = f64::from(lo + hi) / 2.0;
+            assert!(
+                centre > mid,
+                "{kind:?}: shown around x {centre}, letters {lo}..{hi}"
+            );
+            if kind == TextMotion::Typewriter {
+                let left = shown.iter().map(|p| p.src.x).fold(f64::MAX, f64::min);
+                assert!(left > mid, "typewriter starts at the right: {left}");
+            }
+        }
+    }
+
+    /// Empty or blank text has no image; a staggered motion over an image
+    /// without letters neither panics nor draws.
+    #[test]
+    fn staggered_motions_without_letters_draw_nothing() {
+        for text in ["", "   ", "\n \n"] {
+            let mut i = item(TextMotion::Typewriter);
+            i.text = text.into();
+            assert!(renderer().image(&i, SIZE).is_none(), "{text:?}");
+        }
+        let blank = TextImage {
+            width: 40,
+            height: 20,
+            rgba: vec![0; 40 * 20 * 4],
+            box_x: 0,
+            box_y: 0,
+            box_width: 40,
+            box_height: 20,
+            lines: vec![
+                crate::text::TextLine {
+                    top: 0,
+                    bottom: 10,
+                    cells: Vec::new(),
+                },
+                crate::text::TextLine {
+                    top: 10,
+                    bottom: 20,
+                    cells: vec![crate::text::TextCell {
+                        x0: 0,
+                        x1: 40,
+                        space: true,
+                        source: 0,
+                    }],
+                },
+            ],
+            backdrop: None,
+        };
+        let img = Arc::new(blank);
+        for kind in &NEW[10..] {
+            let i = item(*kind);
+            for p in [0.0, 0.3, 0.5, 1.0] {
+                let d = at_image(&i, &img, p);
+                let mut f = Frame::solid(SIZE.0, SIZE.1, [20, 40, 60]);
+                let (img2, d) = renderer().resolve(&img, d);
+                draw_text(&mut f, &img2, &d);
+                assert_eq!(changed(&f), 0, "{kind:?} at {p}");
+            }
+        }
+    }
+
+    fn at_image(i: &TextItem, img: &TextImage, p: f64) -> TextDraw {
+        let t = Ticks::from_flicks((Ticks::SECOND.flicks() as f64 * p).round() as i64);
+        text_draw(i, img, t, SIZE).unwrap()
+    }
+
+    /// A text shorter than its entrance and exit: each takes half of it, and
+    /// at the middle of that half the letters are half way in.
+    #[test]
+    fn short_texts_cap_their_animations_at_half() {
+        for kind in [TextMotion::Typewriter, TextMotion::LineByLine] {
+            let mut i = item(kind);
+            i.duration = Ticks::from_millis(400);
+            let img = image(&i);
+            let draw = |ms| text_draw(&i, &img, Ticks::from_millis(ms), SIZE).unwrap();
+            let rest = rest_of(&i);
+            let at_rest = |d: &TextDraw| {
+                d.pieces
+                    .iter()
+                    .all(|p| p.alpha == 1.0 && (p.dst.y - (rest.y + p.src.y)).abs() < 1e-6)
+            };
+            let mid = draw(100);
+            let done = draw(200);
+            assert!(!mid.pieces.is_empty(), "{kind:?}");
+            // Half way through the capped entrance: not everything is in place.
+            let area = |d: &TextDraw| {
+                d.pieces
+                    .iter()
+                    .map(|p| p.src.width * p.src.height)
+                    .sum::<f64>()
+            };
+            assert!(
+                !at_rest(&mid) || area(&mid) < area(&done) - 1.0,
+                "{kind:?} not all in at 100 ms"
+            );
+            // The entrance is done at 200 ms (half of 400), where the exit
+            // starts.
+            assert!(at_rest(&done), "{kind:?} in place at the half");
+            assert!(frame_changes(&i, &mid) > 0, "{kind:?} draws");
+        }
+    }
+
+    fn frame_changes(i: &TextItem, d: &TextDraw) -> usize {
+        changed(&frame(i, d.clone()))
     }
 
     /// The motions from before draw exactly as they did.

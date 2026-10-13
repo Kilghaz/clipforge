@@ -78,7 +78,8 @@ pub struct TextBackdrop {
 pub struct TextLine {
     pub top: u32,
     pub bottom: u32,
-    /// Letters (grapheme clusters) left to right.
+    /// Letters (grapheme clusters) left to right (`TextCell::source`
+    /// gives the reading order).
     pub cells: Vec<TextCell>,
 }
 
@@ -89,6 +90,9 @@ pub struct TextCell {
     pub x1: u32,
     /// White space (or a line break): belongs to the letter before it.
     pub space: bool,
+    /// Byte offset of the letter in the text: the reading order, which
+    /// differs from the left-to-right cell order in right-to-left text.
+    pub source: u32,
 }
 
 impl TextImage {
@@ -544,9 +548,12 @@ fn line_cells(layout: &Layout<[u8; 4]>, cw: u32, ch: u32, ox: f32, oy: f32) -> V
                             space: cluster.is_space_or_nbsp()
                                 || cluster.is_hard_line_break()
                                 || cluster.source_char().is_whitespace(),
+                            source: u32::try_from(cluster.text_range().start).unwrap_or(u32::MAX),
                         });
                     } else if let Some(last) = cells.last_mut() {
                         last.x1 = px(x1, cw);
+                        let start = u32::try_from(cluster.text_range().start).unwrap_or(u32::MAX);
+                        last.source = last.source.min(start);
                     }
                     x = x1;
                 }
