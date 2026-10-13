@@ -92,6 +92,17 @@ impl Gallery {
         }
         let s = window.global::<TextGalleryState>();
         s.set_count(to_i32(presets.len()));
+        let sizes: Vec<usize> = PresetCategory::ALL
+            .iter()
+            .map(|c| presets.iter().filter(|p| p.category == *c).count())
+            .filter(|n| *n > 0)
+            .collect();
+        s.on_vertical_neighbour(move |index, columns, down| {
+            match (usize::try_from(index), usize::try_from(columns)) {
+                (Ok(i), Ok(c)) => to_i32(tg::vertical_neighbour(&sizes, c, i, down)),
+                _ => index,
+            }
+        });
         s.set_groups(ModelRc::new(VecModel::from(groups)));
 
         let playing = Arc::new(AtomicI64::new(-1));
@@ -491,6 +502,68 @@ mod tests {
         for l in labels.iter() {
             assert!(!l.name.is_empty() && !l.sample.is_empty(), "{}", l.key);
         }
+    }
+
+    /// A real editor on a temporary data folder (no window shown).
+    fn editor(dir: &std::path::Path) -> (MainWindow, super::super::EditorController) {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let dirs = clipforge_platform::AppDirs {
+            config: dir.join("config"),
+            data: dir.join("data"),
+            cache: dir.join("cache"),
+        };
+        for d in [&dirs.config, &dirs.data, &dirs.cache] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let scheduler = Arc::new(clipforge_jobs::Scheduler::new(1));
+        let backends = clipforge_media::Backends::new(None);
+        let library = Arc::new(
+            clipforge_library::Library::open(&dirs, backends.clone(), Arc::clone(&scheduler))
+                .unwrap(),
+        );
+        let c = super::super::EditorController::new(&w, library, scheduler, backends, dirs, false);
+        (w, c)
+    }
+
+    #[test]
+    fn adding_a_block_closes_the_inline_editor_of_another_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_w, c) = editor(dir.path());
+        let mut i = c.inner.borrow_mut();
+        i.add_text();
+        let first = i.project.texts[0].clone();
+        assert_eq!(
+            i.editing_text,
+            Some(first.id),
+            "Cmd/Ctrl+T opens the editor"
+        );
+        i.gallery_activate(0);
+        assert_eq!(i.project.texts.len(), 2);
+        let added = i.project.texts[1].clone();
+        assert_eq!(i.editing_text, None, "the editor of the first text closed");
+        assert_eq!(i.text_selection, vec![added.id]);
+        // Typing now goes to the added text only.
+        i.text_typed("Hello");
+        assert_eq!(i.project.texts[0].text, first.text);
+        assert_eq!(i.project.texts[1].text, "Hello");
+    }
+
+    #[test]
+    fn a_block_added_from_the_gallery_is_one_undo_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_w, c) = editor(dir.path());
+        let mut i = c.inner.borrow_mut();
+        let p = presets()[3].clone();
+        i.gallery_activate(3);
+        assert_eq!(i.project.texts.len(), 1);
+        let t = &i.project.texts[0];
+        assert_eq!(
+            (t.style.clone(), t.enter, t.exit),
+            (p.style.clone(), p.enter, p.exit)
+        );
+        i.undo();
+        assert!(i.project.texts.is_empty(), "one undo removes it");
     }
 
     #[test]

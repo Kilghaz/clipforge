@@ -140,6 +140,58 @@ pub(crate) fn drop_at(
     }
 }
 
+/// The block above or below `index` in the gallery grid, where each group
+/// (category) starts a new row block of `columns` tiles: the same column
+/// where the next row has one, else its last tile; across a heading into
+/// the neighbouring group. Stays at `index` at the top and the bottom.
+#[must_use]
+pub(crate) fn vertical_neighbour(
+    group_sizes: &[usize],
+    columns: usize,
+    index: usize,
+    down: bool,
+) -> usize {
+    let cols = columns.max(1);
+    // Group and position of `index`.
+    let mut first = 0;
+    let Some((g, pos)) = group_sizes.iter().enumerate().find_map(|(g, &n)| {
+        let found = (index < first + n).then_some((g, index - first));
+        first += n;
+        found
+    }) else {
+        return index;
+    };
+    let start_of = |g: usize| group_sizes[..g].iter().sum::<usize>();
+    let (row, col) = (pos / cols, pos % cols);
+    let size = group_sizes[g];
+    if down {
+        if (row + 1) * cols < size {
+            return start_of(g) + ((row + 1) * cols + col).min(size - 1);
+        }
+        // Into the first row of the next non-empty group.
+        group_sizes
+            .iter()
+            .enumerate()
+            .skip(g + 1)
+            .find(|(_, n)| **n > 0)
+            .map_or(index, |(ng, &n)| start_of(ng) + col.min(n - 1))
+    } else {
+        if row > 0 {
+            return start_of(g) + (row - 1) * cols + col;
+        }
+        // Into the last row of the previous non-empty group.
+        group_sizes[..g]
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, n)| **n > 0)
+            .map_or(index, |(pg, &n)| {
+                let last_row = (n - 1) / cols * cols;
+                start_of(pg) + (last_row + col).min(n - 1)
+            })
+    }
+}
+
 /// Fully shown time the tile preview holds between entrance and exit.
 pub(crate) const PREVIEW_HOLD: Ticks = Ticks::from_millis(1200);
 /// Empty time after the exit before the loop starts again.
@@ -349,6 +401,44 @@ mod tests {
         // Applying again to texts that already match changes nothing.
         let done: Vec<TextItem> = before.texts.iter().map(|t| p.apply_to(t)).collect();
         assert!(apply_entries(p, &done, &[0, 1, 2]).is_empty());
+    }
+
+    #[test]
+    fn up_and_down_keep_the_column_across_headings() {
+        // Groups of 4, 4, 3, 3, 5 in two columns:
+        // 0 1 | 2 3 || 4 5 | 6 7 || 8 9 | 10 || 11 12 | 13 || 14 15 | 16 17 | 18
+        let g = [4, 4, 3, 3, 5];
+        let down = |i| vertical_neighbour(&g, 2, i, true);
+        let up = |i| vertical_neighbour(&g, 2, i, false);
+        assert_eq!(down(1), 3, "same group, next row");
+        assert_eq!(down(3), 5, "next group keeps the right column");
+        assert_eq!(down(2), 4);
+        assert_eq!(down(9), 10, "short row: its last tile");
+        assert_eq!(down(10), 11, "from a short row into the next group");
+        assert_eq!(up(12), 10, "back into the short last row");
+        assert_eq!(up(11), 10);
+        assert_eq!(up(5), 3, "previous group's last row, same column");
+        assert_eq!(up(0), 0, "top stays");
+        assert_eq!(down(18), 18, "bottom stays");
+        assert_eq!(down(17), 18);
+        // Three columns: 4 = 0 1 2 / 3, then 4 = 4 5 6 / 7.
+        let g = [4, 4];
+        assert_eq!(
+            vertical_neighbour(&g, 3, 2, true),
+            3,
+            "clamped to the short row"
+        );
+        assert_eq!(vertical_neighbour(&g, 3, 3, true), 4);
+        assert_eq!(
+            vertical_neighbour(&g, 3, 6, false),
+            3,
+            "column 2 → short row's last"
+        );
+        assert_eq!(
+            vertical_neighbour(&g, 3, 99, true),
+            99,
+            "out of range stays"
+        );
     }
 
     #[test]

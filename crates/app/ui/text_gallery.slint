@@ -59,8 +59,6 @@ export global TextGalleryState {
     in-out property <int> selected: -1;
     /// Texts selected on the timeline (for "Apply to N texts").
     in-out property <int> selected-texts;
-    /// Columns of the grid (set by the page, used for ↑ / ↓).
-    in-out property <int> columns: 2;
     /// Adds block `index` at the playhead (double-click, Enter).
     callback activate(int);
     /// The tile that plays its animation (-1: none).
@@ -71,6 +69,9 @@ export global TextGalleryState {
     callback tile-released(int, float, float);
     callback cancel-drag();
     callback apply-to-selection();
+    /// The block above / below `index` with `columns` columns (`down`):
+    /// group aware (`text_gallery::vertical_neighbour`).
+    pure callback vertical-neighbour(int, int, bool) -> int;
 }
 
 /// A block tile (Spectrum "Card", quiet, like the library cell): a 16:9
@@ -174,8 +175,6 @@ export component TextGalleryPage inherits Rectangle {
     property <bool> keyboard: false;
     property <int> playing: self.hovered >= 0 ? self.hovered : (grid.has-focus ? TextGalleryState.selected : -1);
     changed playing => { TextGalleryState.play(self.playing); }
-    changed columns => { TextGalleryState.columns = self.columns; }
-    init => { TextGalleryState.columns = self.columns; }
 
     background: Theme.surface-pane;
     forward-focus: grid;
@@ -199,8 +198,8 @@ export component TextGalleryPage inherits Rectangle {
             key-pressed(event) => {
                 if event.text == Key.LeftArrow { root.move-to(TextGalleryState.selected - 1); return accept; }
                 if event.text == Key.RightArrow { root.move-to(TextGalleryState.selected + 1); return accept; }
-                if event.text == Key.UpArrow { root.move-to(TextGalleryState.selected < 0 ? 0 : TextGalleryState.selected - root.columns); return accept; }
-                if event.text == Key.DownArrow { root.move-to(TextGalleryState.selected < 0 ? 0 : TextGalleryState.selected + root.columns); return accept; }
+                if event.text == Key.UpArrow { root.move-to(TextGalleryState.selected < 0 ? 0 : TextGalleryState.vertical-neighbour(TextGalleryState.selected, root.columns, false)); return accept; }
+                if event.text == Key.DownArrow { root.move-to(TextGalleryState.selected < 0 ? 0 : TextGalleryState.vertical-neighbour(TextGalleryState.selected, root.columns, true)); return accept; }
                 if event.text == Key.Home { root.move-to(0); return accept; }
                 if event.text == Key.End { root.move-to(TextGalleryState.count - 1); return accept; }
                 if event.text == Key.Return && TextGalleryState.selected >= 0 { TextGalleryState.activate(TextGalleryState.selected); return accept; }

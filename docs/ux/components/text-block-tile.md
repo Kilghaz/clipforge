@@ -45,7 +45,7 @@ Gallery rows: "PaneTabs (library header) … TextBlockTile (160 px) …" in `cra
 | Rule | Reference | Ours | Status | Evidence |
 |---|---|---|---|---|
 | click selects (single selection) | Fluent | `pressed` → `TextGalleryState.selected` | ✅ | interaction test |
-| arrows move the selection, Home / End | Fluent GridView | grid `FocusScope` | ✅ | interaction test, keyboard.md |
+| arrows move the selection, Home / End; ↑ ↓ keep the column across headings | Fluent GridView | grid `FocusScope`, `text_gallery::vertical_neighbour` | ✅ | interaction test, keyboard.md |
 | Enter / double-click invoke | Fluent | `activate` (add at the playhead) | ✅ | interaction test |
 | keyboard alternative to drag | NN/G | Enter adds; "Apply to N texts" restyles | ✅ | |
 | Esc cancels a drag | DESIGN §3 | `cancel-drag` | ✅ | manual-checks |

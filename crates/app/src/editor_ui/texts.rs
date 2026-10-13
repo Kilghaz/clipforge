@@ -140,6 +140,9 @@ impl Inner {
     }
 
     pub(super) fn insert_text(&mut self, item: TextItem, edit: bool) {
+        // An open inline editor belongs to another text: close it first, or
+        // the next keys would still edit that one.
+        self.end_inline_edit();
         let id = item.id;
         let start = item.start;
         self.apply(Command::InsertTexts {
