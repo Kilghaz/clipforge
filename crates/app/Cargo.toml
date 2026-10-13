@@ -25,6 +25,7 @@ clipforge-media.workspace = true
 clipforge-jobs.workspace = true
 clipforge-render.workspace = true
 clipforge-export.workspace = true
+clipforge-online.workspace = true
 crossbeam-channel.workspace = true
 rfd.workspace = true
 cpal.workspace = true
@@ -95,3 +96,8 @@ signing-identity = "-"
 installer-mode = "currentUser"
 display-language-selector = true
 languages = ["English", "German"]
+# cargo-packager has no German texts for its own pages (reinstall page,
+# "app is running", desktop shortcut, uninstaller options); see the file.
+# cargo-packager 0.11 accepts this key only in the singular kebab form (or
+# camelCase `customLanguageFiles`); the plural kebab form is rejected.
+custom-language-file = { German = "installer/German.nsh" }

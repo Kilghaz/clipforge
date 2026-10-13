@@ -1,4 +1,4 @@
-# ADR-0019: Text motions draw pieces of the block image
+# ADR-0020: Text motions draw pieces of the block image
 
 Date: 2026-10-12
 Status: Accepted

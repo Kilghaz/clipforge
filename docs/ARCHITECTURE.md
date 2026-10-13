@@ -12,9 +12,10 @@ Redrawn from the code after each milestone. Last update: collages and focus poin
 | `clipforge-render` | GPU compositor (wgpu) with CPU fallback (ADR-0010), caption text | `FrameRenderer` (`render`, `render_hlg`), `best_renderer`, `GpuCompositor`, `colour` (transfer functions, tone map), `Frame16`, `Compositor`, `text::TextRenderer`, `text_motion::{text_draw, TextDraw}`, `draw::draw`, `transition::apply`, `Frame`, `SourceProvider`, `layout::{place, picture_rect, cell_rect}`, `RenderQuality` |
 | `clipforge-export` | Planner, frames, audio mix, ffmpeg sidecar | `ExportOptions` (+`Advanced`), `EncodePlan`, `Exporter`, `TimelineFrames` (SDR / HDR), `FileSources`, `sdr_frame`, `verify`, `audio::{Mixer, mix, write_mix}`, `EncoderCatalog`, `Yuv420` |
 | `clipforge-jobs` | Background work | `Scheduler`, `Priority`, `CancellationToken`, `Progress`, `JobEvent` |
-| `clipforge-platform` | OS glue | `AppDirs`, `cloud_status`, `icloud_stub`, `hydrate`, `hevc_playback`, `open_uri`, `reveal_in_file_manager` |
+| `clipforge-platform` | OS glue | `AppDirs`, `cloud_status`, `icloud_stub`, `hydrate`, `hevc_playback`, `open_uri`, `reveal_in_file_manager`, `keychain` (`SecretStore`, `OsKeychain`, `MemoryStore`; ADR-0019) |
 | `clipforge-i18n` | Languages | `Language`, `LanguagePreference` |
-| `clipforge-app` | Slint UI | `MainWindow` (library panel + editor), tool windows (`SettingsWindow`, `ExportWindow`, `ProjectSettingsWindow`, `ProjectsWindow`, `FocusWindow`, `AboutWindow`), `LibraryState`/`EditorState`/`Shell` (Slint globals), `LibraryController`, `EditorController`, `Player` (frame fetchers + cpal audio), `editor_view`/`library_view` (pure), `SettingsStore` |
+| `clipforge-online` | Network services (ADR-0019): ElevenLabs Music with the user's own key | `Client` (`compose`), `Transport` / `HttpTransport` (blocking ureq + rustls), `MusicError`, `Model`, `track_lengths`, `generate` (job body: tracks in order, cancel + cleanup) |
+| `clipforge-app` | Slint UI | `MainWindow` (library panel + editor), tool windows (`SettingsWindow`, `ExportWindow`, `GenerateMusicWindow`, `ProjectSettingsWindow`, `ProjectsWindow`, `FocusWindow`, `AboutWindow`), `LibraryState`/`EditorState`/`Shell` (Slint globals), `LibraryController`, `EditorController`, `Player` (frame fetchers + cpal audio), `editor_view`/`library_view`/`generate_view` (pure), `SettingsStore` |
 | `xtask` | Dev tasks | `check-deps`, `fixtures`, `icons` |
 
 ### App layout
@@ -25,7 +26,7 @@ window.
 
 | Controller | Parts |
 |---|---|
-| `editor_ui` | the controller, commands and sync; `gestures` (trim, transition drag, clip press / drag), `texts`, `gallery` (text block gallery: tile pictures, add, drag, apply), `music_titles`, `collage`, `files` (projects, autosave, project settings window), `export` (export window and job) |
+| `editor_ui` | the controller, commands and sync; `gestures` (trim, transition drag, clip press / drag), `texts`, `gallery` (text block gallery: tile pictures, add, drag, apply), `music_titles`, `collage`, `files` (projects, autosave, project settings window), `export` (export window and job), `generate` (Generate music window, ElevenLabs job, preview, Add / Discard) |
 | `editor_view` | timeline geometry, selection, media references; `collage` (make, fill, split, cell geometry) |
 | `library_ui` | the controller, grid sync and library events; `selection` (keyboard, marquee, drag and drop), `organise` (folders, tags, fixes), `focus` (focus point window) |
 | `library_view` | grid geometry, navigation, focus point geometry |
@@ -34,16 +35,33 @@ window.
 ## Dependency graph
 
 ```
-                 ┌────────── app ──────────┐
-                 │      │      │     │     │
-              export  library  render i18n platform
-               │  │     │  │     │
-             render jobs media jobs media
+                 ┌────────── app ──────────────────┐
+                 │      │      │     │     │      │
+              export  library  render i18n platform online
+               │  │     │  │     │                  │
+             render jobs media jobs media           jobs
                │          │
              core ◄───────┘
 ```
 
-`core`, `jobs`, `platform`, `i18n` have no internal dependencies.
+`core`, `jobs`, `platform`, `i18n` have no internal dependencies; `online`
+depends on `jobs` only (lengths are plain milliseconds, not `Ticks`).
+
+## Generated music (#18, ADR-0019)
+
+```
+"Generate music…" ──► GenerateMusicWindow (key from platform::keychain,
+   plan = online::track_lengths(total_duration)) ──► Generate
+   ──► job "generate-music" (Soon): online::generate
+        per track: Client::compose (POST /v1/music, Transport = ureq)
+        ─► stream body to <data>/generated-music/<name>.mp3 (cancel checks)
+        ─► Progress; cancel / error removes the files
+   ──► result: Player::play_file preview ──► Add: Library::import, wait
+        until probed ─► ONE Command::SetMusic (one undo step) | Discard: delete
+```
+
+The key never leaves the keychain except into the request header; settings
+remember only the model.
 
 ## Library pipeline (Milestone 1)
 
@@ -229,7 +247,7 @@ ClipSource::Title { duration, background }   colour card on the video track
 Project.texts: [TextItem { text, start, duration, x, y, width, style, enter, exit }]
 render::text::TextRenderer (parley + swash, six bundled OFL fonts, no system fonts)
    text block image cached by (text, style, box width, frame size); position applied at draw
-   text_motion::text_draw(item, t) → TextDraw (ADR-0019): pieces of the block image
+   text_motion::text_draw(item, t) → TextDraw (ADR-0020): pieces of the block image
       (src rect, dst rect, rotation, alpha, clip), optional TextEffect (blur, glitch:
       CPU image, cached per renderer via TextRenderer::resolve), optional box fill
       whole-block motions: one piece; letter / word / line motions: the image cut into

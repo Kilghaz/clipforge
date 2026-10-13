@@ -4,7 +4,7 @@
 // Not part of the app; nothing here is translated (labels are for us).
 import { Button, ComboBox, CheckBox, Slider, LineEdit, ProgressIndicator, Palette } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, PaneTabs } from "components.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar, PreviewTrackRow, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, PaneTabs } from "components.slint";
 import { TextBlockTile } from "text_gallery.slint";
 import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView, FocusEditor } from "library.slint";
 import { ProjectCardView } from "projects_window.slint";
@@ -345,7 +345,7 @@ export component GalleryWindow inherits Window {
             }
         }
         Row {
-            title: "MusicLane (40 px): songs with a looped repeat and fade-out; selected + keyboard focus; empty; songs but no clips";
+            title: "MusicLane (40 px): songs with a looped repeat and fade-out; selected + keyboard focus; empty (Add music… and Generate music…), empty at 330 px (narrow window); songs but no clips";
             VerticalLayout {
                 spacing: Theme.space-s;
                 MusicLane {
@@ -359,7 +359,23 @@ export component GalleryWindow inherits Window {
                     fade-x: 500; end-x: 560;
                 }
                 MusicLane { width: 560px; height: Theme.bar-height; viewport-width: 560px; song-count: 0; }
+                MusicLane { width: 330px; height: Theme.bar-height; viewport-width: 330px; song-count: 0; }
                 MusicLane { width: 560px; height: Theme.bar-height; viewport-width: 560px; song-count: 3; }
+            }
+        }
+        Row {
+            title: "PreviewTrackRow (Generate music result): playing, stopped, long name, disabled";
+            Rectangle {
+                width: 360px;
+                background: Theme.surface-pane;
+                VerticalLayout {
+                    padding: Theme.space-l;
+                    spacing: Theme.space-s;
+                    PreviewTrackRow { title: "Warm acoustic guitar 3f2a9c1d 1"; duration-text: "4:00"; playing: true; }
+                    PreviewTrackRow { title: "Warm acoustic guitar 3f2a9c1d 2"; duration-text: "4:00"; }
+                    PreviewTrackRow { title: "A very long description that keeps going and going 3f2a9c1d"; duration-text: "2:30"; }
+                    PreviewTrackRow { title: "Calm piano 3f2a9c1d"; duration-text: "1:12"; enabled: false; }
+                }
             }
         }
         Row {

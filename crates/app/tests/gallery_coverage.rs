@@ -70,6 +70,7 @@ fn every_component_card_points_at_an_existing_component() {
         "editor.slint",
         "export_window.slint",
         "projects_window.slint",
+        "generate_music_window.slint",
         "text_gallery.slint",
     ]
     .iter()

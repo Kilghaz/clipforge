@@ -380,6 +380,8 @@ export global EditorState {
     // Music.
     callback music-lane-pressed();
     callback add-music();
+    /// "Generate music…" (#18): opens the Generate music window.
+    callback generate-music();
     callback remove-all-songs();
     callback song-move(int, bool);
     callback song-remove(int);
@@ -1077,6 +1079,7 @@ export component MusicLane inherits Rectangle {
     in property <bool> show-focus;
     callback pressed;
     callback add-music;
+    callback generate-music;
     background: root.selected ? Theme.selection-tint : Theme.surface-pane;
     border-radius: Theme.radius-m;
     border-width: root.selected ? 2px : 1px;
@@ -1121,7 +1124,9 @@ export component MusicLane inherits Rectangle {
         spacing: Theme.space-s;
         alignment: start;
         Icon { source: Icons.music-note; size: Theme.icon-s; color: Theme.text-secondary; y: (parent.height - self.height) / 2; }
-        Caption {
+        // Narrow timelines (a 900 px window) keep both actions whole: the
+        // hint goes first, then "Generate music…" shrinks to its icon.
+        if root.song-count != 0 || root.viewport-width >= 520px : Caption {
             text: root.song-count == 0 ? @tr("Drop songs here or") : @tr("{} songs play under the slideshow once it has clips", root.song-count);
             vertical-alignment: center;
             overflow: elide;
@@ -1131,6 +1136,18 @@ export component MusicLane inherits Rectangle {
             icon: Icons.add;
             y: (parent.height - self.height) / 2;
             clicked => { root.add-music(); }
+        }
+        if root.song-count == 0 && root.viewport-width >= 400px : ActionButton {
+            text: @tr("Generate music…");
+            icon: Icons.music-note;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.generate-music(); }
+        }
+        if root.song-count == 0 && root.viewport-width < 400px : IconButton {
+            icon: Icons.music-note;
+            tooltip: @tr("Generate music…");
+            y: (parent.height - self.height) / 2;
+            clicked => { root.generate-music(); }
         }
     }
     if root.show-focus : Rectangle {
@@ -1511,6 +1528,7 @@ export component TimelineStrip inherits Rectangle {
                         EditorState.music-lane-pressed();
                     }
                     add-music => { EditorState.add-music(); }
+                    generate-music => { EditorState.generate-music(); }
                 }
             }
             // Where a dragged text snapped to a clip edge (same strip x as
@@ -2377,6 +2395,7 @@ component Inspector inherits Rectangle {
                     remove => { EditorState.song-remove(i); }
                 }
                 ActionButton { text: @tr("Add music…"); icon: Icons.add; clicked => { EditorState.add-music(); } }
+                ActionButton { text: @tr("Generate music…"); icon: Icons.music-note; clicked => { EditorState.generate-music(); } }
                 ActionButton {
                     text: @tr("Remove all songs");
                     icon: Icons.delete;

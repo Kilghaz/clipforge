@@ -777,6 +777,36 @@ export component SongRow inherits Rectangle {
     }
 }
 
+/// One generated track in "Generate music" (#18): play / pause, name and
+/// length. Same anatomy as `SongRow` (Fluent list view item with an item
+/// action), the action leading because listening is the task.
+export component PreviewTrackRow inherits Rectangle {
+    in property <string> title;
+    in property <string> duration-text;
+    in property <bool> playing;
+    in property <bool> enabled: true;
+    callback toggle-play;
+    height: Theme.bar-height;
+    accessible-role: list-item;
+    accessible-label: root.title + ", " + root.duration-text;
+    HorizontalLayout {
+        spacing: Theme.space-s;
+        IconButton {
+            icon: root.playing ? Icons.pause : Icons.play;
+            tooltip: root.playing ? @tr("Stop") : @tr("Listen");
+            enabled: root.enabled;
+            clicked => { root.toggle-play(); }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0;
+            alignment: center;
+            Text { text: root.title; color: Theme.text; font-size: Theme.font-body; overflow: elide; }
+            Text { text: root.duration-text; color: Theme.text-secondary; font-size: Theme.font-caption; }
+        }
+    }
+}
+
 /// Single choice among icons (Spectrum "ActionGroup", single selection):
 /// one tab stop, arrow keys move the selection, every icon has a tooltip and
 /// an accessible name. Text alignment.

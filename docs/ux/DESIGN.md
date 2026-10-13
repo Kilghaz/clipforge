@@ -115,8 +115,8 @@ not belong in a desktop app.
   their own non-modal windows (`ui/export_window.slint`,
   `ui/settings_window.slint`) so the editor stays usable next to them;
   the focus point editor has its own window too (`ui/focus_window.slint`);
-  every tool window (Settings, Projects, Project settings, Export, Focus
-  point, About) is owned by the main window (it stays above it, not above
+  every tool window (Settings, Projects, Project settings, Export, Generate
+  music, Focus point, About) is owned by the main window (it stays above it, not above
   other apps; `clipforge_platform::window::keep_above`). **Tool window
   rule:** Esc, Ctrl/Cmd+W and the title-bar close button close the window
   and keep what already applied (a typed title too); Enter triggers the
@@ -201,11 +201,13 @@ All live in `crates/app/ui/components.slint` unless noted; tokens in
 | `TextOverlay` (`editor.slint`) | Keynote / Canva on-canvas text, NN/G direct manipulation | Selection box with corner (size) and side (width) handles over the preview, centre snap guides, inline editor with the text's own font. |
 | `FontPicker` | Spectrum "ComboBox" | Font field with type-to-filter over all installed and bundled fonts; the list previews each family in its own font. |
 | `IconChoiceGroup` | Spectrum "ActionGroup" (single selection) | Icon-only single choice (text alignment) with tooltips; one tab stop, arrow keys. |
-| `MusicLane` (`editor.slint`) | Premiere / Clipchamp audio track, NN/G direct manipulation | 40 px lane under the clips: song blocks on the strip's time scale, looped repeats dimmed, fade-out ramp, empty state with "Add music…"; click / Enter selects the music. |
+| `MusicLane` (`editor.slint`) | Premiere / Clipchamp audio track, NN/G direct manipulation | 40 px lane under the clips: song blocks on the strip's time scale, looped repeats dimmed, fade-out ramp, empty state with "Add music…" and "Generate music…" (icon only on narrow timelines); click / Enter selects the music. |
 | `SongRow` | Fluent list view item | Song name and length with quiet move up / down / remove buttons (Music inspector). |
+| `PreviewTrackRow` | Fluent list view item, Spectrum "Action button" | A generated track in "Generate music": play / stop button, name, length. |
 | `SwatchGroup` | Spectrum "ColorSwatchPicker" | Single choice from named colour swatches; one tab stop, arrow keys, names as tooltips. Title card backgrounds. |
 | `Disclosure` | Primer "Progressive disclosure" | Chevron + label that shows or hides a section (export window "Advanced"); expanded state for screen readers. |
 | `ExportWindow` (`export_window.slint`) | NN/G non-modal dialogs, Fluent dialog anatomy | Separate non-modal window for export options, progress and result; fitted to its content, scrolls with a fixed button row, closing never cancels. |
+| `GenerateMusicWindow` (`generate_music_window.slint`) | NN/G non-modal dialogs, Fluent dialog + InfoBar | "Generate music" with ElevenLabs (#18, ADR-0019): description, vocals, model, track plan, privacy note, progress with cancel, listen, Add (one undo step) / Discard; closing never cancels. |
 | `InfoBar` | Fluent "InfoBar", Spectrum "InlineAlert" | Inline app-state message with severity icon and text, optional action, close; stacks when narrow. Crash recovery. |
 | `ExportStatusButton` | NN/G visibility of system status, Spectrum "Progress bar" | Takes the Export button's place while an export runs in the background or finished unseen: percentage with a thin bar, or the result icon; click reopens the dialog. |
 | `AccordionSection` | Spectrum "Accordion" (`allowsMultipleExpanded`), Fluent "Expander" | Collapsible inspector section: divider, full-width header (chevron right / down, title), the current value summarised on the right while collapsed; several open at once; Enter / Space; hidden content leaves the tab order. Open state per section in `InspectorSections` (session). |
