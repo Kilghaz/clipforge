@@ -109,6 +109,7 @@ fn dragging_a_text_block_or_its_edge_in_a_long_timeline_reaches_the_text() {
         title: "Summer".into(),
         selected: true,
         focused: false,
+        drop_target: false,
     }])));
     let events = Rc::new(RefCell::new(Vec::new()));
     let e = Rc::clone(&events);
@@ -170,6 +171,7 @@ fn the_text_lane_reports_rows_from_the_lane_area_not_the_block() {
         title: "Summer".into(),
         selected: true,
         focused: false,
+        drop_target: false,
     };
     let model = Rc::new(VecModel::from(vec![block_at(0)]));
     s.set_text_blocks(ModelRc::from(Rc::clone(&model)));
@@ -618,6 +620,7 @@ fn right_clicks_on_the_text_lane_name_the_text_or_the_lane() {
         title: "Summer".into(),
         selected: false,
         focused: false,
+        drop_target: false,
     }])));
     let asked = Rc::new(RefCell::new(Vec::new()));
     let a = Rc::clone(&asked);
@@ -1099,6 +1102,7 @@ fn the_text_lane_uses_the_same_keys_as_the_clips() {
         title: "Summer".into(),
         selected: true,
         focused: false,
+        drop_target: false,
     }])));
     s.set_text_selected_count(1);
     let log = Rc::new(RefCell::new(Vec::<String>::new()));
@@ -1318,4 +1322,100 @@ fn a_right_click_on_a_collage_card_reports_the_point() {
         size.width
     );
     assert!(y > 3.0, "y {y} is inside the picture area");
+}
+
+/// The "Animation in" / "Animation out" pickers list every text motion,
+/// in `TextMotion::ALL` order (the index is the motion).
+#[test]
+fn text_motion_pickers_list_every_motion_in_order() {
+    let w = window();
+    let names = w.global::<ui::TextMotions>().get_names();
+    assert_eq!(
+        names.row_count(),
+        clipforge_core::text::TextMotion::ALL.len()
+    );
+    let name = |i: usize| names.row_data(i).unwrap_or_default();
+    assert_eq!(name(0), "None");
+    assert_eq!(name(10), "Zoom", "the motions from before keep their index");
+    let typewriter = clipforge_core::text::TextMotion::Typewriter.index();
+    assert_eq!(name(typewriter), "Typewriter");
+    let last = clipforge_core::text::TextMotion::LineByLine.index();
+    assert_eq!(name(last), "Line by line");
+}
+
+/// Text gallery (#16): the Texts tab opens the gallery; a double-click or
+/// Enter asks to add the block, arrows move the selection, the pointer over
+/// a tile makes it play, and a drag reports its moves.
+#[test]
+fn the_texts_tab_shows_the_gallery_and_its_tiles_add_play_and_drag() {
+    let w = window();
+    let shell = w.global::<ui::Shell>();
+    assert_eq!(shell.get_library_tab(), 0);
+    let texts_tab = only(
+        ElementHandle::find_by_accessible_label(&w, "Texts")
+            .filter(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Tab)),
+        "Texts tab",
+    );
+    texts_tab.mock_single_click(PointerEventButton::Left);
+    assert_eq!(shell.get_library_tab(), 1, "the tab switches");
+
+    let g = w.global::<ui::TextGalleryState>();
+    let tiles: Vec<ui::TextBlockTileData> = (0..3)
+        .map(|i| ui::TextBlockTileData {
+            index: i,
+            ..Default::default()
+        })
+        .collect();
+    g.set_groups(ModelRc::new(VecModel::from(vec![ui::TextBlockGroup {
+        category: 0,
+        tiles: ModelRc::new(VecModel::from(tiles)),
+    }])));
+    g.set_count(3);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let e = Rc::clone(&events);
+    g.on_activate(move |i| e.borrow_mut().push(format!("add {i}")));
+    let e = Rc::clone(&events);
+    g.on_play(move |i| e.borrow_mut().push(format!("play {i}")));
+    let e = Rc::clone(&events);
+    g.on_tile_dragged(move |i, _, _| e.borrow_mut().push(format!("drag {i}")));
+    let e = Rc::clone(&events);
+    g.on_tile_released(move |i, _, _| e.borrow_mut().push(format!("drop {i}")));
+
+    let tile = only(
+        ElementHandle::find_by_accessible_label(&w, "Big title"),
+        "first tile",
+    );
+    let at = centre(&tile);
+    w.window()
+        .dispatch_event(WindowEvent::PointerMoved { position: at });
+    assert!(
+        events.borrow().contains(&"play 0".to_owned()),
+        "{:?}",
+        events.borrow()
+    );
+    tile.mock_single_click(PointerEventButton::Left);
+    slint::platform::update_timers_and_animations();
+    tile.mock_single_click(PointerEventButton::Left);
+    assert_eq!(g.get_selected(), 0);
+    assert!(
+        events.borrow().contains(&"add 0".to_owned()),
+        "double-click adds: {:?}",
+        events.borrow()
+    );
+
+    press_key(&w, Key::RightArrow);
+    assert_eq!(g.get_selected(), 1, "arrows move the selection");
+    press_key(&w, Key::Return);
+    assert!(events.borrow().contains(&"add 1".to_owned()), "Enter adds");
+
+    events.borrow_mut().clear();
+    tile.mock_drag(
+        LogicalPosition::new(at.x + 300.0, at.y + 200.0),
+        PointerEventButton::Left,
+    );
+    let ev = events.borrow();
+    assert!(
+        ev.iter().any(|e| e == "drag 0") && ev.iter().any(|e| e == "drop 0"),
+        "{ev:?}"
+    );
 }

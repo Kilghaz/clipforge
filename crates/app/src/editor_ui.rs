@@ -36,6 +36,7 @@ mod cell_menu;
 mod collage;
 mod export;
 mod files;
+mod gallery;
 mod generate;
 mod gestures;
 mod music_titles;
@@ -213,6 +214,8 @@ struct Inner {
     /// Lays texts out for hit boxes on the preview; created on first use
     /// (the font catalogue loads in the background at start-up).
     text_measure: std::cell::OnceCell<clipforge_render::text::TextRenderer>,
+    /// The text block gallery in the library pane (#16).
+    gallery: gallery::Gallery,
 }
 
 impl EditorController {
@@ -385,7 +388,9 @@ impl EditorController {
             editing_text: None,
             text_focus: None,
             text_measure: std::cell::OnceCell::new(),
+            gallery: gallery::Gallery::new(window),
         }));
+        gallery::wire(&inner, window);
 
         macro_rules! on {
             ($setter:ident, |$i:ident $(, $arg:ident)*| $body:expr) => {{
@@ -1674,6 +1679,7 @@ impl Inner {
 
     fn tick(&mut self) {
         let now = Instant::now();
+        self.gallery_tick(now);
         if self.playing {
             let elapsed = now - self.last_tick;
             self.last_tick = now;

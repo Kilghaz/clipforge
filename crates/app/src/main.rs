@@ -28,6 +28,7 @@ mod projects_ui;
 mod reentry;
 mod session;
 mod settings;
+mod text_gallery;
 mod text_view;
 mod window_chrome;
 

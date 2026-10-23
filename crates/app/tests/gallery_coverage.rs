@@ -26,9 +26,19 @@ fn exported_components(src: &str) -> Vec<String> {
 fn every_exported_component_has_a_gallery_row() {
     let gallery = ui("gallery.slint");
     // Screen-level pages are covered by the app scenes, not the gallery.
-    let pages = ["LibraryPage", "EditorPage", "SettingsPage"];
+    let pages = [
+        "LibraryPage",
+        "EditorPage",
+        "SettingsPage",
+        "TextGalleryPage",
+    ];
     let mut missing = Vec::new();
-    for file in ["components.slint", "library.slint", "editor.slint"] {
+    for file in [
+        "components.slint",
+        "library.slint",
+        "editor.slint",
+        "text_gallery.slint",
+    ] {
         for name in exported_components(&ui(file)) {
             if pages.contains(&name.as_str()) {
                 continue;
@@ -61,6 +71,7 @@ fn every_component_card_points_at_an_existing_component() {
         "export_window.slint",
         "projects_window.slint",
         "generate_music_window.slint",
+        "text_gallery.slint",
     ]
     .iter()
     .map(|f| ui(f))

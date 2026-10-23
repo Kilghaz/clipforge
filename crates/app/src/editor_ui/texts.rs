@@ -140,6 +140,9 @@ impl Inner {
     }
 
     pub(super) fn insert_text(&mut self, item: TextItem, edit: bool) {
+        // An open inline editor belongs to another text: close it first, or
+        // the next keys would still edit that one.
+        self.end_inline_edit();
         let id = item.id;
         let start = item.start;
         self.apply(Command::InsertTexts {
@@ -866,6 +869,7 @@ impl Inner {
 
     /// Text lane, preview overlay and Text inspector.
     pub(super) fn sync_texts(&self) {
+        self.sync_gallery();
         let Some(w) = self.state() else { return };
         let s = w.global::<EditorState>();
         let texts = self.display_texts();
@@ -895,6 +899,7 @@ impl Inner {
                 focused: texts
                     .get(b.index)
                     .is_some_and(|t| self.text_focus == Some(t.id)),
+                drop_target: self.gallery.drop_targets.contains(&b.index),
             })
             .collect();
         super::update_rows(&self.text_blocks_model, lane);

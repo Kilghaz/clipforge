@@ -22,6 +22,10 @@ export struct StripRect {
     height: float,
     /// Horizontal scroll offset of the strip content (px, >= 0).
     scroll: float,
+    /// Top of the text lanes and their row height, in strip px (drops
+    /// from the text gallery find the lane under the pointer).
+    text-top: float,
+    text-row-height: float,
 }
 
 export struct TimelineClip {
@@ -65,6 +69,8 @@ export struct TextBlockView {
     selected: bool,
     /// Keyboard focus on the lane.
     focused: bool,
+    /// A text block from the gallery would restyle this text if dropped.
+    drop-target: bool,
 }
 
 /// A text visible at the playhead: its box as fractions of the picture.
@@ -764,6 +770,12 @@ export component TextLane inherits Rectangle {
             Icon { source: Icons.text-t; size: Theme.icon-s; color: Theme.text; y: (parent.height - self.height) / 2; }
             Text { text: b.title; color: Theme.text; font-size: Theme.font-caption; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; min-width: 0; }
         }
+        if b.drop-target : Rectangle {
+            border-radius: Theme.radius-s;
+            background: Theme.drop-target;
+            border-width: 2px;
+            border-color: Theme.accent;
+        }
         if root.show-focus && b.focused : Rectangle {
             x: 2px;
             y: 2px;
@@ -1159,6 +1171,8 @@ export component TimelineStrip inherits Rectangle {
         width: root.width / 1px,
         height: root.height / 1px,
         scroll: -flick.content-x / 1px,
+        text-top: root.text-top / 1px,
+        text-row-height: root.text-row-height / 1px,
     };
     property <length> ruler-height: 24px;
     property <length> text-row-height: 28px;
@@ -1857,6 +1871,20 @@ export component CollageSlots inherits Rectangle {
     }
 }
 
+/// Names of the text entrance / exit motions, in `TextMotion::ALL` order
+/// (the list index is the motion): the motions from before first, then the
+/// whole-block ones, then the letter / word / line ones. One list for the
+/// "Animation in" and "Animation out" pickers.
+export global TextMotions {
+    out property <[string]> names: [
+        @tr("None"), @tr("Fade"), @tr("Slide left"), @tr("Slide right"), @tr("Slide up"), @tr("Slide down"),
+        @tr("Wipe left"), @tr("Wipe right"), @tr("Wipe up"), @tr("Wipe down"), @tr("Zoom"),
+        @tr("Zoom out"), @tr("Pop"), @tr("Bounce"), @tr("Drop"), @tr("Rise"), @tr("Spin"), @tr("Stretch"),
+        @tr("Blur"), @tr("Flicker"), @tr("Glitch"),
+        @tr("Typewriter"), @tr("Letter by letter"), @tr("Letter pop"), @tr("Word by word"), @tr("Line by line"),
+    ];
+}
+
 /// Which inspector sections are open (for the session; the sections are
 /// rebuilt when the selection changes, their state is kept here). Rarely
 /// used sections start closed.
@@ -2287,11 +2315,11 @@ component Inspector inherits Rectangle {
             }
             AccordionSection {
                 expanded <=> InspectorSections.enter;
-                summary: [@tr("None"), @tr("Fade"), @tr("Slide left"), @tr("Slide right"), @tr("Slide up"), @tr("Slide down"), @tr("Wipe left"), @tr("Wipe right"), @tr("Wipe up"), @tr("Wipe down"), @tr("Zoom")][EditorState.text-enter-index];
+                summary: TextMotions.names[EditorState.text-enter-index];
                 title: @tr("Animation in");
                 ComboBox {
                     height: Theme.control-height;
-                    model: [@tr("None"), @tr("Fade"), @tr("Slide left"), @tr("Slide right"), @tr("Slide up"), @tr("Slide down"), @tr("Wipe left"), @tr("Wipe right"), @tr("Wipe up"), @tr("Wipe down"), @tr("Zoom")];
+                    model: TextMotions.names;
                     current-index <=> EditorState.text-enter-index;
                     selected => { EditorState.text-enter-changed(self.current-index, EditorState.text-enter-seconds); }
                     accessible-label: @tr("Animation in");
@@ -2309,11 +2337,11 @@ component Inspector inherits Rectangle {
             }
             AccordionSection {
                 expanded <=> InspectorSections.exit;
-                summary: [@tr("None"), @tr("Fade"), @tr("Slide left"), @tr("Slide right"), @tr("Slide up"), @tr("Slide down"), @tr("Wipe left"), @tr("Wipe right"), @tr("Wipe up"), @tr("Wipe down"), @tr("Zoom")][EditorState.text-exit-index];
+                summary: TextMotions.names[EditorState.text-exit-index];
                 title: @tr("Animation out");
                 ComboBox {
                     height: Theme.control-height;
-                    model: [@tr("None"), @tr("Fade"), @tr("Slide left"), @tr("Slide right"), @tr("Slide up"), @tr("Slide down"), @tr("Wipe left"), @tr("Wipe right"), @tr("Wipe up"), @tr("Wipe down"), @tr("Zoom")];
+                    model: TextMotions.names;
                     current-index <=> EditorState.text-exit-index;
                     selected => { EditorState.text-exit-changed(self.current-index, EditorState.text-exit-seconds); }
                     accessible-label: @tr("Animation out");

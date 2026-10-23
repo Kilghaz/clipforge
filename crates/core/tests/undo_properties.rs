@@ -91,7 +91,7 @@ fn op() -> impl Strategy<Value = Op> {
             .prop_map(|(n, v, l, d)| Op::Music(n, v, l, d)),
         (0u8..8, 0u8..5).prop_map(|(i, b)| Op::InsertTitle(i, b)),
         (0u8..20, 1u8..10, 0u8..6).prop_map(|(s, d, f)| Op::InsertText(s, d, f)),
-        (0u8..4, 0u8..100, 0u8..11).prop_map(|(i, x, m)| Op::EditText(i, x, m)),
+        (0u8..4, 0u8..100, 0u8..26).prop_map(|(i, x, m)| Op::EditText(i, x, m)),
         (0u8..4).prop_map(Op::RemoveText),
         (0u8..20, 1u8..10, 0u8..4).prop_map(|(s, d, l)| Op::InsertTextLane(s, d, l)),
         (0u8..4).prop_map(Op::RemoveTextCompacted),

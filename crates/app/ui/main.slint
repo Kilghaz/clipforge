@@ -1,8 +1,9 @@
 import { Button, Palette } from "std-widgets.slint";
 import { LibraryPage, LibraryState, MediaCell, GridRow, InspectorInfo } from "library.slint";
-import { EditorPage, EditorState, TimelineClip, StripRect, InspectorSections } from "editor.slint";
+import { EditorPage, EditorState, TimelineClip, StripRect, InspectorSections, TextMotions } from "editor.slint";
 import { FocusWindow } from "focus_window.slint";
 import { Shell } from "shell.slint";
+import { TextGalleryPage, TextGalleryState, TextBlockGroup, TextBlockTileData } from "text_gallery.slint";
 import { GalleryWindow } from "gallery.slint";
 import { ExportWindow, ExportState } from "export_window.slint";
 import { SettingsWindow } from "settings_window.slint";
@@ -13,7 +14,7 @@ import { ProjectsWindow, ProjectCard } from "projects_window.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Title, Caption, BodyText, DialogFrame } from "components.slint";
 
-export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard, AboutWindow, ProjectSettingsWindow, FocusWindow, InspectorSections, Theme, GenerateMusicWindow, GenerateState, GeneratedTrack }
+export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard, AboutWindow, ProjectSettingsWindow, FocusWindow, InspectorSections, Theme, TextMotions, TextGalleryState, TextBlockGroup, TextBlockTileData, GenerateMusicWindow, GenerateState, GeneratedTrack }
 
 /// Strings Rust needs in the current UI language.
 export global Strings {
@@ -41,6 +42,9 @@ export global Strings {
     out property <string> ffmpeg-missing: @tr("ffmpeg was not found. Install it or place it next to the app.");
     out property <string> shuffled-motion: @tr("Shuffled motion on {} photos", self.count);
     out property <string> collage-needs: @tr("A collage needs 2 to 6 photos or videos.");
+    /// Drag ghost of a text block.
+    out property <string> add-text: @tr("Add text");
+    out property <string> apply-to-texts: self.count == 1 ? @tr("Apply to 1 text") : @tr("Apply to {} texts", self.count);
     out property <string> collage-left-out: @tr("{} items left out: a collage holds up to 6 photos or videos, each once.", self.count);
 }
 
@@ -200,6 +204,13 @@ export component MainWindow inherits Window {
             visible: self.shown > 0.001;
             clip: true;
             LibraryPage {
+                visible: Shell.library-tab == 0;
+                x: parent.width - parent.open-width;
+                width: parent.open-width;
+                height: parent.height;
+            }
+            TextGalleryPage {
+                visible: Shell.library-tab == 1;
                 x: parent.width - parent.open-width;
                 width: parent.open-width;
                 height: parent.height;
@@ -274,9 +285,9 @@ export component MainWindow inherits Window {
             padding-right: Theme.space-m;
             spacing: Theme.space-s;
             alignment: center;
-            Icon { source: Icons.image-multiple; size: Theme.icon-s; color: Shell.drag-over-timeline ? Palette.accent-foreground : Theme.text; }
+            Icon { source: Shell.drag-label != "" ? Icons.text-t : Icons.image-multiple; size: Theme.icon-s; color: Shell.drag-over-timeline ? Palette.accent-foreground : Theme.text; }
             Text {
-                text: Shell.drag-count == 1 ? @tr("1 item") : @tr("{} items", Shell.drag-count);
+                text: Shell.drag-label != "" ? Shell.drag-label : (Shell.drag-count == 1 ? @tr("1 item") : @tr("{} items", Shell.drag-count));
                 color: Shell.drag-over-timeline ? Palette.accent-foreground : Theme.text;
                 font-size: Theme.font-secondary;
                 font-weight: Theme.weight-semibold;

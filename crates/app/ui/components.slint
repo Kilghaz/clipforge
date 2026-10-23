@@ -320,6 +320,78 @@ export component ChoiceGroup inherits VerticalLayout {
     }
 }
 
+/// Tabs that switch what a pane shows (Spectrum "Tabs", quiet; Fluent
+/// "SelectorBar"): 16 px labels, the selected one in the text colour and
+/// semibold with a 2 px line under it, the others secondary. One tab stop;
+/// ← / → and Home / End switch at once (automatic activation), a click
+/// switches. Replaces the pane title.
+export component PaneTabs inherits Rectangle {
+    in property <[string]> tabs;
+    /// Accessible name of the tab list.
+    in property <string> label;
+    in-out property <int> selected-index;
+    /// Draw the focus ring (gallery; the app uses real focus).
+    in property <bool> show-focus;
+    callback changed(int);
+    height: Theme.control-height;
+    min-width: row.min-width;
+    accessible-role: tab-list;
+    accessible-label: root.label;
+    forward-focus: focus;
+    function select(i: int) {
+        if i >= 0 && i < root.tabs.length && i != root.selected-index {
+            root.selected-index = i;
+            root.changed(i);
+        }
+    }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow { root.select(max(0, root.selected-index - 1)); return accept; }
+            if event.text == Key.RightArrow { root.select(min(root.tabs.length - 1, root.selected-index + 1)); return accept; }
+            if event.text == Key.Home { root.select(0); return accept; }
+            if event.text == Key.End { root.select(root.tabs.length - 1); return accept; }
+            return reject;
+        }
+    }
+    row := HorizontalLayout {
+        spacing: Theme.space-xl;
+        alignment: start;
+        for title[i] in root.tabs : Rectangle {
+            width: label.preferred-width;
+            accessible-role: tab;
+            accessible-label: title;
+            accessible-item-index: i;
+            accessible-item-selectable: true;
+            accessible-item-selected: i == root.selected-index;
+            accessible-action-default => { root.select(i); }
+            label := Text {
+                text: title;
+                color: i == root.selected-index || touch.has-hover ? Theme.text : Theme.text-secondary;
+                font-size: Theme.font-title;
+                font-weight: i == root.selected-index ? Theme.weight-semibold : Theme.weight-regular;
+                vertical-alignment: center;
+                height: parent.height;
+                animate color { duration: Theme.motion-fast; }
+            }
+            if i == root.selected-index : Rectangle {
+                y: parent.height - self.height;
+                height: 2px;
+                background: Theme.text;
+            }
+            if i == root.selected-index && (focus.has-focus || root.show-focus) : Rectangle {
+                x: -Theme.space-xs;
+                width: parent.width + 2 * Theme.space-xs;
+                border-radius: Theme.radius-s;
+                border-width: 2px;
+                border-color: Theme.focus-ring;
+            }
+            touch := TouchArea {
+                clicked => { root.select(i); focus.focus(); }
+            }
+        }
+    }
+}
+
 /// Text button at the standard control height; std `Button` alone stretches
 /// to its layout cell, which breaks alignment in bars (Fluent "Button").
 export component ActionButton inherits Button {

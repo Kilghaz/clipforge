@@ -181,10 +181,45 @@ pub enum TextMotion {
     WipeUp,
     WipeDown,
     Zoom,
+    // Whole block (added with the text gallery; names are file format).
+    /// Starts large and shrinks to its size (the other way round from
+    /// `Zoom`).
+    ZoomOut,
+    /// Grows from nothing past its size and settles.
+    Pop,
+    /// Drops in from above and bounces twice.
+    Bounce,
+    /// Falls a short way from above.
+    Drop,
+    /// Comes up a short way from below.
+    Rise,
+    /// One full turn while growing.
+    Spin,
+    /// Squeezed in from wide with an elastic overshoot.
+    Stretch,
+    /// Sharpens from a blur.
+    Blur,
+    /// Flickers on and off, then stays on.
+    Flicker,
+    /// Split colour channels and jumping slices, then settles.
+    Glitch,
+    // Letter, word or line at a time, staggered over the duration.
+    /// Letters appear one by one, no fade.
+    Typewriter,
+    /// Letters fade in one after another with a slight rise.
+    LetterByLetter,
+    /// Letters pop one after another like a wave.
+    LetterPop,
+    /// Words fade in one after another.
+    WordByWord,
+    /// Lines slide up into view from under each line.
+    LineByLine,
 }
 
 impl TextMotion {
-    pub const ALL: [TextMotion; 11] = [
+    /// Inspector order (the list index): the motions from before keep their
+    /// places, then whole-block motions, then the letter / word / line ones.
+    pub const ALL: [TextMotion; 26] = [
         TextMotion::Cut,
         TextMotion::Fade,
         TextMotion::SlideLeft,
@@ -196,6 +231,21 @@ impl TextMotion {
         TextMotion::WipeUp,
         TextMotion::WipeDown,
         TextMotion::Zoom,
+        TextMotion::ZoomOut,
+        TextMotion::Pop,
+        TextMotion::Bounce,
+        TextMotion::Drop,
+        TextMotion::Rise,
+        TextMotion::Spin,
+        TextMotion::Stretch,
+        TextMotion::Blur,
+        TextMotion::Flicker,
+        TextMotion::Glitch,
+        TextMotion::Typewriter,
+        TextMotion::LetterByLetter,
+        TextMotion::LetterPop,
+        TextMotion::WordByWord,
+        TextMotion::LineByLine,
     ];
 
     #[must_use]
@@ -582,5 +632,77 @@ mod tests {
         );
         let t: TextStyle = serde_json::from_str("{}").unwrap();
         assert_eq!(t, TextStyle::default());
+    }
+
+    #[test]
+    fn every_motion_is_listed_once_with_todays_first() {
+        assert_eq!(TextMotion::ALL.len(), 26);
+        let mut seen = std::collections::HashSet::new();
+        for m in TextMotion::ALL {
+            assert!(seen.insert(m), "{m:?} listed twice");
+        }
+        // The inspector lists by index: the motions from before keep theirs.
+        assert_eq!(TextMotion::from_index(1), TextMotion::Fade);
+        assert_eq!(TextMotion::from_index(10), TextMotion::Zoom);
+        assert_eq!(TextMotion::from_index(11), TextMotion::ZoomOut);
+        assert_eq!(TextMotion::from_index(99), TextMotion::Cut);
+    }
+
+    #[test]
+    fn new_motions_have_snake_case_names_and_round_trip() {
+        let names = [
+            (TextMotion::ZoomOut, "zoom_out"),
+            (TextMotion::Pop, "pop"),
+            (TextMotion::Bounce, "bounce"),
+            (TextMotion::Drop, "drop"),
+            (TextMotion::Rise, "rise"),
+            (TextMotion::Spin, "spin"),
+            (TextMotion::Stretch, "stretch"),
+            (TextMotion::Blur, "blur"),
+            (TextMotion::Flicker, "flicker"),
+            (TextMotion::Glitch, "glitch"),
+            (TextMotion::Typewriter, "typewriter"),
+            (TextMotion::LetterByLetter, "letter_by_letter"),
+            (TextMotion::LetterPop, "letter_pop"),
+            (TextMotion::WordByWord, "word_by_word"),
+            (TextMotion::LineByLine, "line_by_line"),
+        ];
+        for (m, name) in names {
+            assert_eq!(serde_json::to_string(&m).unwrap(), format!("\"{name}\""));
+            let back: TextMotion = serde_json::from_str(&format!("\"{name}\"")).unwrap();
+            assert_eq!(back, m);
+        }
+    }
+
+    #[test]
+    fn texts_written_before_the_new_motions_load_unchanged() {
+        // A text as an earlier version wrote it, every old motion name.
+        let old = [
+            ("cut", TextMotion::Cut),
+            ("fade", TextMotion::Fade),
+            ("slide_left", TextMotion::SlideLeft),
+            ("slide_right", TextMotion::SlideRight),
+            ("slide_up", TextMotion::SlideUp),
+            ("slide_down", TextMotion::SlideDown),
+            ("wipe_left", TextMotion::WipeLeft),
+            ("wipe_right", TextMotion::WipeRight),
+            ("wipe_up", TextMotion::WipeUp),
+            ("wipe_down", TextMotion::WipeDown),
+            ("zoom", TextMotion::Zoom),
+        ];
+        for (name, kind) in old {
+            let json = format!(
+                r#"{{"id":"6f2c1a8e-0d7b-4c39-9a51-2b7e4f0c9d13","text":"Rome","start":0,"duration":2822400000,
+                "x":5000,"y":5000,"width":8000,"enter":{{"kind":"{name}","duration":352800000}},
+                "exit":{{"kind":"fade","duration":352800000}},"lane":0,"anchor":null}}"#
+            );
+            let t: TextItem = serde_json::from_str(&json).unwrap();
+            assert_eq!(t.enter.kind, kind);
+            assert_eq!(t.enter.duration, Ticks::from_millis(500));
+            assert_eq!(t.exit.kind, TextMotion::Fade);
+            // Written back with the same name.
+            let again = serde_json::to_string(&t).unwrap();
+            assert!(again.contains(&format!(r#""kind":"{name}""#)), "{again}");
+        }
     }
 }

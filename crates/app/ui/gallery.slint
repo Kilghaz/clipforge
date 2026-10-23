@@ -4,7 +4,8 @@
 // Not part of the app; nothing here is translated (labels are for us).
 import { Button, ComboBox, CheckBox, Slider, LineEdit, ProgressIndicator, Palette } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar, PreviewTrackRow, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView } from "components.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar, PreviewTrackRow, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, PaneTabs } from "components.slint";
+import { TextBlockTile } from "text_gallery.slint";
 import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView, FocusEditor } from "library.slint";
 import { ProjectCardView } from "projects_window.slint";
 import { ClipView, ValueSlider, TimelineClip, TimelineStrip, EditorState, MusicLane, TextLane, TextOverlay, CollageSlots } from "editor.slint";
@@ -300,7 +301,7 @@ export component GalleryWindow inherits Window {
             }
         }
         Row {
-            title: "TextLane (28 px rows): texts, a selected one, overlaps stacked into a second row; empty lane with the double-click hint; keyboard focus ring";
+            title: "TextLane (28 px rows): texts, a selected one, overlaps stacked into a second row, a gallery drop target (July 2024); empty lane with the double-click hint; keyboard focus ring";
             VerticalLayout {
                 spacing: Theme.space-s;
                 TextLane {
@@ -308,7 +309,7 @@ export component GalleryWindow inherits Window {
                     blocks: [
                         { index: 0, x: 0, width: 200, row: 0, title: "Summer in Italy" },
                         { index: 1, x: 220, width: 180, row: 0, title: "Rome, the Colosseum at dusk", selected: true },
-                        { index: 2, x: 300, width: 200, row: 1, title: "July 2024" },
+                        { index: 2, x: 300, width: 200, row: 1, title: "July 2024", drop-target: true },
                     ];
                 }
                 TextLane { width: 560px; viewport-width: 560px; rows: 1; blocks: []; }
@@ -581,6 +582,18 @@ export component GalleryWindow inherits Window {
                         crop: { x: 0.268, y: 0, width: 0.464, height: 1, clip-x: 0, clip-y: 0, clip-width: 320, clip-height: 180, angle: 0 } };
                 }
             }
+        }
+        Row {
+            title: "PaneTabs (library header): Media selected; Texts selected with keyboard focus. TextBlockTile (160 px): picture, selected, selected with keyboard focus, no picture yet (long name elides)";
+            VerticalLayout {
+                spacing: Theme.space-s;
+                Rectangle { width: 240px; height: Theme.control-height; PaneTabs { tabs: ["Media", "Texts"]; label: "Library"; selected-index: 0; } }
+                Rectangle { width: 240px; height: Theme.control-height; PaneTabs { tabs: ["Media", "Texts"]; label: "Library"; selected-index: 1; show-focus: true; } }
+            }
+            TextBlockTile { width: 160px; height: 118px; name: "Big title"; tile: { index: 0, image: root.sample, has-image: true }; }
+            TextBlockTile { width: 160px; height: 118px; name: "Caption in a box"; selected: true; tile: { index: 1, image: root.sample, has-image: true }; }
+            TextBlockTile { width: 160px; height: 118px; name: "Name tag"; selected: true; show-focus: true; tile: { index: 2, image: root.sample, has-image: true }; }
+            TextBlockTile { width: 160px; height: 118px; name: "A very long block name that elides"; tile: { index: 3, has-image: false }; }
         }
         Row {
             title: "FocusEditor: landscape photo with a default circle (keyboard focus ring); portrait photo with a wide ellipse near the top";
