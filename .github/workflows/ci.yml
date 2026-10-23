@@ -3,8 +3,22 @@ name: CI
 on:
   push:
     branches: [main]
+    # Docs-only changes skip CI. The spec cards stay in: gallery_coverage reads them.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - 'docs/ux/components/**'
   pull_request:
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - 'docs/ux/components/**'
   workflow_dispatch:
+  # Keeps the build caches alive: GitHub deletes caches unused for 7 days.
+  schedule:
+    - cron: '0 3 * * 1,4'
 
 env:
   CARGO_TERM_COLOR: always
@@ -19,6 +33,7 @@ concurrency:
 jobs:
   check:
     name: check (${{ matrix.os }})
+    if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -33,6 +48,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: check
+          # Only main writes the cache; pull requests restore main's. Branch
+          # caches would push main's out of the 10 GB limit.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest,cargo-deny,cargo-about
@@ -109,7 +127,8 @@ jobs:
     needs: [check, release-plan]
     # Ticket #13 D4/D8: build after a green check; release-plan is skipped on
     # workflow_dispatch, which still packages as before.
-    if: ${{ !cancelled() && needs.check.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (needs.release-plan.result == 'success' || needs.release-plan.result == 'skipped') }}
+    # A push to main packages only when a release is planned.
+    if: ${{ !cancelled() && needs.check.result == 'success' && ((github.event_name == 'push' && needs.release-plan.outputs.release == 'true') || github.event_name == 'workflow_dispatch') && (needs.release-plan.result == 'success' || needs.release-plan.result == 'skipped') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -234,3 +253,25 @@ jobs:
           if [ "$PRERELEASE" = "true" ]; then flag="--prerelease"; fi
           gh release create "$TAG" --target "$GITHUB_SHA" --title "ClipForge $VERSION" \
             --notes-file artifacts/notes/release-notes.md $flag release/*
+
+  # Restores the caches main uses so they are never 7 days unused; restoring
+  # counts as an access. Never saves: a cold save here would leave a nearly
+  # empty cache under main's key.
+  keep-cache:
+    name: keep-cache (${{ matrix.os }}, ${{ matrix.key }})
+    if: github.event_name == 'schedule'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, windows-latest]
+        key: [check, package]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ matrix.key }}
+          save-if: false
