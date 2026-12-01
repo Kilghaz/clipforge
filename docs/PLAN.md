@@ -257,7 +257,7 @@ Performance budgets (checked by benches, tracked in CI as trends):
 - Source decode → colour transform into working space (SDR sources: BT.709 →
   2020, gamma removed; HLG/PQ sources: proper EOTF; Apple gain-map HEIC:
   base image + gain map applied via ImageIO's HDR decode).
-- Ken Burns and fit are a single affine transform per clip; transitions are
+- Ken Burns and fit are a single affine transform per clip (plus the per-clip free transform and crop, ADR-0021); transitions are
   shaders taking two textures and a progress value; titles are rendered with
   `cosmic-text` into an atlas and composited.
 - Output transform: SDR → BT.709 with a fixed tone-mapping operator (BT.2390

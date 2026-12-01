@@ -1,7 +1,7 @@
 # ADR-0010: GPU compositor via wgpu, CPU compositor as fallback
 
 Date: 2026-09-25
-Status: Accepted
+Status: Accepted; the destination-rectangle model for photos is superseded by ADR-0021
 
 ## Context
 

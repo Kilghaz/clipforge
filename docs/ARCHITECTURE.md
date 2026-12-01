@@ -192,6 +192,27 @@ everywhere. Videos in a collage are silent: the audio mixer only mixes
 `ClipSource::Video`. Export keeps `sources::reader_limit` readers and
 stills (the two busiest neighbouring clips).
 
+## Free transform (ADR-0021)
+
+A photo clip carries `Clip.transform` (`core::transform::Transform`): zoom,
+offset, any-angle turn and a per-edge `Crop`, all integers, omitted from the
+file when it is the identity. `Command::SetTransform` sets one value per clip
+(drag, nudge, typed value or Reset of several clips = one undo step);
+`Project::validate` rejects transforms on non-photos.
+
+The geometry lives once in `clipforge_core::transform`: `Transform::place`
+turns the fit rectangle into a `Placement` (visible part, `src` fractions,
+rotation) and `with_camera` puts the Ken Burns camera on top. The CPU
+compositor (`render::draw::draw_placed`), the GPU compositor (quad with uv and
+rotation), the timeline card and the monitor overlay all use it. Clips without
+a transform keep the old rectangle path unchanged. A transformed clip skips
+the Fill-frame focus clamp, so black may show.
+
+Monitor transform mode: the maths is the view model
+`editor_view::transform_edit` (unit-tested without a window), the wiring is
+`editor_ui/transform.rs`, the overlay is `ui/transform_overlay.slint`. The
+monitor edits without Ken Burns.
+
 ## Texts follow clips (ADR-0017)
 
 Each text carries an optional `TextAnchor` (clip and offset from the
