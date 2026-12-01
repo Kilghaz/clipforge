@@ -7,7 +7,8 @@ struct Quad {
     // Destination rectangle in normalised device coordinates:
     // x0 (left), y0 (top), x1 (right), y1 (bottom).
     dst: vec4<f32>,
-    // Source rectangle in texture coordinates: u0, v0, u1, v1.
+    // Source rectangle as fractions of the picture as shown (after the
+    // quarter turns): u0, v0, u1, v1.
     uv: vec4<f32>,
     // Solid colour (rgb) used when params.z > 0.5.
     colour: vec4<f32>,
@@ -48,17 +49,19 @@ fn vs_main(@builtin(vertex_index) i: u32) -> VOut {
     // A picture rotated clockwise by r quarter turns shows, at position c,
     // the source texel at t (matches the CPU `rotate`).
     let r = u32(q.params.x + 0.5) % 4u;
-    var t = c;
+    // `q.uv` is a part of the picture as shown (after the quarter turns).
+    let p = mix(q.uv.xy, q.uv.zw, c);
+    var t = p;
     if (r == 1u) {
-        t = vec2<f32>(c.y, 1.0 - c.x);
+        t = vec2<f32>(p.y, 1.0 - p.x);
     } else if (r == 2u) {
-        t = vec2<f32>(1.0 - c.x, 1.0 - c.y);
+        t = vec2<f32>(1.0 - p.x, 1.0 - p.y);
     } else if (r == 3u) {
-        t = vec2<f32>(1.0 - c.y, c.x);
+        t = vec2<f32>(1.0 - p.y, p.x);
     }
     var out: VOut;
     out.pos = vec4<f32>(x, y, 0.0, 1.0);
-    out.uv = mix(q.uv.xy, q.uv.zw, t);
+    out.uv = t;
     return out;
 }
 

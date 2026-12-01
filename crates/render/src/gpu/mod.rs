@@ -156,6 +156,9 @@ type Scissor = (u32, u32, u32, u32);
 /// with `None`, the opening colour of the first clip's transition.
 type BlendFrom = Option<(usize, Ticks)>;
 
+/// The whole picture as a uv rectangle.
+const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+
 /// One draw in a pass.
 #[derive(Copy, Clone)]
 enum Paint<'a> {
@@ -164,6 +167,11 @@ enum Paint<'a> {
         bind_group: &'a wgpu::BindGroup,
         dst: RectF,
         rotate: Quarter,
+        /// The part of the turned picture drawn (x0, y0, x1, y1 in
+        /// fractions); `[0, 0, 1, 1]` is the whole.
+        uv: [f32; 4],
+        /// Clockwise radians about the centre of `dst`.
+        rotation: f64,
         alpha: f32,
         scissor: Option<Scissor>,
         /// The texture holds SDR pixels (converted to HLG in HDR output).
@@ -680,14 +688,18 @@ impl GpuCompositor {
                             bind_group,
                             dst,
                             rotate,
+                            uv,
+                            rotation,
                             alpha,
                             scissor,
                             sdr,
-                        } => (
-                            bind_group,
-                            quad(dst, size.0, size.1, rotate, alpha, None, hdr && sdr),
-                            scissor,
-                        ),
+                        } => {
+                            let mut u =
+                                quad(dst, size.0, size.1, rotate, alpha, None, hdr && sdr);
+                            u.uv = uv;
+                            turn(&mut u, rotation);
+                            (bind_group, u, scissor)
+                        }
                         Paint::Piece {
                             bind_group,
                             dst,
@@ -698,12 +710,7 @@ impl GpuCompositor {
                         } => {
                             let mut u = quad(dst, size.0, size.1, Quarter::None, alpha, None, hdr);
                             u.uv = uv;
-                            if rotation != 0.0 {
-                                #[allow(clippy::cast_possible_truncation)]
-                                let (sin, cos) = (rotation.sin() as f32, rotation.cos() as f32);
-                                u.xf[0] = cos;
-                                u.xf[1] = sin;
-                            }
+                            turn(&mut u, rotation);
                             (bind_group, u, scissor)
                         }
                         Paint::Fill {
@@ -942,6 +949,8 @@ impl GpuCompositor {
                     let scissor = p.clip.map(|c| scissor_of(c, w, h));
                     if p.is_whole(img) {
                         Paint::Texture {
+                            uv: WHOLE,
+                            rotation: 0.0,
                             bind_group: bg,
                             dst: p.dst,
                             rotate: Quarter::None,
@@ -1113,6 +1122,16 @@ fn evict_stills(state: &mut State, keep: (MediaId, u32, u32)) {
 }
 
 /// Uniform for a quad covering `dst` (frame pixels) in a `w × h` target.
+/// Turns the quad clockwise by `rotation` radians about its centre.
+fn turn(u: &mut QuadUniform, rotation: f64) {
+    if rotation != 0.0 {
+        #[allow(clippy::cast_possible_truncation)]
+        let (sin, cos) = (rotation.sin() as f32, rotation.cos() as f32);
+        u.xf[0] = cos;
+        u.xf[1] = sin;
+    }
+}
+
 fn quad(
     dst: RectF,
     w: u32,
@@ -1298,6 +1317,8 @@ impl GpuCompositor {
                     let scissor = Some(scissor_of(*cell, w, h));
                     match (picture, white) {
                         (Some((bg, dst, sdr)), _) => paints.push(Paint::Texture {
+                            uv: WHOLE,
+                            rotation: 0.0,
                             bind_group: bg,
                             dst: *dst,
                             rotate: *rotate,
@@ -1328,8 +1349,42 @@ impl GpuCompositor {
             };
             let view = &targets[idx].view;
             let focus = project.focus_for(clip.media, rotate);
+            let transformed = clip.is_photo() && !clip.transform.is_identity();
+            // (rectangle, uv, turn) of the one quad; a free transform crops
+            // and turns the picture (same placement as the CPU).
             let picture = source.and_then(|(size, bg, sdr)| {
-                clip_rect(size, rotate, w, h, clip.fit, focus, camera).map(|r| (r, bg, sdr))
+                if transformed {
+                    let turned = if rotate.swaps_dimensions() {
+                        (size.1, size.0)
+                    } else {
+                        size
+                    };
+                    let p = crate::layout::placed_picture(
+                        turned,
+                        (w, h),
+                        clip.fit,
+                        focus,
+                        &clip.transform,
+                        camera,
+                    )?;
+                    #[allow(clippy::cast_possible_truncation)]
+                    let uv = [
+                        p.src.x as f32,
+                        p.src.y as f32,
+                        (p.src.x + p.src.width) as f32,
+                        (p.src.y + p.src.height) as f32,
+                    ];
+                    let dst = RectF {
+                        x: p.dst.x,
+                        y: p.dst.y,
+                        width: p.dst.width,
+                        height: p.dst.height,
+                    };
+                    Some((dst, uv, p.rotation, bg, sdr))
+                } else {
+                    clip_rect(size, rotate, w, h, clip.fit, focus, camera)
+                        .map(|r| (r, WHOLE, 0.0, bg, sdr))
+                }
             });
             let clear = match clip.source {
                 ClipSource::Title { background, .. } => crate::title_rgb(background),
@@ -1337,8 +1392,10 @@ impl GpuCompositor {
                 _ => PLACEHOLDER_RGB,
             };
             let mut paints = Vec::with_capacity(2);
-            if let Some((dst, bg, sdr)) = &picture {
+            if let Some((dst, uv, rotation, bg, sdr)) = &picture {
                 paints.push(Paint::Texture {
+                    uv: *uv,
+                    rotation: *rotation,
                     bind_group: bg,
                     dst: *dst,
                     rotate,
@@ -1397,6 +1454,8 @@ impl GpuCompositor {
                         height: f64::from(h),
                     };
                     let to = |dst: RectF, alpha: f32, scissor: Option<Scissor>| Paint::Texture {
+                        uv: WHOLE,
+                        rotation: 0.0,
                         bind_group: &targets[0].bind_group,
                         dst,
                         rotate: Quarter::None,
@@ -1407,6 +1466,8 @@ impl GpuCompositor {
                     let from_paint = |dst: RectF| match from_rgb {
                         Some(rgb) => Paint::Solid { rgb, alpha: 1.0 },
                         None => Paint::Texture {
+                            uv: WHOLE,
+                            rotation: 0.0,
                             bind_group: &targets[1].bind_group,
                             dst,
                             rotate: Quarter::None,

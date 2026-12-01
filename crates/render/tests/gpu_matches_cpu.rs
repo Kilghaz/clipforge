@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 
 use clipforge_core::project::{MediaRef, RefKind, Transition, TransitionKind};
 use clipforge_core::{
-    Aspect, Clip, ClipSource, Command, Fit, MediaId, Motion, Project, Quarter, Resolution, Ticks,
+    Aspect, Clip, ClipSource, Command, Crop, Fit, MediaId, Motion, Project, Quarter, Resolution, Ticks,
 };
 use clipforge_render::source::MapProvider;
 use clipforge_render::{
@@ -227,6 +227,127 @@ fn ken_burns_matches_over_the_clip() {
             );
         }
     }
+}
+
+fn transforms() -> Vec<(&'static str, clipforge_core::Transform)> {
+    use clipforge_core::Transform;
+    let crop = Crop {
+        left: 1_000,
+        top: 0,
+        right: 0,
+        bottom: 2_000,
+    };
+    let zoom = Transform {
+        zoom: 18_000,
+        ..Transform::IDENTITY
+    };
+    let offset = Transform {
+        x: 1_500,
+        y: -800,
+        ..Transform::IDENTITY
+    };
+    let angle = Transform {
+        angle: 3_000,
+        ..Transform::IDENTITY
+    };
+    let cropped = Transform {
+        crop,
+        ..Transform::IDENTITY
+    };
+    let all = Transform {
+        zoom: 18_000,
+        x: 1_500,
+        y: -800,
+        angle: 3_000,
+        crop,
+    };
+    vec![
+        ("zoom", zoom),
+        ("offset", offset),
+        ("angle", angle),
+        ("crop", cropped),
+        ("all", all),
+    ]
+}
+
+fn set_transform(p: &mut Project, t: clipforge_core::Transform) {
+    Command::SetTransform {
+        entries: vec![(0, t)],
+    }
+    .apply(p)
+    .unwrap();
+}
+
+/// Turned edges are aliased on the CPU and anti-aliased-free on the GPU too,
+/// but sample positions differ by sub-pixels: the shared tolerance (mean < 3,
+/// under 2 % of pixels off by more than 24) bounds the edge pixels.
+#[test]
+fn transformed_stills_match() {
+    for fit in [Fit::Contain, Fit::Cover] {
+        for (name, t) in transforms() {
+            for rotate in [Quarter::None, Quarter::Cw90] {
+                if rotate != Quarter::None && name != "all" {
+                    continue;
+                }
+                let (mut p, provider) = scene(TransitionKind::Cut);
+                Command::SetFit {
+                    indices: vec![0, 1],
+                    fit,
+                }
+                .apply(&mut p)
+                .unwrap();
+                Command::SetRotate {
+                    indices: vec![0],
+                    rotate,
+                }
+                .apply(&mut p)
+                .unwrap();
+                set_transform(&mut p, t);
+                assert_same(
+                    &format!("{fit:?} {name} {rotate:?}"),
+                    &p,
+                    Ticks::SECOND,
+                    RenderQuality::Preview,
+                    &provider,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn transformed_ken_burns_matches_over_the_clip() {
+    let (_, all) = transforms().pop().unwrap();
+    for motion in [Motion::ZoomIn, Motion::PanLeft] {
+        let (mut p, provider) = scene(TransitionKind::Cut);
+        Command::SetMotion {
+            indices: vec![0],
+            motion,
+        }
+        .apply(&mut p)
+        .unwrap();
+        set_transform(&mut p, all);
+        for ms in [0, 2_000, 3_999] {
+            assert_same(
+                &format!("{motion:?} at {ms} ms"),
+                &p,
+                Ticks::from_millis(ms),
+                RenderQuality::Preview,
+                &provider,
+            );
+        }
+    }
+}
+
+#[test]
+fn untransformed_frames_are_unchanged() {
+    let Some(g) = gpu() else { return };
+    let (p, provider) = scene(TransitionKind::Cut);
+    let mut q = p.clone();
+    set_transform(&mut q, clipforge_core::Transform::IDENTITY);
+    let a = g.render(&p, Ticks::SECOND, RenderQuality::Preview, &provider);
+    let b = g.render(&q, Ticks::SECOND, RenderQuality::Preview, &provider);
+    assert_eq!(a.rgba, b.rgba);
 }
 
 #[test]
