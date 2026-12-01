@@ -252,6 +252,71 @@ mod tests {
     }
 
     #[test]
+    fn transformed_photos_render_every_frame() {
+        use clipforge_core::{Crop, Fit, Motion, Transform};
+        let (mut p, mut provider) = project(&[1], false);
+        let id = p.clips[0].media;
+        provider
+            .images
+            .insert(id, SourceImage::solid(16, 9, [200, 100, 50]));
+        let t = Transform {
+            crop: Crop {
+                left: 5_000,
+                ..Crop::default()
+            },
+            ..Transform::IDENTITY
+        };
+        Command::SetFit {
+            indices: vec![0],
+            fit: Fit::Cover,
+        }
+        .apply(&mut p)
+        .unwrap();
+        Command::SetTransform {
+            entries: vec![(0, t)],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let c = Compositor::new();
+        let probe = |f: &FrameRef| {
+            let FrameRef::New(f) = f else {
+                panic!("expected a new frame")
+            };
+            let at = |x: u32| {
+                let i = ((f.height / 2 * f.width + x) * 4) as usize;
+                f.rgba[i..i + 3].iter().map(|v| u32::from(*v)).sum::<u32>()
+            };
+            (at(1), at(f.width - 2))
+        };
+        // Still: the first frame is rendered, the cropped half is black.
+        let mut frames = TimelineFrames::new(&p, &c, &provider, RenderQuality::Preview);
+        let (left, right) = probe(&frames.frame(0));
+        assert_eq!(left, 0, "the cropped half is black");
+        assert!(right > 0, "the rest of the picture shows");
+        // Moving: every frame is rendered, first and last keep the black.
+        Command::SetMotion {
+            indices: vec![0],
+            motion: Motion::ZoomIn,
+        }
+        .apply(&mut p)
+        .unwrap();
+        let mut frames = TimelineFrames::new(&p, &c, &provider, RenderQuality::Preview);
+        let n = frames.len();
+        assert_eq!(n, 30);
+        let mut new = 0;
+        for i in 0..n {
+            let f = frames.frame(i);
+            if matches!(f, FrameRef::New(_)) {
+                new += 1;
+            }
+            if i == 0 || i == n - 1 {
+                assert_eq!(probe(&f).0, 0, "frame {i}: cropped half is black");
+            }
+        }
+        assert_eq!(new, 30, "all distinct");
+    }
+
+    #[test]
     fn opening_transition_frames_are_rendered_individually() {
         let (mut p, provider) = project(&[2], false);
         let t = Transition {
