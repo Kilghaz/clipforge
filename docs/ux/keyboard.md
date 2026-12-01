@@ -35,7 +35,7 @@ first, so they edit text in a text field and clips on the timeline.
 | L | Play | M3 |
 | J | One second back | M3 |
 | ← / → | One frame back / forward; with Shift ten frames | M3 |
-| Home / End | Playhead to the start / end; the timeline scrolls to show it (also the transport buttons and View > Go to start / Go to end). On macOS Home / End in a text field also reach the editor: Slint text fields do not use them there | M3, #25 |
+| Home / End | Playhead to the start / end; the timeline scrolls to show it (also the transport buttons and View > Go to start / Go to end). In a text field they never move the playhead (on macOS they do nothing there: Slint text fields do not use them) | M3, #25 |
 | ↑ / ↓ | Previous / next clip, playhead to its start (works anywhere in the editor) | M3 |
 | Shift + ↑ / ↓ | Extend the clip selection | M3 |
 | Cmd/Ctrl + ↑ / ↓ | Move the focus only | M3 |

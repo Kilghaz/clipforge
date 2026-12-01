@@ -657,7 +657,7 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 - One wheel notch scrolls about 15 % of the visible width (wheel detection relies on 60 px line deltas; fractional or accelerated deltas fall back to 1:1). A trackpad scrolls 1:1.
 - Home / End, the Go to start / Go to end buttons next to Play and View > Go to start / Go to end move the playhead and scroll so that it is visible.
 - Zoom with the slider, the View menu and Cmd/Ctrl +/- keeps the playhead where it is on screen; when it was off screen it is centred. View > Zoom to fit shows everything.
-- Home / End inside the inspector's text fields and the text editor still move the cursor (Windows). On macOS Slint text fields do not use Home / End, so the playhead jumps too: known, see keyboard.md.
+- Home / End inside the inspector's text fields and the text editor never move the playhead (Windows: they move the cursor; macOS: they do nothing, as Slint text fields do not use them).
 - View > Go to start / Go to end carry no shortcut on purpose: a native Home / End key equivalent would be taken before text fields (macOS native menu and Windows).
 
 ### Focus point from the timeline and the inspector (#26)

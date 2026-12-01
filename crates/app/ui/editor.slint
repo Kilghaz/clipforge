@@ -1102,6 +1102,9 @@ export component TextOverlay inherits Rectangle {
             edited => { EditorState.text-typed(self.text); }
             key-pressed(event) => {
                 if event.text == Key.Escape { EditorState.inline-edit-finished(); return accept; }
+                // Slint's text input leaves Home / End alone on Apple targets: keep them
+                // from reaching the page handler (playhead jump, #25).
+                if Shell.macos && (event.text == Key.Home || event.text == Key.End) { return accept; }
                 return reject;
             }
             changed has-focus => { if !self.has-focus { EditorState.inline-edit-finished(); } }
@@ -2967,7 +2970,18 @@ export component EditorPage inherits Rectangle {
                 strip := TimelineStrip { }
             }
             VDivider { }
-            inspector := Inspector { }
+            // Home / End typed in an inspector text field must not reach the page
+            // handler on macOS (#25); the scope never takes focus itself.
+            FocusScope {
+                focus-on-click: false;
+                focus-on-tab-navigation: false;
+                width: 296px;
+                key-pressed(event) => {
+                    if Shell.macos && (event.text == Key.Home || event.text == Key.End) { return accept; }
+                    return reject;
+                }
+                inspector := Inspector { width: parent.width; height: parent.height; }
+            }
         }
     }
 

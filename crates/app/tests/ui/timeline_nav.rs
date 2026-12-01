@@ -7,7 +7,7 @@ use slint::{ComponentHandle, LogicalPosition};
 
 use crate::support::*;
 use crate::ui;
-use ui::{EditorState, MainWindow};
+use ui::{EditorState, MainWindow, Shell};
 
 /// Pixels of slack for "same place on screen".
 const EPS: f32 = 1.5;
@@ -361,12 +361,13 @@ fn home_and_end_keys_reveal_the_playhead() {
     assert!(vx(&s) <= 0.01, "{}", vx(&s));
 }
 
-// Slint's text fields do not take Home / End on Apple targets (there the keys
-// scroll the page), so the key reaches the editor there; see manual-checks.md.
-#[cfg(not(target_vendor = "apple"))]
+// Slint's text fields do not take Home / End on Apple targets; the editor
+// swallows the keys there (inspector wrapper, inline text editor).
 #[test]
-fn home_in_a_text_field_moves_the_cursor_not_the_playhead() {
+fn home_in_a_text_field_does_not_move_the_playhead() {
     let w = window();
+    // The app sets this at start-up; the editor keys depend on it.
+    w.global::<Shell>().set_macos(cfg!(target_os = "macos"));
     let s = w.global::<EditorState>();
     many_clips(&s);
     s.set_trim_visible(true);

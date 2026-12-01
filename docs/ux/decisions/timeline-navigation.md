@@ -36,5 +36,6 @@ user control. Card: `components/timeline-scrollbar.md`.
 - **No menu shortcut on Go to start / end**: a plain Home / End key
   equivalent would be taken by the native macOS menu before text fields and
   break Home / End while typing. The keys stay bound in the editor key
-  handler, which text fields pre-empt where Slint handles the key (not on
-  Apple targets, where Slint text fields leave Home / End alone).
+  handler, which text fields pre-empt where Slint handles the key. On Apple
+  targets Slint text fields leave Home / End alone, so the inspector wrapper
+  and the inline text editor swallow the keys there (ST-26, #25).
