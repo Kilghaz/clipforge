@@ -177,9 +177,10 @@ fn the_wheel_scrolls_a_long_timeline() {
         "clip",
     );
     let before = clip.absolute_position().x;
-    clip.scroll(0.0, -120.0);
+    // A trackpad step (not a whole wheel line) follows the fingers 1:1.
+    clip.scroll(0.0, -100.0);
     let after = clip.absolute_position().x;
-    assert!((before - after - 120.0).abs() < 1.0, "{before} → {after}");
+    assert!((before - after - 100.0).abs() < 1.0, "{before} → {after}");
 }
 
 #[test]

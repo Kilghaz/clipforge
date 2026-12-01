@@ -65,6 +65,10 @@ export component MainWindow inherits Window {
     // Dark only (ADR-0009); the style's palette follows.
     init => { Palette.color-scheme = ColorScheme.dark; Shell.library-max-width = self.width - 640px; Shell.window-width = self.width; }
     changed width => { Shell.library-max-width = self.width - 640px; Shell.window-width = self.width; }
+    /// Editor timeline navigation (#25), for the View menu paths and tests.
+    public function editor-zoom-by(factor: float) { editor.zoom-by(factor); }
+    public function editor-zoom-to-fit() { editor.zoom-to-fit(); }
+    public function editor-reveal-playhead() { editor.reveal-playhead(); }
 
     callback quit();
     /// Timeline strip geometry, read by Rust during library drags.

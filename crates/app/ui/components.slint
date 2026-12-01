@@ -443,6 +443,9 @@ export component TimelineScrollBar inherits Rectangle {
     property <length> grab-pointer-x;
     property <length> grab-thumb-x;
     property <bool> dragging;
+    // The thumb moved during this press: the release is not a click.
+    property <bool> moved-thumb;
+    property <bool> over-thumb: touch.has-hover && touch.mouse-x >= root.thumb-x && touch.mouse-x <= root.thumb-x + root.thumb-width;
     height: Theme.scrollbar-height;
     background: Theme.surface-pane;
     accessible-role: slider;
@@ -465,16 +468,19 @@ export component TimelineScrollBar inherits Rectangle {
                 root.grab-pointer-x = touch.mouse-x;
                 root.grab-thumb-x = root.thumb-x;
                 root.dragging = touch.mouse-x >= root.thumb-x && touch.mouse-x <= root.thumb-x + root.thumb-width;
+                root.moved-thumb = false;
             } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
                 root.dragging = false;
             }
         }
         moved => {
             if root.dragging && root.travel > 0px {
+                root.moved-thumb = true;
                 root.scroll-to(-(root.grab-thumb-x + touch.mouse-x - root.grab-pointer-x) / root.travel * root.range);
             }
         }
         clicked => {
+            if root.moved-thumb { return; }
             // Track outside the thumb: one page towards the click (Fluent).
             if touch.mouse-x < root.thumb-x {
                 root.scroll-to(root.position + root.view-length);
@@ -489,9 +495,11 @@ export component TimelineScrollBar inherits Rectangle {
         width: root.thumb-width;
         height: root.height - 4px;
         border-radius: self.height / 2;
+        // Neutral foreground tints, not the control fills: those give the
+        // thumb under 3:1 against the track (WCAG 1.4.11) in both styles.
         background: !root.enabled ? Theme.control-disabled
-            : (touch.pressed && root.dragging ? Theme.control-pressed
-            : (touch.has-hover ? Theme.control-hover : Theme.surface-card));
+            : (touch.pressed && root.dragging ? Theme.text
+            : (root.over-thumb ? Theme.text-secondary : Theme.text-disabled));
         animate background { duration: Theme.motion-fast; }
     }
 }

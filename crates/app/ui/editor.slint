@@ -10,7 +10,7 @@ import "../../../assets/fonts/Caveat.ttf";
 import { Shell } from "shell.slint";
 import { LibraryState } from "library.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, ThumbCrop } from "components.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, ThumbCrop, TimelineScrollBar } from "components.slint";
 
 export { CollageCellView, CollageLayoutView, ThumbCrop }
 
@@ -108,6 +108,9 @@ export global EditorState {
     in-out property <image> preview;
     in-out property <bool> playing;
     in-out property <float> pixels-per-second: 40;
+    /// #25: what the timeline shows, mirrored for tests and the scrollbar:
+    /// left edge of the view in strip px (= -content-x).
+    in-out property <float> view-x;
     in-out property <int> selected-count;
     in-out property <int> clip-count;
     in-out property <int> drop-marker: -1;
@@ -1219,24 +1222,55 @@ export component TimelineStrip inherits Rectangle {
             flick.content-x = max(flick.width - flick.content-width, min(0px, flick.content-x - clamp(root.edge-speed, -1, 1) * 24px));
         }
     }
+    /// The zoom that `flick.content-x` and the playhead belong to. The
+    /// slider's two-way binding has already changed `pixels-per-second` when
+    /// `changed` fires, so the strip keeps its own copy.
+    property <float> view-pps: 40;
+    init => { root.view-pps = EditorState.pixels-per-second; }
+    property <length> content-x: flick.content-x;
+    changed content-x => { EditorState.view-x = -flick.content-x / 1px; }
+    /// One mouse-wheel notch moves the view by this share of its width.
+    property <float> wheel-share: 0.15;
     /// Zoom to show the whole slideshow in the visible width.
     public function zoom-to-fit() {
-        let seconds = max(1, (EditorState.strip-width - 8) / EditorState.pixels-per-second);
+        let seconds = max(1, (EditorState.strip-width - 8) / root.view-pps);
         let new = clamp((flick.width / 1px - 2 * Theme.space-l / 1px) / seconds, 1, 200);
         EditorState.pixels-per-second = new;
+        root.view-pps = new;
         EditorState.zoom-changed(new);
         flick.content-x = 0px;
     }
-    /// Zoom by `factor` around the middle of the view.
-    public function zoom-by(factor: float) {
-        let old = EditorState.pixels-per-second;
-        let new = clamp(old * factor, 1, 200);
-        let centre = (flick.width / 2 - flick.content-x) / 1px / old;
+    /// Zoom to `pps`; the playhead stays where it is on screen, or the view
+    /// centres on it when it is off screen.
+    public function zoom-to(pps: float) {
+        let new = clamp(pps, 1, 200);
+        let old = root.view-pps;
+        let playhead = EditorState.playhead-x * 1px;
+        let at = playhead + flick.content-x;
+        let screen = (at >= 0px && at <= flick.width) ? at : flick.width / 2;
+        // The strip width is still at the old scale until the app re-lays out.
+        let width = max(EditorState.strip-width * new / old * 1px + 200px, flick.width);
         EditorState.pixels-per-second = new;
+        root.view-pps = new;
         EditorState.zoom-changed(new);
-        flick.content-x = max(flick.width - max(EditorState.strip-width * 1px + 200px, flick.width), min(0px, flick.width / 2 - centre * new * 1px));
+        flick.content-x = clamp(screen - playhead * new / old, flick.width - width, 0px);
     }
-    height: self.lane-top + self.lane-height + Theme.space-s;
+    /// Zoom by `factor`, keeping the playhead in place.
+    public function zoom-by(factor: float) {
+        root.zoom-to(root.view-pps * factor);
+    }
+    /// Scrolls just enough to show the playhead (centres it when it is off
+    /// screen by more than half a view).
+    public function reveal-playhead() {
+        let p = EditorState.playhead-x * 1px;
+        let left = -flick.content-x;
+        if p < left + Theme.space-l {
+            flick.content-x = clamp(-(p < left - flick.width / 2 ? p - flick.width / 2 : p - Theme.space-xxl), flick.width - flick.content-width, 0px);
+        } else if p > left + flick.width - Theme.space-l {
+            flick.content-x = clamp(-(p > left + flick.width * 1.5 ? p - flick.width / 2 : p + Theme.space-xxl - flick.width), flick.width - flick.content-width, 0px);
+        }
+    }
+    height: self.lane-top + self.lane-height + Theme.space-s + Theme.scrollbar-height;
     background: Theme.surface-window;
     /// Moves keyboard focus into the strip (the editor forwards ↑/↓ here).
     public function focus-strip() { strip-focus.focus(); }
@@ -1274,7 +1308,7 @@ export component TimelineStrip inherits Rectangle {
     }
     strip-focus := FocusScope {
         width: parent.width;
-        height: parent.height;
+        height: parent.height - Theme.scrollbar-height;
         accessible-role: list;
         accessible-label: @tr("Timeline clips");
         focus-gained(reason) => {
@@ -1308,18 +1342,24 @@ export component TimelineStrip inherits Rectangle {
                 scroll-event(e) => {
                     let delta = e.delta-x != 0 ? e.delta-x : e.delta-y;
                     if e.modifiers.alt {
-                        let old = EditorState.pixels-per-second;
+                        let old = root.view-pps;
                         // Trackpads send many small steps: scale with the delta.
                         let new = clamp(old * pow(1.0025, delta / 1px), 1, 200);
                         // The second under the pointer stays under the pointer.
                         let anchor = self.mouse-x / 1px / old;
                         let view-x = self.mouse-x + flick.content-x;
                         EditorState.pixels-per-second = new;
+                        root.view-pps = new;
                         EditorState.zoom-changed(new);
                         flick.content-x = min(0px, view-x - anchor * new * 1px);
                         return accept;
                     }
-                    flick.content-x = max(flick.width - flick.content-width, min(0px, flick.content-x + delta));
+                    // A mouse wheel sends whole 60 px lines: a fixed share of the
+                    // view per notch at any zoom. Trackpads send other deltas
+                    // and follow the fingers 1:1.
+                    let wheel = abs(delta) >= 60px && mod(abs(delta / 1px), 60) == 0;
+                    let step = wheel ? (delta > 0px ? 1.0 : -1.0) * (abs(delta) / 60px) * root.wheel-share * flick.width : delta;
+                    flick.content-x = max(flick.width - flick.content-width, min(0px, flick.content-x + step));
                     return accept;
                 }
                 pointer-event(e) => {
@@ -1587,6 +1627,14 @@ export component TimelineStrip inherits Rectangle {
             border-width: 2px;
             border-color: Theme.accent;
         }
+    }
+    TimelineScrollBar {
+        y: parent.height - Theme.scrollbar-height;
+        width: parent.width;
+        content-length: flick.content-width;
+        view-length: flick.width;
+        position: flick.content-x;
+        scrolled(x) => { flick.content-x = x; }
     }
 }
 
@@ -2495,6 +2543,8 @@ export component EditorPage inherits Rectangle {
     /// View menu: zoom the timeline.
     public function zoom-to-fit() { strip.zoom-to-fit(); }
     public function zoom-by(factor: float) { strip.zoom-by(factor); }
+    /// Scrolls the timeline just enough to show the playhead.
+    public function reveal-playhead() { strip.reveal-playhead(); }
     /// Width of the preview column (window minus the library pane and the
     /// 296 px inspector), for the compact toolbar. From the window width: a
     /// binding on this page's own width would loop through its layout.
@@ -2740,7 +2790,7 @@ export component EditorPage inherits Rectangle {
                                 minimum: 1;
                                 maximum: 200;
                                 value <=> EditorState.pixels-per-second;
-                                changed(v) => { EditorState.zoom-changed(v); }
+                                changed(v) => { strip.zoom-to(v); }
                                 accessible-label: @tr("Timeline zoom");
                                 Tooltip { text: @markdown("\{@tr("Timeline zoom")}"); }
                             }

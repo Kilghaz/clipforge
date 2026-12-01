@@ -16,7 +16,7 @@ keys: `docs/ux/decisions/keyboard-navigation.md`. Tests:
 | Cmd/Ctrl+E | Export video… (opens or brings back the export window) | M8 |
 | Cmd/Ctrl+, | Settings | M8 |
 | Cmd/Ctrl+Q | Quit (Windows also Alt+F4) | M8 |
-| Cmd/Ctrl++ / Cmd/Ctrl+- | Zoom the timeline in / out | Audit |
+| Cmd/Ctrl++ / Cmd/Ctrl+- | Zoom the timeline in / out; the playhead stays at the same place on screen (centred when it is off screen) | v0.4 |
 | Cmd/Ctrl+0 | Zoom the timeline so the whole show fits | Audit |
 | Tab / Shift+Tab | Move the keyboard focus through the controls | M1 |
 | Menu key, Shift+F10 | Open the context menu of the focused clip, library item, project card or collage picture in the inspector | Audit |
@@ -53,7 +53,7 @@ first, so they edit text in a text field and clips on the timeline.
 | T (clips selected) | Focus the transition picker in the inspector, opening its section (↑ ↓ to choose, Return to apply) | M4 |
 | S | Snapping on / off: texts snap to photo and video edges on the timeline (also the toolbar button and View > Snapping) | v0.2 |
 | Cmd/Ctrl+T | Add a text at the playhead (selected; typing replaces the placeholder) | M5 |
-| Mouse wheel / trackpad over the timeline | Scroll the timeline sideways (dragging never scrolls; it moves, trims or scrubs) | M5 |
+| Mouse wheel / trackpad over the timeline | Scroll the timeline sideways; one wheel notch = 15 % of the visible width at any zoom, a trackpad follows the fingers 1:1 (dragging never scrolls; it moves, trims or scrubs) | v0.4 |
 | Alt/Option + mouse wheel / trackpad over the timeline | Zoom the timeline around the pointer | M8+ |
 | Drag a clip (or one of several selected) | Move it / them in place; other clips stay | M8+ |
 | Drag a clip past the middle of another clip | Reorder at the insert marker (Alt/Option + drag: reorder right away) | M8+ |

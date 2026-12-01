@@ -19,16 +19,16 @@ Why custom: Slint's std-widgets export no standalone `ScrollBar`, and replacing 
 | Element | Reference says | Ours | Status | Evidence |
 |---|---|---|---|---|
 | track | full length, subtle surface | `Theme.scrollbar-height` (12 px) tall, `Theme.surface-pane` | ✅ | gallery |
-| thumb | length = view / content | `max(24 px, view / content × track)`, 2 px inset, fully rounded, `Theme.surface-card` | ✅ | gallery |
+| thumb | length = view / content | `max(24 px, view / content × track)`, 2 px inset, fully rounded, `Theme.text-disabled` (see contrast) | ✅ | gallery |
 | arrow buttons | Fluent: optional | — the timeline has Home / End and transport buttons (ST-21) | ➖ | |
 
 ## States
 
 | State | Ours | Status | Evidence |
 |---|---|---|---|
-| default | thumb `surface-card` | ✅ | gallery |
-| hover | thumb `control-hover` (as `IconButton`) | ✅ | manual-checks.md |
-| pressed (dragging) | thumb `control-pressed` | ✅ | manual-checks.md |
+| default | thumb `text-disabled` (foreground at 36 %) | ✅ | gallery |
+| hover | only while the pointer is over the thumb (not the track): `text-secondary` | ✅ | manual-checks.md, "Getting around a long timeline" |
+| pressed (dragging) | `text` | ✅ | manual-checks.md, "Getting around a long timeline"; the release of a drag does not page: `dragging_the_scrollbar_thumb_scrolls_the_timeline` |
 | focus | not focusable: the timeline owns the keys (Home / End, arrows) | ➖ | |
 | disabled | thumb `control-disabled`, no interaction | ✅ | gallery |
 | content shorter than view | thumb fills the track, nothing moves | ✅ | gallery |
@@ -55,7 +55,7 @@ Why custom: Slint's std-widgets export no standalone `ScrollBar`, and replacing 
 |---|---|---|
 | role / label | `slider`, "Timeline position" | ✅ |
 | value | 0..100, percent of the scrollable range scrolled | ✅ |
-| contrast (UI 3:1) | thumb vs track: to be checked in the visual pass | ❌ |
+| contrast (UI 3:1) | thumb vs track: foreground at 36 % over `#2C2C2E` (cupertino) or `#2C2C2C` (fluent) is about 3.2:1. The control fills (`surface-card`: `#636366` = 2.3:1 on cupertino, about 1.1:1 on fluent) fail | ✅ |
 
 ## Wording
 
@@ -63,5 +63,4 @@ Why custom: Slint's std-widgets export no standalone `ScrollBar`, and replacing 
 
 ## Gaps
 
-1. Thumb/track contrast not measured (should): check in the ux-review on the gallery PNG.
-2. References not read in this draft (should).
+1. References not read in this draft (should).
