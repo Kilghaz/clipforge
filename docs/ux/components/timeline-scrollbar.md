@@ -28,7 +28,7 @@ Why custom: Slint's std-widgets export no standalone `ScrollBar`, and replacing 
 |---|---|---|---|
 | default | thumb `text-disabled` (foreground at 36 %) | ✅ | gallery |
 | hover | only while the pointer is over the thumb (not the track): `text-secondary` | ✅ | manual-checks.md, "Getting around a long timeline" |
-| pressed (dragging) | `text` | ✅ | manual-checks.md, "Getting around a long timeline"; the release of a drag does not page: `dragging_the_scrollbar_thumb_scrolls_the_timeline` |
+| pressed (dragging) | `text` | ✅ | manual-checks.md, "Getting around a long timeline" (releasing a drag does not page) |
 | focus | not focusable: the timeline owns the keys (Home / End, arrows) | ➖ | |
 | disabled | thumb `control-disabled`, no interaction | ✅ | gallery |
 | content shorter than view | thumb fills the track, nothing moves | ✅ | gallery |

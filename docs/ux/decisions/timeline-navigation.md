@@ -28,3 +28,13 @@ user control. Card: `components/timeline-scrollbar.md`.
   happens while it is inside the view (with a 16 px margin); within half a
   view of the visible range the view scrolls just enough to show it with a
   40 px margin; further away the playhead is centred.
+- **Go to start / Go to end** (#25): two icon buttons right after Play / Pause
+  (Play stays the primary control), tooltips name the keys ("Go to start
+  (Home)", German "Pos1"), disabled on an empty timeline. The View menu has
+  the same two items. They, and Home / End in the editor, move the playhead
+  and then reveal it.
+- **No menu shortcut on Go to start / end**: a plain Home / End key
+  equivalent would be taken by the native macOS menu before text fields and
+  break Home / End while typing. The keys stay bound in the editor key
+  handler, which text fields pre-empt where Slint handles the key (not on
+  Apple targets, where Slint text fields leave Home / End alone).
