@@ -418,6 +418,84 @@ export component Bar inherits Rectangle {
     }
 }
 
+/// Horizontal scrollbar for a custom Flickable (#25): always visible track,
+/// draggable thumb, click on the track pages by one view width. It never
+/// writes the Flickable; the owner applies `scrolled`.
+export component TimelineScrollBar inherits Rectangle {
+    /// Content length and visible length, logical px.
+    in property <length> content-length;
+    in property <length> view-length;
+    /// Scroll position: the Flickable's `content-x` (0 or negative).
+    in property <length> position;
+    in property <bool> enabled: true;
+    /// The user moved the thumb or clicked the track: new `content-x`
+    /// (already clamped to [view-length - content-length, 0]).
+    callback scrolled(/* content-x */ length);
+    // Geometry only: scrollable range, thumb size and place.
+    property <length> range: max(0px, root.content-length - root.view-length);
+    property <length> thumb-width: root.range > 0px && root.content-length > 0px
+        ? min(root.width, max(24px, root.view-length / root.content-length * root.width))
+        : root.width;
+    property <length> travel: max(0px, root.width - root.thumb-width);
+    property <float> fraction: root.range > 0px ? min(1, max(0, -root.position / root.range)) : 0;
+    property <length> thumb-x: root.fraction * root.travel;
+    // Drag state: pointer and thumb position at press.
+    property <length> grab-pointer-x;
+    property <length> grab-thumb-x;
+    property <bool> dragging;
+    height: Theme.scrollbar-height;
+    background: Theme.surface-pane;
+    accessible-role: slider;
+    accessible-label: @tr("Timeline position");
+    accessible-enabled: root.enabled;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value: "\{round(root.fraction * 100)}";
+
+    function scroll-to(x: length) {
+        if root.range > 0px && root.enabled {
+            root.scrolled(min(0px, max(-root.range, x)));
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled && root.range > 0px;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.grab-pointer-x = touch.mouse-x;
+                root.grab-thumb-x = root.thumb-x;
+                root.dragging = touch.mouse-x >= root.thumb-x && touch.mouse-x <= root.thumb-x + root.thumb-width;
+            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                root.dragging = false;
+            }
+        }
+        moved => {
+            if root.dragging && root.travel > 0px {
+                root.scroll-to(-(root.grab-thumb-x + touch.mouse-x - root.grab-pointer-x) / root.travel * root.range);
+            }
+        }
+        clicked => {
+            // Track outside the thumb: one page towards the click (Fluent).
+            if touch.mouse-x < root.thumb-x {
+                root.scroll-to(root.position + root.view-length);
+            } else if touch.mouse-x > root.thumb-x + root.thumb-width {
+                root.scroll-to(root.position - root.view-length);
+            }
+        }
+    }
+    thumb := Rectangle {
+        x: root.thumb-x;
+        y: 2px;
+        width: root.thumb-width;
+        height: root.height - 4px;
+        border-radius: self.height / 2;
+        background: !root.enabled ? Theme.control-disabled
+            : (touch.pressed && root.dragging ? Theme.control-pressed
+            : (touch.has-hover ? Theme.control-hover : Theme.surface-card));
+        animate background { duration: Theme.motion-fast; }
+    }
+}
+
 /// Section heading inside panes and inspectors (Spectrum "Field label").
 export component SectionLabel inherits Text {
     color: Theme.text-secondary;

@@ -80,6 +80,10 @@ const ICONS: &[(&str, &str, bool)] = &[
     ("Arrow Minimize Vertical", "arrow_minimize_vertical", false),
     ("Flag", "flag", false),
     ("Text Header 1", "text_header_1", false),
+    // Added for v0.4: go to start / end, Transform toggle.
+    ("Previous", "previous", false),
+    ("Next", "next", false),
+    ("Crop", "crop", false),
 ];
 
 /// Icons Fluent does not have, made from one it has: (source, new name,

@@ -180,6 +180,7 @@ All live in `crates/app/ui/components.slint` unless noted; tokens in
 | `TimelineStrip` (`editor.slint`) | Premiere conventions, NN/G direct manipulation | Ruler, clips, playhead with grab head, drop and trim markers; exposes its on-screen rect for drops. |
 | `ChoiceButton` | Spectrum "Action group" | One option of a small set (duration presets); own selected/hover/pressed/disabled states because the std checked style differs per platform. |
 | `Bar` | Fluent "CommandBar" | Fixed-height bar whose children are exactly `control-height` tall and vertically centred. Use it for every toolbar, filter and action row. |
+| `TimelineScrollBar` | Fluent "ScrollBar" | Always-visible 12 px scrollbar for the timeline's custom `Flickable`: draggable thumb, track click pages by one view, emits `scrolled(content-x)`, never writes the Flickable. |
 | `Section` | Spectrum "Form" (vertical labels) | Label above controls, 8 px inside, 24 px between sections. Use it for dialogs; inspector sections are `AccordionSection`. |
 | `SectionLabel`, `Caption`, `BodyText` | Spectrum typography | The three text roles; no other sizes in screens. |
 | `Divider`, `VDivider` | Fluent separators | 1 px `Palette.border`. |

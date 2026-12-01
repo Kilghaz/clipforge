@@ -97,3 +97,7 @@ Status legend: ✅ matches · ❌ gap · ➖ deliberately omitted (reason given)
 
 - Fixed: two- and three-option ComboBoxes replaced by `ChoiceGroup` (framing, orientation, export resolution, quality); Mute and Optimize-for-YouTube are `Switch`es; permanently disabled HDR checkbox replaced by a caption; menu items sentence-cased; "Exit" on Windows, "Quit" on macOS; filter/sort combos carry tooltips.
 - Deferred: import cancel → AUDIT-2026-09 #10; shortcuts in menus → #12; Help menu → #16.
+
+## Custom instead of std: timeline scrollbar
+
+Slint 1.18 std-widgets export no standalone `ScrollBar`, and replacing the timeline strip's `Flickable` with a `ScrollView` would break its gestures, so `TimelineScrollBar` is custom (see `timeline-scrollbar.md`).

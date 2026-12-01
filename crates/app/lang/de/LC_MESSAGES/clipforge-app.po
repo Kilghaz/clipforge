@@ -1535,6 +1535,9 @@ msgstr "Kürzen"
 msgid "Zoom to fit"
 msgstr "Ganze Zeitleiste zeigen"
 
+msgid "Timeline position"
+msgstr "Position in der Zeitleiste"
+
 msgid "Snapping"
 msgstr "Einrasten"
 

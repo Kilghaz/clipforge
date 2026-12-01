@@ -4,7 +4,7 @@
 // Not part of the app; nothing here is translated (labels are for us).
 import { Button, ComboBox, CheckBox, Slider, LineEdit, ProgressIndicator, Palette } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar, PreviewTrackRow, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, PaneTabs } from "components.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar, PreviewTrackRow, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, PaneTabs, TimelineScrollBar } from "components.slint";
 import { TextBlockTile } from "text_gallery.slint";
 import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView, FocusEditor } from "library.slint";
 import { ProjectCardView } from "projects_window.slint";
@@ -120,6 +120,18 @@ export component GalleryWindow inherits Window {
                     Icon { source: Icons.zoom-in; size: Theme.icon-s; color: Theme.text-secondary; }
                 }
                 Rectangle { y: parent.height / 2; height: 1px; width: parent.width; background: Theme.danger; }
+            }
+        }
+        Row {
+            title: "TimelineScrollBar 480 px: start, middle, end, content shorter than view, disabled";
+            VerticalLayout {
+                spacing: Theme.space-s;
+                width: 480px;
+                TimelineScrollBar { content-length: 2400px; view-length: 480px; position: 0px; }
+                TimelineScrollBar { content-length: 2400px; view-length: 480px; position: -960px; }
+                TimelineScrollBar { content-length: 2400px; view-length: 480px; position: -1920px; }
+                TimelineScrollBar { content-length: 300px; view-length: 480px; position: 0px; }
+                TimelineScrollBar { content-length: 2400px; view-length: 480px; position: -960px; enabled: false; }
             }
         }
         Row {

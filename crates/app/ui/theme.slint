@@ -25,6 +25,7 @@ export global Theme {
     // Sizing.
     out property <length> control-height: 32px;
     out property <length> control-height-s: 24px;
+    out property <length> scrollbar-height: 12px;
     out property <length> icon-s: 16px;
     out property <length> icon-m: 20px;
     out property <length> icon-l: 28px;
@@ -134,6 +135,9 @@ export global Icons {
     /// Derived (xtask fluent_icons DERIVED): arrows pressing together from
     /// left and right, for "Remove gaps".
     out property <image> close-gaps: @image-url("../../../assets/fluent/arrow_minimize_horizontal.svg");
+    out property <image> previous: @image-url("../../../assets/fluent/previous.svg");
+    out property <image> next: @image-url("../../../assets/fluent/next.svg");
+    out property <image> crop: @image-url("../../../assets/fluent/crop.svg");
     out property <image> arrow-rotate-counterclockwise: @image-url("../../../assets/fluent/arrow_rotate_counterclockwise.svg");
     out property <image> chevron-right: @image-url("../../../assets/fluent/chevron_right.svg");
     out property <image> edit: @image-url("../../../assets/fluent/edit.svg");
