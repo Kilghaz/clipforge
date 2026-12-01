@@ -60,6 +60,12 @@ first, so they edit text in a text field and clips on the timeline.
 | Drag towards the edge of the timeline | Scroll the timeline while moving, trimming or dragging a transition or text | Audit |
 | Trim fields in the inspector (video clip selected) | Type the start and end in the video (`1:02.50` or `3.5`); Enter or leaving the field applies | Audit |
 
+## Editor: transform mode (#27)
+
+While the monitor shows the transform handles (one photo clip selected, Transform on).
+
+TODO(ST-13)
+
 ## Editor: music and texts
 
 | Key | Action | Since |

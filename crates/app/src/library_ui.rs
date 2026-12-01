@@ -36,7 +36,9 @@ const THUMB_WINDOW: usize = 800;
 const REFRESH_INTERVAL: Duration = Duration::from_millis(150);
 
 mod focus;
+mod folder_delete;
 mod organise;
+mod picker;
 mod picture;
 mod selection;
 

@@ -597,3 +597,28 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] Wrong key: "did not accept your API key" with Open Settings…; Wi-Fi off: "could not be reached"; a free-tier key: "does not include music generation"; a description naming an artist: rejected, the suggestion (if any) and "Use suggestion" fill the field. The project is unchanged in every case.
 - [ ] German UI: every text in the window and in Settings is German and fits.
 
+## Milestone v0.4 (2026-12)
+
+### Import buttons with the real dialog (#22)
+
+TODO(ST-06)
+
+### Deleting a library folder (#23)
+
+TODO(ST-15)
+
+### Preview when jumping between photos (#24)
+
+TODO(ST-18)
+
+### Getting around a long timeline (#25)
+
+TODO(ST-21)
+
+### Focus point from the timeline and the inspector (#26)
+
+TODO(ST-14)
+
+### Free transform (#27)
+
+TODO(ST-13)

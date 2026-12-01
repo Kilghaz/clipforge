@@ -36,12 +36,16 @@ mod cell_menu;
 mod collage;
 mod export;
 mod files;
+mod framing;
 mod gallery;
 mod generate;
 mod gestures;
+mod library_sync;
 mod music_titles;
+mod preview;
 mod snapping;
 mod texts;
+mod transform;
 
 use export::ExportRun;
 use files::adopt_fixes;

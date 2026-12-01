@@ -22,12 +22,15 @@ mod library_ui;
 mod library_view;
 mod lru;
 mod player;
+mod preview_stills;
 mod preview_worker;
 mod projects;
 mod projects_ui;
 mod reentry;
 mod session;
 mod settings;
+#[cfg(test)]
+mod test_support;
 mod text_gallery;
 mod text_view;
 mod window_chrome;

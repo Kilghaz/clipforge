@@ -10,67 +10,11 @@ use i_slint_backend_testing::ElementHandle;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, Model, ModelRc, SharedString, VecModel};
 
+use crate::support::*;
 use crate::ui;
 use ui::{
     EditorState, ExportState, ExportWindow, MainWindow, PreviewText, TextBlockView, TimelineClip,
 };
-
-fn window() -> MainWindow {
-    i_slint_backend_testing::init_no_event_loop();
-    let w = MainWindow::new().unwrap();
-    // The tests find elements by their English labels, whatever the
-    // machine's language (needs a created component).
-    slint::select_bundled_translation("en").unwrap();
-    w.window().set_size(slint::LogicalSize::new(1400.0, 860.0));
-    w.show().unwrap();
-    w
-}
-
-fn only(mut it: impl Iterator<Item = ElementHandle>, what: &str) -> ElementHandle {
-    it.next().unwrap_or_else(|| panic!("{what} not found"))
-}
-
-fn centre(e: &ElementHandle) -> LogicalPosition {
-    let p = e.absolute_position();
-    let s = e.size();
-    LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0)
-}
-
-fn type_text(w: &MainWindow, text: &str) {
-    for c in text.chars() {
-        let s = SharedString::from(c.to_string());
-        w.window()
-            .dispatch_event(WindowEvent::KeyPressed { text: s.clone() });
-        w.window()
-            .dispatch_event(WindowEvent::KeyReleased { text: s });
-    }
-}
-
-fn press_key(w: &impl ComponentHandle, key: Key) {
-    let s: SharedString = key.into();
-    w.window()
-        .dispatch_event(WindowEvent::KeyPressed { text: s.clone() });
-    w.window()
-        .dispatch_event(WindowEvent::KeyReleased { text: s });
-}
-
-/// Twenty wide clips: far more than the strip shows, so it could scroll.
-fn many_clips(s: &EditorState) {
-    let clips: Vec<TimelineClip> = (0..20)
-        .map(|i| TimelineClip {
-            index: i,
-            id: format!("c{i}").into(),
-            title: format!("Clip {i}").into(),
-            x: 8.0 + i as f32 * 200.0,
-            width: 196.0,
-            duration_text: "5.0 s".into(),
-            ..Default::default()
-        })
-        .collect();
-    s.set_clips(ModelRc::new(VecModel::from(clips)));
-    s.set_clip_count(20);
-    s.set_strip_width(4_010.0);
-}
 
 #[test]
 fn dragging_a_clip_in_a_long_timeline_moves_the_clip_not_the_view() {

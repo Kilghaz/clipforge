@@ -34,6 +34,12 @@ mod ui {
     slint::include_modules!();
 }
 
+mod support;
+
 mod accessibility;
+mod framing;
 mod interaction;
+mod library_dialogs;
 mod perf;
+mod timeline_nav;
+mod transform;

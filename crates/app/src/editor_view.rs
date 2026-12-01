@@ -3,6 +3,7 @@
 
 mod collage;
 mod thumb;
+pub(crate) mod transform_edit;
 
 pub(crate) use collage::*;
 pub(crate) use thumb::*;

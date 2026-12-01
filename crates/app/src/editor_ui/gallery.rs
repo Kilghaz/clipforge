@@ -504,32 +504,10 @@ mod tests {
         }
     }
 
-    /// A real editor on a temporary data folder (no window shown).
-    fn editor(dir: &std::path::Path) -> (MainWindow, super::super::EditorController) {
-        i_slint_backend_testing::init_no_event_loop();
-        let w = MainWindow::new().unwrap();
-        let dirs = clipforge_platform::AppDirs {
-            config: dir.join("config"),
-            data: dir.join("data"),
-            cache: dir.join("cache"),
-        };
-        for d in [&dirs.config, &dirs.data, &dirs.cache] {
-            std::fs::create_dir_all(d).unwrap();
-        }
-        let scheduler = Arc::new(clipforge_jobs::Scheduler::new(1));
-        let backends = clipforge_media::Backends::new(None);
-        let library = Arc::new(
-            clipforge_library::Library::open(&dirs, backends.clone(), Arc::clone(&scheduler))
-                .unwrap(),
-        );
-        let c = super::super::EditorController::new(&w, library, scheduler, backends, dirs, false);
-        (w, c)
-    }
-
     #[test]
     fn adding_a_block_closes_the_inline_editor_of_another_text() {
-        let dir = tempfile::tempdir().unwrap();
-        let (_w, c) = editor(dir.path());
+        let env = crate::test_support::env();
+        let c = env.editor();
         let mut i = c.inner.borrow_mut();
         i.add_text();
         let first = i.project.texts[0].clone();
@@ -551,8 +529,8 @@ mod tests {
 
     #[test]
     fn a_block_added_from_the_gallery_is_one_undo_step() {
-        let dir = tempfile::tempdir().unwrap();
-        let (_w, c) = editor(dir.path());
+        let env = crate::test_support::env();
+        let c = env.editor();
         let mut i = c.inner.borrow_mut();
         let p = presets()[3].clone();
         i.gallery_activate(3);
