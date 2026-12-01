@@ -1164,6 +1164,18 @@ msgstr "Umbenennen"
 msgid "Delete folder"
 msgstr "Ordner löschen"
 
+msgid "Delete folder \"{}\"?"
+msgstr "Ordner „{}“ löschen?"
+
+msgid "{} items in this folder and its subfolders are removed from the library. The files on disk are not deleted."
+msgstr "{} Elemente in diesem Ordner und seinen Unterordnern werden aus der Mediathek entfernt. Die Dateien auf dem Datenträger werden nicht gelöscht."
+
+msgid "1 item in this folder or its subfolders is removed from the library. The file on disk is not deleted."
+msgstr "1 Element in diesem Ordner oder seinen Unterordnern wird aus der Mediathek entfernt. Die Datei auf dem Datenträger wird nicht gelöscht."
+
+msgid "The folder and its empty subfolders are removed from the library."
+msgstr "Der Ordner und seine leeren Unterordner werden aus der Mediathek entfernt."
+
 msgid "Capture date"
 msgstr "Aufnahmedatum"
 

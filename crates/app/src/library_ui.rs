@@ -99,6 +99,8 @@ struct Inner {
     collage_hover: Option<Rc<dyn Fn(bool)>>,
     /// Editor hook: select and show the clips using these items.
     show_in_timeline: Option<Rc<dyn Fn(Vec<MediaId>)>>,
+    /// #23: the folder waiting for the delete confirmation.
+    pending_folder_delete: Option<FolderId>,
     /// When the status line started showing a result (import done,
     /// download done, rescan); it goes back to the selection count after
     /// `RESULT_VISIBLE` or on the next selection change.
@@ -177,6 +179,7 @@ impl LibraryController {
             add_to_collage: None,
             collage_hover: None,
             show_in_timeline: None,
+            pending_folder_delete: None,
             focus_edit: None,
             focus_window: None,
             result_since: None,
@@ -313,7 +316,11 @@ impl LibraryController {
         on!(on_open_folder, |i, id| i.open_folder(id));
         on!(on_new_folder, |i| i.new_folder());
         on!(on_rename_folder, |i, id, name| i.rename_folder(id, &name));
-        on!(on_delete_folder, |i, id| i.delete_folder(id));
+        on!(on_delete_folder, |i, id| i.request_delete_folder(id));
+        on!(on_confirm_delete_folder_accepted, |i| i
+            .confirm_delete_folder());
+        on!(on_confirm_delete_folder_dismissed, |i| i
+            .dismiss_delete_folder());
         on!(on_move_selection_to, |i, id| i.move_selection_to(id));
         on!(on_toggle_tag_filter, |i, id| {
             let tag = TagId(i64::from(id));

@@ -277,6 +277,30 @@ export component MainWindow inherits Window {
         }
     }
 
+    // Deleting a folder that holds something (#23): Return deletes, Esc
+    // cancels, like the project browser's delete confirmation.
+    if LibraryState.confirm-delete-folder >= 0 : DialogFrame {
+        width: root.width;
+        height: root.height;
+        title: @tr("Delete folder \"{}\"?", LibraryState.confirm-delete-name);
+        dialog-width: 440px;
+        macos: Shell.macos;
+        primary-text: @tr("Delete");
+        secondary-text: @tr("Cancel");
+        primary => { LibraryState.confirm-delete-folder-accepted(); }
+        accepted => { LibraryState.confirm-delete-folder-accepted(); }
+        secondary => { LibraryState.confirm-delete-folder-dismissed(); }
+        dismissed => { LibraryState.confirm-delete-folder-dismissed(); }
+        BodyText {
+            text: LibraryState.confirm-delete-count > 1
+                ? @tr("{} items in this folder and its subfolders are removed from the library. The files on disk are not deleted.", LibraryState.confirm-delete-count)
+                : LibraryState.confirm-delete-count == 1
+                    ? @tr("1 item in this folder or its subfolders is removed from the library. The file on disk is not deleted.")
+                    : @tr("The folder and its empty subfolders are removed from the library.");
+            wrap: word-wrap;
+        }
+    }
+
     // Drag ghost: what is being dragged and whether the drop will land.
     if Shell.drag-active : Rectangle {
         x: Shell.drag-x + Theme.space-m;

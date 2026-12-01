@@ -184,6 +184,13 @@ export global LibraryState {
     callback new-folder();
     callback rename-folder(int, string);
     callback delete-folder(int);
+    /// #23: a non-empty folder waits for confirmation: its id (-1: none),
+    /// name and item count (the folder and everything below it).
+    in-out property <int> confirm-delete-folder: -1;
+    in-out property <string> confirm-delete-name;
+    in-out property <int> confirm-delete-count;
+    callback confirm-delete-folder-accepted();
+    callback confirm-delete-folder-dismissed();
     callback move-selection-to(int);
     callback toggle-tag-filter(int);
     callback clear-tag-filter();

@@ -58,13 +58,6 @@ impl Inner {
         self.refresh();
     }
 
-    pub(super) fn delete_folder(&mut self, id: i32) {
-        if let Some(f) = folder_from_int(id) {
-            let _ = self.library.catalogue().delete_folder(f);
-        }
-        self.refresh();
-    }
-
     /// Moves the selection into a folder (-1: the top level).
     pub(super) fn move_selection_to(&mut self, id: i32) {
         let ids = self.selection.ordered(&self.ids);

@@ -104,6 +104,7 @@ const SCENES: &[&str] = &[
     "collage-empty",
     "quit-export",
     "focus",
+    "delete-folder",
     "gallery",
     "texts",
     "narrow-texts",
@@ -949,6 +950,12 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             editor.set_export_status(1);
             editor.set_export_progress(0.42);
             editor.set_quit_confirm_open(true);
+        }
+        // Deleting a folder that holds items (#23).
+        "delete-folder" => {
+            library.set_confirm_delete_name("Italy 2026".into());
+            library.set_confirm_delete_count(128);
+            library.set_confirm_delete_folder(4);
         }
         "collage-empty" => {
             // A new empty collage, a library drag over its canvas.

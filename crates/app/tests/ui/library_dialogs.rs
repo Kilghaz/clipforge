@@ -88,3 +88,100 @@ mod import_buttons {
 }
 
 // #23 folder delete (ST-15)
+
+mod folder_delete {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use i_slint_backend_testing::ElementHandle;
+    use slint::ComponentHandle;
+    use slint::platform::Key;
+
+    use crate::support::*;
+    use crate::ui::{LibraryState, MainWindow};
+
+    fn open(w: &MainWindow) {
+        let s = w.global::<LibraryState>();
+        s.set_confirm_delete_name("Italy 2026".into());
+        s.set_confirm_delete_count(128);
+        s.set_confirm_delete_folder(4);
+    }
+
+    /// Counts of (accepted, dismissed).
+    fn count_calls(w: &MainWindow) -> (Rc<Cell<u32>>, Rc<Cell<u32>>) {
+        let (yes, no) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let s = w.global::<LibraryState>();
+        let y = yes.clone();
+        s.on_confirm_delete_folder_accepted(move || y.set(y.get() + 1));
+        let n = no.clone();
+        s.on_confirm_delete_folder_dismissed(move || n.set(n.get() + 1));
+        (yes, no)
+    }
+
+    fn find(w: &MainWindow, label: &str) -> Option<ElementHandle> {
+        ElementHandle::find_by_accessible_label(w, label).next()
+    }
+
+    #[test]
+    fn the_delete_folder_dialog_names_the_folder_and_count() {
+        let w = window();
+        assert!(find(&w, "Delete folder \"Italy 2026\"?").is_none());
+        open(&w);
+        assert!(find(&w, "Delete folder \"Italy 2026\"?").is_some());
+        assert!(
+            find(
+                &w,
+                "128 items in this folder and its subfolders are removed from the library. The files on disk are not deleted."
+            )
+            .is_some()
+        );
+        let s = w.global::<LibraryState>();
+        s.set_confirm_delete_count(1);
+        assert!(find(&w, "1 item in this folder or its subfolders is removed from the library. The file on disk is not deleted.").is_some());
+        s.set_confirm_delete_count(0);
+        assert!(
+            find(
+                &w,
+                "The folder and its empty subfolders are removed from the library."
+            )
+            .is_some()
+        );
+    }
+
+    #[test]
+    fn delete_and_cancel_call_their_callbacks() {
+        let w = window();
+        let (yes, no) = count_calls(&w);
+        open(&w);
+        let delete = only(
+            ElementHandle::find_by_accessible_label(&w, "Delete"),
+            "Delete button",
+        );
+        delete.invoke_accessible_default_action();
+        assert_eq!((yes.get(), no.get()), (1, 0));
+        let cancel = only(
+            ElementHandle::find_by_accessible_label(&w, "Cancel"),
+            "Cancel button",
+        );
+        cancel.invoke_accessible_default_action();
+        assert_eq!((yes.get(), no.get()), (1, 1));
+    }
+
+    #[test]
+    fn escape_cancels() {
+        let w = window();
+        let (yes, no) = count_calls(&w);
+        open(&w);
+        press_key(&w, Key::Escape);
+        assert_eq!((yes.get(), no.get()), (0, 1));
+    }
+
+    #[test]
+    fn return_deletes() {
+        let w = window();
+        let (yes, no) = count_calls(&w);
+        open(&w);
+        press_key(&w, Key::Return);
+        assert_eq!((yes.get(), no.get()), (1, 0));
+    }
+}
