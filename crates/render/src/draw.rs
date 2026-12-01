@@ -7,6 +7,8 @@
 
 use fast_image_resize as fr;
 
+use clipforge_core::transform::Placement;
+
 use crate::frame::Frame;
 use crate::source::SourceImage;
 
@@ -107,6 +109,107 @@ pub fn draw_in(frame: &mut Frame, src: &SourceImage, rect: RectF, clip: RectF, f
     frame.blit(&scaled, x0 as i64, y0 as i64);
 }
 
+/// Draws the `p.src` part of `src` into the turned rectangle `p.dst`
+/// (pixels whose centres fall inside it, bilinear for `Fast`, the same
+/// sampling for `Sharp` when turned), leaving every other pixel untouched.
+/// Unturned placements crop the source and reuse [`draw`], so export keeps
+/// its Lanczos resampling there.
+pub fn draw_placed(frame: &mut Frame, src: &SourceImage, p: Placement, filter: Filter) {
+    if src.width == 0 || src.height == 0 || p.dst.width <= 0.0 || p.dst.height <= 0.0 {
+        return;
+    }
+    if p.src.width <= 0.0 || p.src.height <= 0.0 {
+        return;
+    }
+    let rect = RectF {
+        x: p.dst.x,
+        y: p.dst.y,
+        width: p.dst.width,
+        height: p.dst.height,
+    };
+    if p.rotation == 0.0 {
+        let (sw, sh) = (f64::from(src.width), f64::from(src.height));
+        if p.src.x == 0.0 && p.src.y == 0.0 && p.src.width == 1.0 && p.src.height == 1.0 {
+            draw(frame, src, rect, filter);
+            return;
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let (x0, y0, x1, y1) = (
+            ((p.src.x * sw).round() as u32).min(src.width - 1),
+            ((p.src.y * sh).round() as u32).min(src.height - 1),
+            (((p.src.x + p.src.width) * sw).round() as u32).min(src.width),
+            (((p.src.y + p.src.height) * sh).round() as u32).min(src.height),
+        );
+        let (x1, y1) = (x1.max(x0 + 1), y1.max(y0 + 1));
+        let part = copy_region(src, x0, y0, x1 - x0, y1 - y0);
+        draw(frame, &as_source(&part), rect, filter);
+        return;
+    }
+    let (fw, fh) = (i64::from(frame.width), i64::from(frame.height));
+    let (cx, cy) = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+    let (sin, cos) = p.rotation.sin_cos();
+    let (hw, hh) = (rect.width / 2.0, rect.height / 2.0);
+    let ex = hw * cos.abs() + hh * sin.abs();
+    let ey = hw * sin.abs() + hh * cos.abs();
+    #[allow(clippy::cast_possible_truncation)]
+    let (x0, y0, x1, y1) = (
+        ((cx - ex).floor().max(0.0) as i64).min(fw),
+        ((cy - ey).floor().max(0.0) as i64).min(fh),
+        (((cx + ex).ceil().max(0.0)) as i64).min(fw),
+        (((cy + ey).ceil().max(0.0)) as i64).min(fh),
+    );
+    let (sw, sh) = (f64::from(src.width), f64::from(src.height));
+    let ku = p.src.width * sw / rect.width;
+    let kv = p.src.height * sh / rect.height;
+    let (u0, v0) = (p.src.x * sw, p.src.y * sh);
+    let stride = frame.width as usize * 4;
+    for y in y0..y1 {
+        let py = y as f64 + 0.5;
+        #[allow(clippy::cast_sign_loss)]
+        let row = &mut frame.rgba[y as usize * stride..(y as usize + 1) * stride];
+        for x in x0..x1 {
+            let px = x as f64 + 0.5;
+            // Turn back to find the point in the unturned rectangle.
+            let (dx, dy) = (px - cx, py - cy);
+            let qx = cx + dx * cos + dy * sin;
+            let qy = cy - dx * sin + dy * cos;
+            if qx < rect.x || qx >= rect.x + rect.width || qy < rect.y || qy >= rect.y + rect.height
+            {
+                continue;
+            }
+            let u = u0 + (qx - rect.x) * ku - 0.5;
+            let v = v0 + (qy - rect.y) * kv - 0.5;
+            #[allow(clippy::cast_sign_loss)]
+            let i = x as usize * 4;
+            row[i..i + 4].copy_from_slice(&bilinear(src, u, v));
+        }
+    }
+}
+
+/// Bilinear sample at pixel-centre coordinates (`0.0` = the first pixel's
+/// centre), clamped to the edge. Opaque.
+fn bilinear(src: &SourceImage, u: f64, v: f64) -> [u8; 4] {
+    let u = u.clamp(0.0, f64::from(src.width - 1));
+    let v = v.clamp(0.0, f64::from(src.height - 1));
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let (ix, iy) = (u as usize, v as usize);
+    let (fx, fy) = (u - ix as f64, v - iy as f64);
+    let w = src.width as usize;
+    let x1 = (ix + 1).min(w - 1);
+    let y1 = (iy + 1).min(src.height as usize - 1);
+    let at = |x: usize, y: usize, c: usize| f64::from(src.rgba[(y * w + x) * 4 + c]);
+    let mut out = [0, 0, 0, 255];
+    for (c, o) in out.iter_mut().take(3).enumerate() {
+        let top = at(ix, iy, c) * (1.0 - fx) + at(x1, iy, c) * fx;
+        let bottom = at(ix, y1, c) * (1.0 - fx) + at(x1, y1, c) * fx;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        {
+            *o = (top * (1.0 - fy) + bottom * fy).round() as u8;
+        }
+    }
+    out
+}
+
 /// Fills `rect` (whole pixels, clipped to the frame) with a colour.
 pub fn fill(frame: &mut Frame, rect: RectF, rgb: [u8; 3]) {
     let fw = f64::from(frame.width);
@@ -182,6 +285,7 @@ pub fn as_source(frame: &Frame) -> SourceImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clipforge_core::transform::Area;
 
     /// 4 × 2 source: left half red, right half blue.
     fn halves() -> SourceImage {
@@ -345,5 +449,63 @@ mod tests {
             Filter::Fast,
         );
         assert_eq!(f, Frame::black(2, 2));
+    }
+
+    fn area(x: f64, y: f64, width: f64, height: f64) -> Area {
+        Area {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    fn whole() -> Area {
+        area(0.0, 0.0, 1.0, 1.0)
+    }
+
+    #[test]
+    fn unturned_placement_draws_the_cropped_part_stretched() {
+        let mut f = Frame::black(8, 4);
+        // Right half of the source (blue) into the left half of the frame.
+        let p = Placement {
+            dst: area(0.0, 0.0, 4.0, 4.0),
+            src: area(0.5, 0.0, 0.5, 1.0),
+            rotation: 0.0,
+        };
+        draw_placed(&mut f, &halves(), p, Filter::Fast);
+        assert_eq!(rgb(&f, 1, 1), [0, 0, 255]);
+        assert_eq!(rgb(&f, 6, 1), [0, 0, 0], "outside dst untouched");
+    }
+
+    #[test]
+    fn turned_placement_covers_only_the_turned_rectangle() {
+        let mut f = Frame::black(20, 20);
+        let p = Placement {
+            dst: area(5.0, 7.0, 10.0, 6.0),
+            src: whole(),
+            rotation: std::f64::consts::FRAC_PI_2,
+        };
+        draw_placed(&mut f, &halves(), p, Filter::Fast);
+        // Quarter turn: now 6 wide, 10 tall about (10, 10). The source's
+        // left (red) half ends up at the top.
+        assert_eq!(rgb(&f, 10, 6), [255, 0, 0]);
+        assert_eq!(rgb(&f, 10, 14), [0, 0, 255]);
+        assert_eq!(rgb(&f, 4, 10), [0, 0, 0], "left of the turned picture");
+        assert_eq!(rgb(&f, 16, 10), [0, 0, 0]);
+        assert_eq!(rgb(&f, 10, 3), [0, 0, 0], "above it");
+    }
+
+    #[test]
+    fn turned_placement_clips_at_the_frame_edges() {
+        let mut f = Frame::black(10, 10);
+        let p = Placement {
+            dst: area(-20.0, -20.0, 60.0, 60.0),
+            src: whole(),
+            rotation: 0.7,
+        };
+        draw_placed(&mut f, &halves(), p, Filter::Sharp);
+        assert_ne!(rgb(&f, 0, 0), [0, 0, 0]);
+        assert_ne!(rgb(&f, 9, 9), [0, 0, 0]);
     }
 }
