@@ -5,7 +5,7 @@
 
 use clipforge_core::{
     Clip, Command, Fit, History, MediaId, MediaRef, Motion, Music, Project, ProjectSettings,
-    Quarter, RefKind, Song, TextItem, TextMotion, Ticks, Transition, TransitionKind,
+    Quarter, RefKind, Song, TextItem, TextMotion, Ticks, Transform, Transition, TransitionKind,
     project::TitleBackground,
 };
 use proptest::prelude::*;
@@ -57,6 +57,8 @@ enum Op {
     Motion(Vec<u8>, u8),
     ShuffleTransitions(Vec<u8>, u64),
     ShuffleMotion(Vec<u8>, u64),
+    Transform(Vec<u8>, u8, u8),
+    ResetTransform(Vec<u8>),
     Music(u8, u8, bool, bool),
     InsertTitle(u8, u8),
     InsertText(u8, u8, u8),
@@ -87,6 +89,8 @@ fn op() -> impl Strategy<Value = Op> {
         (idx.clone(), 0u8..7).prop_map(|(i, m)| Op::Motion(i, m)),
         (idx.clone(), any::<u64>()).prop_map(|(i, s)| Op::ShuffleTransitions(i, s)),
         (idx.clone(), any::<u64>()).prop_map(|(i, s)| Op::ShuffleMotion(i, s)),
+        (idx.clone(), any::<u8>(), any::<u8>()).prop_map(|(i, a, b)| Op::Transform(i, a, b)),
+        idx.clone().prop_map(Op::ResetTransform),
         (0u8..4, 0u8..=200, any::<bool>(), any::<bool>())
             .prop_map(|(n, v, l, d)| Op::Music(n, v, l, d)),
         (0u8..8, 0u8..5).prop_map(|(i, b)| Op::InsertTitle(i, b)),
@@ -116,6 +120,10 @@ fn pick(indices: &[u8], len: usize) -> Vec<usize> {
 }
 
 /// Converts an op into a command valid for `p`, or `None` to skip.
+fn photos_among(p: &Project, idx: Vec<usize>) -> Vec<usize> {
+    idx.into_iter().filter(|&k| p.clips[k].is_photo()).collect()
+}
+
 fn concrete(op: &Op, p: &Project) -> Option<Command> {
     let len = p.clips.len();
     let photo_id = p.media.values().find(|m| m.kind == RefKind::Photo)?.id;
@@ -282,6 +290,38 @@ fn concrete(op: &Op, p: &Project) -> Option<Command> {
             }
             Command::SetMotionEach {
                 entries: clipforge_core::shuffle::motions(&idx, *seed),
+            }
+        }
+        Op::Transform(i, a, b) => {
+            let idx = photos_among(p, pick(i, len));
+            if idx.is_empty() {
+                return None;
+            }
+            let (a, b) = (i32::from(*a), i32::from(*b));
+            let t = Transform {
+                zoom: u32::try_from(a * 600).unwrap_or(10_000),
+                x: (a - 128) * 200,
+                y: (b - 128) * 200,
+                angle: (a - b) * 150,
+                crop: clipforge_core::Crop {
+                    left: u16::try_from(a * 30).unwrap_or(0),
+                    top: u16::try_from(b * 30).unwrap_or(0),
+                    right: u16::try_from(b * 40).unwrap_or(0),
+                    bottom: u16::try_from(a * 40).unwrap_or(0),
+                },
+            }
+            .clamped();
+            Command::SetTransform {
+                entries: idx.into_iter().map(|k| (k, t)).collect(),
+            }
+        }
+        Op::ResetTransform(i) => {
+            let idx = photos_among(p, pick(i, len));
+            if idx.is_empty() {
+                return None;
+            }
+            Command::SetTransform {
+                entries: idx.into_iter().map(|k| (k, Transform::IDENTITY)).collect(),
             }
         }
         Op::Music(songs, volume, looped, duck) => Command::SetMusic {

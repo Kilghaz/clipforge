@@ -19,6 +19,7 @@ use crate::music::Music;
 use crate::settings::Aspect;
 use crate::text::{TextId, TextItem};
 use crate::time::{FrameRate, Ticks};
+use crate::transform::Transform;
 
 /// Identity of a clip on the timeline. Survives reordering and undo.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -466,6 +467,10 @@ pub struct Clip {
     /// plays in from black. Overlaps are capped at half of either clip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offset: Option<Ticks>,
+    /// Free framing (photos only; ADR-0021). Identity for every other kind
+    /// and for clips from older files.
+    #[serde(default, skip_serializing_if = "Transform::is_identity")]
+    pub transform: Transform,
 }
 
 fn default_volume() -> u16 {
@@ -525,6 +530,7 @@ impl Clip {
             volume_percent: 100,
             motion: Motion::None,
             offset: None,
+            transform: Transform::IDENTITY,
         }
     }
 
@@ -545,6 +551,7 @@ impl Clip {
             volume_percent: 100,
             motion: Motion::None,
             offset: None,
+            transform: Transform::IDENTITY,
         }
     }
 
@@ -605,6 +612,7 @@ impl Clip {
             volume_percent: 100,
             motion: Motion::None,
             offset: None,
+            transform: Transform::IDENTITY,
         }
     }
 
@@ -879,6 +887,12 @@ impl Project {
             {
                 return Err(format!("clip {i} is longer than a project allows"));
             }
+            if !clip.transform.is_valid() {
+                return Err(format!("clip {i} has a transform out of range"));
+            }
+            if !clip.transform.is_identity() && !clip.is_photo() {
+                return Err(format!("clip {i} has a transform but is not a photo"));
+            }
             total = total
                 .checked_add(length.flicks())
                 .and_then(|t| t.checked_add(clip.offset.unwrap_or(Ticks::ZERO).flicks().abs()))
@@ -1067,6 +1081,41 @@ mod tests {
         let d = c.duplicate();
         assert_ne!(d.id, c.id);
         assert_eq!(Clip { id: c.id, ..d }, c);
+    }
+
+    #[test]
+    fn duplicate_keeps_the_transform() {
+        let mut c = Clip::photo(MediaId::new(), Ticks::from_seconds(3));
+        c.transform = Transform {
+            zoom: 20_000,
+            angle: 450,
+            ..Transform::IDENTITY
+        };
+        assert_eq!(c.duplicate().transform, c.transform);
+    }
+
+    #[test]
+    fn validate_rejects_bad_transforms() {
+        let mut p = Project::new();
+        let pm = MediaRef::new(MediaId::new(), RefKind::Photo, "/a.jpg");
+        let vm = MediaRef::new(MediaId::new(), RefKind::Video, "/b.mov");
+        let mut photo = Clip::photo(pm.id, Ticks::from_seconds(3));
+        photo.transform.zoom = 20_000;
+        p.media.insert(pm.id, pm);
+        p.clips.push(photo);
+        assert!(p.validate().is_ok());
+        p.clips[0].transform.zoom = 100_001;
+        assert!(p.validate().unwrap_err().contains("out of range"));
+        let json = serde_json::to_string(&p).unwrap();
+        assert!(matches!(
+            Project::from_json(&json),
+            Err(crate::persist::PersistError::Invalid(_))
+        ));
+        let mut video = Clip::video(vm.id, Ticks::from_seconds(5));
+        video.transform.zoom = 20_000;
+        p.media.insert(vm.id, vm);
+        p.clips = vec![video];
+        assert!(p.validate().unwrap_err().contains("not a photo"));
     }
 
     #[test]

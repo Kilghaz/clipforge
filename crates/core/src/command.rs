@@ -13,6 +13,7 @@ use crate::project::{
 };
 use crate::text::TextItem;
 use crate::time::Ticks;
+use crate::transform::Transform;
 
 /// Error for a command that cannot be applied to the current project.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -37,6 +38,8 @@ pub enum CommandError {
     InvalidText(String),
     #[error("collage is invalid: {0}")]
     InvalidCollage(&'static str),
+    #[error("transform is out of range")]
+    InvalidTransform,
 }
 
 /// Where a command's clips came from, for undo labels in the UI.
@@ -52,6 +55,7 @@ pub enum CommandLabel {
     Trim,
     Mute,
     Motion,
+    Transform,
     Music,
     Text,
     Title,
@@ -121,6 +125,12 @@ pub enum Command {
     /// Sets an individual movement per photo clip (shuffle). One undo step.
     SetMotionEach {
         entries: Vec<(usize, Motion)>,
+    },
+    /// Sets the free transform of photo clips, one value per clip (typed
+    /// value, drag, nudge, Reset of several clips = one undo step). Rejects
+    /// non-photo clips (`NotApplicable`) and invalid transforms.
+    SetTransform {
+        entries: Vec<(usize, Transform)>,
     },
     SetSettings {
         settings: ProjectSettings,
@@ -207,6 +217,7 @@ impl Command {
             }
             Command::SetMuted { .. } | Command::SetVolume { .. } => CommandLabel::Mute,
             Command::SetMotion { .. } | Command::SetMotionEach { .. } => CommandLabel::Motion,
+            Command::SetTransform { .. } => CommandLabel::Transform,
             Command::SetSettings { .. } | Command::SetProjectInfo { .. } => CommandLabel::Settings,
             Command::SetMusic { .. } => CommandLabel::Music,
             Command::InsertTexts { .. }
@@ -433,6 +444,22 @@ impl Command {
                 let indices = unique_sorted(&indices, project.clips.len())?;
                 require_photos(project, &indices)?;
                 set_each(project, &entries, |c, m| c.motion = *m)
+            }
+            Command::SetTransform { entries } => {
+                let indices: Vec<usize> = entries.iter().map(|(i, _)| *i).collect();
+                let indices = unique_sorted(&indices, project.clips.len())?;
+                require_photos(project, &indices)?;
+                if entries.iter().any(|(_, t)| !t.is_valid()) {
+                    return Err(CommandError::InvalidTransform);
+                }
+                let before = entries
+                    .iter()
+                    .map(|(i, _)| (*i, project.clips[*i].transform))
+                    .collect();
+                for (i, t) in &entries {
+                    project.clips[*i].transform = *t;
+                }
+                Ok(Command::SetTransform { entries: before })
             }
             Command::SetSettings { settings } => {
                 let before = std::mem::replace(&mut project.settings, settings);
@@ -1221,6 +1248,104 @@ mod tests {
         );
         inv.apply(&mut p).unwrap();
         assert_eq!(p, before);
+    }
+
+    fn transform(zoom: u32, x: i32, angle: i32) -> Transform {
+        Transform {
+            zoom,
+            x,
+            angle,
+            ..Transform::IDENTITY
+        }
+    }
+
+    #[test]
+    fn set_transform_sets_and_undoes() {
+        let mut p = project_with(3);
+        let before = p.clone();
+        let a = transform(20_000, 100, 450);
+        let b = transform(5_000, -200, -900);
+        let inv = Command::SetTransform {
+            entries: vec![(2, b), (0, a)],
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert_eq!(p.clips[0].transform, a);
+        assert_eq!(p.clips[1].transform, Transform::IDENTITY);
+        assert_eq!(p.clips[2].transform, b);
+        assert!(matches!(inv, Command::SetTransform { .. }));
+        let redo = inv.apply(&mut p).unwrap();
+        assert_eq!(p, before);
+        assert!(matches!(redo, Command::SetTransform { .. }));
+        redo.apply(&mut p).unwrap();
+        assert_eq!(p.clips[2].transform, b);
+    }
+
+    #[test]
+    fn set_transform_rejects_videos_titles_and_collages() {
+        let mut p = Project::new();
+        let m = media_ref(RefKind::Video, Some(Ticks::from_seconds(5)));
+        let photos = [
+            media_ref(RefKind::Photo, None),
+            media_ref(RefKind::Photo, None),
+        ];
+        let collage = Collage {
+            layout: crate::collage::CollageLayout::TwoSideBySide,
+            slots: vec![photos[0].id, photos[1].id],
+            background: TitleBackground::Black,
+            spacing: Default::default(),
+        };
+        Command::InsertClips {
+            entries: vec![
+                (0, Clip::video(m.id, Ticks::from_seconds(5))),
+                (
+                    1,
+                    Clip::title(TitleBackground::Black, Ticks::from_seconds(3)),
+                ),
+                (2, Clip::collage(collage, Ticks::from_seconds(3))),
+            ],
+            media: vec![m, photos[0].clone(), photos[1].clone()],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let before = p.clone();
+        for i in 0..3 {
+            assert_eq!(
+                Command::SetTransform {
+                    entries: vec![(i, transform(20_000, 0, 0))]
+                }
+                .apply(&mut p)
+                .unwrap_err(),
+                CommandError::NotApplicable {
+                    index: i,
+                    reason: "not a photo"
+                }
+            );
+            assert_eq!(p, before);
+        }
+    }
+
+    #[test]
+    fn set_transform_rejects_invalid_values() {
+        let mut p = project_with(2);
+        let before = p.clone();
+        assert_eq!(
+            Command::SetTransform {
+                entries: vec![(0, transform(20_000, 0, 0)), (1, transform(0, 0, 0))]
+            }
+            .apply(&mut p)
+            .unwrap_err(),
+            CommandError::InvalidTransform
+        );
+        assert_eq!(p, before);
+    }
+
+    #[test]
+    fn set_transform_label_is_transform() {
+        assert_eq!(
+            Command::SetTransform { entries: vec![] }.label(),
+            CommandLabel::Transform
+        );
     }
 
     #[test]

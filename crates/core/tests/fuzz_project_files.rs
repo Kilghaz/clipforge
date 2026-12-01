@@ -9,8 +9,8 @@ use clipforge_core::music::{MusicEnvelope, song_spans, sound_intervals};
 use clipforge_core::project::TitleBackground;
 use clipforge_core::timeline::{frame_at, opening_overlap, placements, total_duration};
 use clipforge_core::{
-    Clip, Command, MediaId, MediaRef, Motion, Music, Project, RefKind, Song, TextItem, Ticks,
-    Transition, TransitionKind,
+    Clip, Command, Crop, MediaId, MediaRef, Motion, Music, Project, RefKind, Song, TextItem, Ticks,
+    Transform, Transition, TransitionKind,
 };
 use proptest::prelude::*;
 use serde_json::Value;
@@ -40,6 +40,31 @@ fn rich_project() -> Project {
         kind: TransitionKind::CrossDissolve,
         duration: Ticks::SECOND,
     };
+    p1.transform = Transform {
+        zoom: 25_000,
+        x: -1_500,
+        y: 2_500,
+        angle: -4_500,
+        crop: Crop {
+            left: 100,
+            top: 200,
+            right: 300,
+            bottom: 400,
+        },
+    };
+    let mut p3 = Clip::photo(photo.id, Ticks::from_seconds(2));
+    p3.transform = Transform {
+        zoom: Transform::ZOOM_MAX,
+        x: Transform::OFFSET_MAX,
+        y: -Transform::OFFSET_MAX,
+        angle: Transform::ANGLE_MAX,
+        crop: Crop {
+            left: Transform::CROP_MAX,
+            top: Transform::CROP_MAX,
+            right: 0,
+            bottom: 0,
+        },
+    };
     let mut p2 = Clip::photo(photo.id, Ticks::from_seconds(4));
     p2.transition_in = Transition {
         kind: TransitionKind::SlideLeft,
@@ -54,6 +79,7 @@ fn rich_project() -> Project {
             (1, p1),
             (2, v),
             (3, p2),
+            (4, p3),
         ],
         media: vec![photo, video],
     }

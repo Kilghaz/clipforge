@@ -22,6 +22,7 @@ pub mod text;
 pub mod text_preset;
 pub mod time;
 pub mod timeline;
+pub mod transform;
 
 pub use collage::{Collage, CollageLayout, CollageSpacing};
 pub use command::{Command, CommandError, CommandLabel};
@@ -39,6 +40,7 @@ pub use text::{
     TextMotion, TextStyle, compact_lanes,
 };
 pub use time::{FrameRate, Ticks};
+pub use transform::{Crop, Transform};
 
 /// Version of the project file format written by this build.
 pub const PROJECT_FORMAT_VERSION: u32 = 1;
