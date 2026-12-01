@@ -21,7 +21,7 @@ use crate::cache::ThumbCache;
 use crate::catalogue::Catalogue;
 use crate::error::Result as LibResult;
 use crate::import;
-use crate::organise::WatchedRoot;
+use crate::organise::{DeletedFolder, WatchedRoot};
 use crate::record::{CloudState, FolderId, ThumbLevel, ThumbRecord};
 
 /// Items registered per catalogue transaction during import.
@@ -448,6 +448,24 @@ impl Library {
             let _ = self.shared.cache.remove(fp);
         }
         Ok(removed)
+    }
+
+    /// Deletes a folder with everything in it from the library (#23):
+    /// catalogue rows in one transaction, then cached thumbnails (after the
+    /// lock is released), then restarts the live watcher if watched roots
+    /// were removed and it is running. Files on disk are never touched.
+    pub fn delete_folder(&self, id: FolderId) -> LibResult<DeletedFolder> {
+        let deleted = lock(&self.shared.catalogue).delete_folder(id)?;
+        for fp in &deleted.fingerprints {
+            if let Err(e) = self.shared.cache.remove(*fp) {
+                tracing::warn!("could not drop thumbnails of a deleted item: {e}");
+            }
+        }
+        lock(&self.shared.failed_thumbs).retain(|(m, _)| !deleted.media.contains(m));
+        if !deleted.watched_roots.is_empty() && lock(&self.shared.watcher).is_some() {
+            self.watch();
+        }
+        Ok(deleted)
     }
 }
 
@@ -1179,6 +1197,55 @@ mod tests {
         assert_eq!(lib.remove(&[rec.id]).unwrap(), 1);
         assert!(lib.catalogue().is_empty().unwrap());
         assert!(!lib.cache().exists(rec.fingerprint, ThumbLevel::Small));
+    }
+
+    #[test]
+    fn delete_folder_drops_thumbnails_and_keeps_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library(dir.path());
+        let photos = dir.path().join("photos");
+        std::fs::create_dir(&photos).unwrap();
+        for n in ["photo_landscape.jpg", "photo_portrait.png"] {
+            std::fs::copy(fixtures().join(n), photos.join(n)).unwrap();
+        }
+        let folder = lib.catalogue().create_folder(None, "Trip", 1).unwrap();
+        lib.import_into(vec![photos.clone()], Some(folder.id));
+        run_all(&lib);
+        let recs = lib.catalogue().query(&Query::all()).unwrap();
+        assert_eq!(recs.len(), 2);
+        for r in &recs {
+            assert!(lib.cache().exists(r.fingerprint, ThumbLevel::Small));
+        }
+        let gone = lib.delete_folder(folder.id).unwrap();
+        assert_eq!(gone.media.len(), 2);
+        assert!(lib.catalogue().is_empty().unwrap());
+        for r in &recs {
+            assert!(!lib.cache().exists(r.fingerprint, ThumbLevel::Small));
+        }
+        assert!(photos.join("photo_landscape.jpg").is_file());
+        assert!(photos.join("photo_portrait.png").is_file());
+    }
+
+    #[test]
+    fn deleted_folder_is_not_rescanned() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library(dir.path());
+        let photos = dir.path().join("photos");
+        std::fs::create_dir(&photos).unwrap();
+        std::fs::copy(
+            fixtures().join("photo_landscape.jpg"),
+            photos.join("photo_landscape.jpg"),
+        )
+        .unwrap();
+        let folder = lib.catalogue().create_folder(None, "A", 1).unwrap();
+        lib.import_into(vec![photos.clone()], Some(folder.id));
+        run_all(&lib);
+        assert_eq!(lib.catalogue().watched_roots().unwrap().len(), 1);
+        lib.delete_folder(folder.id).unwrap();
+        assert!(lib.catalogue().watched_roots().unwrap().is_empty());
+        let _ = lib.rescan_watched();
+        run_all(&lib);
+        assert!(lib.catalogue().is_empty().unwrap());
     }
 
     #[test]
