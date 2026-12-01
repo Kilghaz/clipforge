@@ -609,7 +609,14 @@ TODO(ST-15)
 
 ### Preview when jumping between photos (#24)
 
-TODO(ST-18)
+With 20+ freshly imported photos (empty thumbnail cache: delete the cache
+folder first), on macOS and Windows:
+
+- [ ] Clicking photos on the timeline and pressing ↑/↓ between them never
+      leaves the monitor grey.
+- [ ] While a photo loads, the previous picture stays on the monitor.
+- [ ] The app stays responsive while the photos load.
+- [ ] A photo whose file is missing shows the grey placeholder.
 
 ### Getting around a long timeline (#25)
 

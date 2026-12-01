@@ -12,7 +12,9 @@ use std::collections::BTreeSet;
 
 use clipforge_core::music::song_spans;
 use clipforge_core::timeline::{effective_overlap, placements, total_duration};
-use clipforge_core::{Clip, ClipId, Command, MediaRef, Project, RefKind, Ticks, Transform};
+use clipforge_core::{
+    Clip, ClipId, Command, MediaId, MediaRef, Project, RefKind, Ticks, Transform,
+};
 use clipforge_library::{MediaRecord, ProbeState};
 use clipforge_media::MediaKind;
 
@@ -402,6 +404,52 @@ pub(crate) fn clip_nav(focus: Option<usize>, len: usize, forward: bool) -> Optio
         Some(f) if forward => (f.min(last) + 1).min(last),
         Some(f) => f.min(last).saturating_sub(1),
     })
+}
+
+/// Photo media of the clips right before and after the clip at
+/// `playhead` (collages: every photo in them), without duplicates and
+/// without media of the clip at the playhead. In a gap the clip before and
+/// the clip after it count.
+#[must_use]
+pub(crate) fn neighbour_media(project: &Project, playhead: Ticks) -> Vec<MediaId> {
+    let places = placements(&project.clips);
+    let covering: Vec<usize> = places
+        .iter()
+        .filter(|p| p.start <= playhead && playhead < p.end)
+        .map(|p| p.index)
+        .collect();
+    let (before, after) = match (covering.first(), covering.last()) {
+        (Some(&first), Some(&last)) => (first.checked_sub(1), Some(last + 1)),
+        _ => (
+            places
+                .iter()
+                .rev()
+                .find(|p| p.end <= playhead)
+                .map(|p| p.index),
+            places.iter().find(|p| p.start > playhead).map(|p| p.index),
+        ),
+    };
+    let current: Vec<MediaId> = covering
+        .iter()
+        .flat_map(|&i| project.clips[i].media_ids())
+        .collect();
+    let mut out: Vec<MediaId> = Vec::new();
+    for clip in before
+        .into_iter()
+        .chain(after)
+        .filter_map(|i| project.clips.get(i))
+    {
+        for id in clip.media_ids() {
+            let is_photo = project
+                .media
+                .get(&id)
+                .is_some_and(|m| m.kind == RefKind::Photo);
+            if is_photo && !current.contains(&id) && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    }
+    out
 }
 
 /// Duplicate: copies of the clips at `indices` (in timeline order), placed
@@ -1425,6 +1473,110 @@ mod tests {
         assert_eq!(order, vec![1, 4, 0, 2, 3, 5]);
         // Later: after the clip following the last selected one.
         assert_eq!(nudge_target(6, &[1, 4], Nudge::Later), Some(6));
+    }
+
+    fn nb_project(clips: Vec<Clip>, media: &[(MediaId, RefKind)]) -> Project {
+        let mut p = Project::new();
+        for (id, kind) in media {
+            p.media.insert(*id, MediaRef::new(*id, *kind, "/m/x"));
+        }
+        p.clips = clips;
+        p
+    }
+
+    /// Five cut photos of 2 s each; the playhead in the middle of `at`.
+    fn five(at: usize) -> (Project, Vec<MediaId>, Ticks) {
+        let mut clips = cut_photos(&[2, 2, 2, 2, 2]);
+        let ids: Vec<MediaId> = (0..5).map(|_| MediaId::new()).collect();
+        for (c, id) in clips.iter_mut().zip(&ids) {
+            c.media = *id;
+        }
+        let media: Vec<_> = ids.iter().map(|i| (*i, RefKind::Photo)).collect();
+        let t = Ticks::from_seconds(2 * at as i64 + 1);
+        (nb_project(clips, &media), ids, t)
+    }
+
+    #[test]
+    fn neighbours_are_the_clips_before_and_after() {
+        let (p, ids, t) = five(2);
+        assert_eq!(neighbour_media(&p, t), vec![ids[1], ids[3]]);
+    }
+
+    #[test]
+    fn neighbours_at_the_ends() {
+        let (p, ids, t) = five(0);
+        assert_eq!(neighbour_media(&p, t), vec![ids[1]]);
+        let (p, ids, t) = five(4);
+        assert_eq!(neighbour_media(&p, t), vec![ids[3]]);
+    }
+
+    #[test]
+    fn neighbours_skip_videos_and_titles_and_expand_collages() {
+        let (a, v, c1, c2) = (
+            MediaId::new(),
+            MediaId::new(),
+            MediaId::new(),
+            MediaId::new(),
+        );
+        let cur = MediaId::new();
+        let mut clips = vec![
+            Clip::video(v, Ticks::from_seconds(2)),
+            Clip::photo(cur, Ticks::from_seconds(2)),
+            Clip::collage(
+                clipforge_core::Collage {
+                    layout: clipforge_core::CollageLayout::TwoSideBySide,
+                    slots: vec![c1, v, c2],
+                    background: Default::default(),
+                    spacing: Default::default(),
+                },
+                Ticks::from_seconds(2),
+            ),
+            Clip::photo(a, Ticks::from_seconds(2)),
+        ];
+        for c in &mut clips {
+            c.transition_in = Transition::CUT;
+        }
+        let media = [
+            (a, RefKind::Photo),
+            (v, RefKind::Video),
+            (c1, RefKind::Photo),
+            (c2, RefKind::Photo),
+            (cur, RefKind::Photo),
+        ];
+        let p = nb_project(clips.clone(), &media);
+        // Before is the video: nothing; after is the collage's photos.
+        assert_eq!(neighbour_media(&p, Ticks::from_seconds(3)), vec![c1, c2]);
+        // A title neighbour contributes nothing.
+        let mut clips2 = clips;
+        clips2[2] = Clip::title(
+            clipforge_core::project::TitleBackground::Black,
+            Ticks::from_seconds(2),
+        );
+        clips2[2].transition_in = Transition::CUT;
+        let p = nb_project(clips2, &media);
+        assert!(neighbour_media(&p, Ticks::from_seconds(3)).is_empty());
+    }
+
+    #[test]
+    fn neighbours_in_a_gap() {
+        let (mut p, ids, _) = five(0);
+        p.clips[2].offset = Some(Ticks::from_seconds(2));
+        // Clip 1 ends at 4 s, clip 2 starts at 6 s.
+        assert_eq!(
+            neighbour_media(&p, Ticks::from_seconds(5)),
+            vec![ids[1], ids[2]]
+        );
+    }
+
+    #[test]
+    fn no_duplicates_with_the_current_photo() {
+        let (mut p, ids, _) = five(0);
+        p.clips[0].media = ids[1];
+        p.clips[2].media = ids[1];
+        p.clips[1].media = ids[3];
+        p.clips[3].media = ids[3];
+        // Playhead in clip 1: neighbours use ids[1] twice, current is ids[3].
+        assert_eq!(neighbour_media(&p, Ticks::from_seconds(3)), vec![ids[1]]);
     }
 
     #[test]

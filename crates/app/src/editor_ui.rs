@@ -1738,6 +1738,9 @@ impl Inner {
         self.last_preview = Instant::now();
         self.worker
             .request(Arc::clone(&self.snapshot), self.playhead);
+        if !self.playing {
+            self.prefetch_neighbours();
+        }
     }
 
     // ----- sync to Slint ----------------------------------------------------

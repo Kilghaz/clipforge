@@ -14,6 +14,7 @@ use clipforge_media::{Backends, MediaInfo, Prober};
 use clipforge_render::{SourceImage, SourceProvider};
 
 use super::{Inner, PREVIEW_IMAGE_BUDGET, lock};
+use crate::editor_view;
 use crate::player::Player;
 use crate::preview_stills::{PreviewStills, StillState};
 
@@ -104,6 +105,14 @@ impl Inner {
                 }
             }
         }
+    }
+
+    /// Requests the photos of the clips next to the one at the playhead at
+    /// a lower priority than the playhead's own, so stepping shows them at
+    /// once.
+    pub(super) fn prefetch_neighbours(&mut self) {
+        let ids = editor_view::neighbour_media(&self.project, self.playhead);
+        self.request_stills(&ids, Priority::Soon);
     }
 
     /// The library made (`Some`) or failed (`None`) the preview thumbnail.
@@ -303,5 +312,34 @@ mod tests {
         i.preview_thumb(ids[0], None);
         assert_eq!(i.preview.stills.state(ids[0]), StillState::Failed);
         assert!(i.preview_dirty);
+    }
+
+    #[test]
+    fn a_seek_requests_the_neighbours_at_a_lower_priority() {
+        let e = env();
+        let ids = e.import(
+            &[
+                "photo_landscape.jpg",
+                "photo_portrait.png",
+                "photo_square.tif",
+            ],
+            None,
+        );
+        let c = e.editor();
+        let mut i = c.inner.borrow_mut();
+        i.add_media(&ids);
+        let paths: Vec<PathBuf> = ids.iter().map(|&id| preview_path(&e, id)).collect();
+        assert!(paths.len() == 3);
+        let mid = clipforge_core::timeline::placements(&i.project.clips)[1].start;
+        i.playhead = mid;
+        let cur = i.project.clips[1].media;
+        i.request_stills(&[cur], Priority::Interactive);
+        i.render_preview();
+        for n in [i.project.clips[0].media, i.project.clips[2].media] {
+            assert_eq!(i.preview.stills.state(n), StillState::Loading, "{n:?}");
+        }
+        assert_eq!(e.scheduler.queued(), 3);
+        assert!(e.scheduler.run_one());
+        assert_eq!(i.preview.stills.state(cur), StillState::Ready);
     }
 }
