@@ -1,8 +1,10 @@
 //! Placing a picture into a frame or a collage cell.
 
 use clipforge_core::Fit;
+use clipforge_core::Transform;
 use clipforge_core::collage::CellRect;
 use clipforge_core::focus::{Focus, crop_window};
+use clipforge_core::transform::{Area, Placement, with_camera};
 
 use crate::draw::RectF;
 
@@ -127,6 +129,35 @@ pub fn picture_rect(
     Some(target)
 }
 
+/// Where a photo with a free transform lands (ADR-0021): the fit's
+/// rectangle ([`picture_rect`] with an identity camera), the transform, then
+/// the Ken Burns `camera`. `None` for an empty picture. Shared by both
+/// compositors.
+#[must_use]
+pub fn placed_picture(
+    src: (u32, u32),
+    frame: (u32, u32),
+    fit: Fit,
+    focus: Option<Focus>,
+    transform: &Transform,
+    camera: (f64, f64, f64),
+) -> Option<Placement> {
+    let base = picture_rect(src, frame, fit, focus, (1.0, 0.0, 0.0))?;
+    let base = Area {
+        x: base.x,
+        y: base.y,
+        width: base.width,
+        height: base.height,
+    };
+    let frame = (f64::from(frame.0), f64::from(frame.1));
+    Some(with_camera(
+        transform.place(base, frame),
+        camera,
+        base,
+        frame,
+    ))
+}
+
 /// Where a `src` picture is drawn so that its focus-aware crop fills
 /// `cell` (frame pixels). The rectangle usually reaches past the cell;
 /// drawing clips it to the cell.
@@ -150,6 +181,44 @@ pub fn cell_rect(src: (u32, u32), cell: CellRect, focus: Option<Focus>) -> RectF
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identity_placement_equals_the_picture_rect() {
+        for fit in [Fit::Contain, Fit::Cover] {
+            for camera in [(1.0, 0.0, 0.0), (1.15, 0.03, -0.02)] {
+                let r = picture_rect((400, 300), (960, 540), fit, None, camera).unwrap();
+                let p = placed_picture(
+                    (400, 300),
+                    (960, 540),
+                    fit,
+                    None,
+                    &Transform::IDENTITY,
+                    camera,
+                )
+                .unwrap();
+                assert_eq!(
+                    (p.dst.x, p.dst.y, p.dst.width, p.dst.height),
+                    (r.x, r.y, r.width, r.height)
+                );
+                assert_eq!(p.rotation, 0.0);
+                assert_eq!(
+                    (p.src.x, p.src.y, p.src.width, p.src.height),
+                    (0.0, 0.0, 1.0, 1.0)
+                );
+            }
+        }
+        assert!(
+            placed_picture(
+                (0, 0),
+                (960, 540),
+                Fit::Contain,
+                None,
+                &Transform::IDENTITY,
+                (1.0, 0.0, 0.0)
+            )
+            .is_none()
+        );
+    }
 
     #[test]
     fn without_a_focus_the_picture_rect_is_the_old_placement() {
