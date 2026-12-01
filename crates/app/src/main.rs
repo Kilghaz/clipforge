@@ -321,6 +321,7 @@ fn main() -> Result<()> {
     library_controller.connect_show_in_timeline(editor_controller.show_in_timeline_handle());
     editor_controller.connect_picture_menu(library_controller.picture_menu_handle());
     editor_controller.connect_open_focus(library_controller.open_focus_handle());
+    editor_controller.connect_focus_restored(library_controller.focus_restored_handle());
     library_controller.connect_collage(
         editor_controller.add_as_collage_handle(),
         editor_controller.add_to_collage_handle(),

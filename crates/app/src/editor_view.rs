@@ -8,7 +8,7 @@ pub(crate) mod transform_edit;
 pub(crate) use collage::*;
 pub(crate) use thumb::*;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use clipforge_core::music::song_spans;
 use clipforge_core::timeline::{effective_overlap, placements, total_duration};
@@ -661,6 +661,20 @@ pub(crate) fn adopt_library_fixes(
     changed
 }
 
+/// Media whose focus differs between two media tables, with the focus in
+/// `after` (None = removed). Only media present in `after` count.
+#[must_use]
+pub(crate) fn focus_changes(
+    before: &BTreeMap<MediaId, MediaRef>,
+    after: &BTreeMap<MediaId, MediaRef>,
+) -> Vec<(MediaId, Option<clipforge_core::Focus>)> {
+    after
+        .iter()
+        .filter(|(id, r)| before.get(id).is_some_and(|b| b.focus != r.focus))
+        .map(|(id, r)| (*id, r.focus))
+        .collect()
+}
+
 /// New clips for `refs` using the project's defaults.
 #[must_use]
 pub(crate) fn clips_for(project: &Project, refs: &[MediaRef]) -> Vec<Clip> {
@@ -1244,6 +1258,36 @@ mod tests {
         assert_eq!(s.indices(fewer), [0, 1]);
         s.clear();
         assert!(s.ids.is_empty());
+    }
+
+    #[test]
+    fn focus_changes_lists_only_changed_focus() {
+        let f = clipforge_core::Focus::at(2_000, 3_000);
+        let g = clipforge_core::Focus::at(6_000, 7_000);
+        let mk = |focus, rotate| MediaRef {
+            focus,
+            rotate,
+            ..MediaRef::new(MediaId::new(), RefKind::Photo, "/a")
+        };
+        let q = clipforge_core::project::Quarter::None;
+        let (a, b, c, d) = (mk(None, q), mk(Some(f), q), mk(Some(f), q), mk(None, q));
+        let before: BTreeMap<_, _> = [&a, &b, &c, &d]
+            .iter()
+            .map(|r| (r.id, (*r).clone()))
+            .collect();
+        let mut after = before.clone();
+        after.get_mut(&a.id).unwrap().focus = Some(g);
+        after.get_mut(&b.id).unwrap().focus = Some(g);
+        after.get_mut(&c.id).unwrap().focus = None;
+        let mut got = focus_changes(&before, &after);
+        got.sort_by_key(|(id, _)| *id);
+        let mut want = vec![(a.id, Some(g)), (b.id, Some(g)), (c.id, None)];
+        want.sort_by_key(|(id, _)| *id);
+        assert_eq!(got, want);
+        assert!(focus_changes(&before, &before).is_empty());
+        let mut turned = before.clone();
+        turned.get_mut(&d.id).unwrap().rotate = clipforge_core::project::Quarter::Cw90;
+        assert!(focus_changes(&before, &turned).is_empty(), "rotation alone");
     }
 
     #[test]

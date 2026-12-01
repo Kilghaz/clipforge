@@ -479,6 +479,18 @@ impl LibraryController {
         Rc::new(move |id| run_or_defer(&inner, move |i| i.open_focus_for(id)))
     }
 
+    /// The editor wrote focus points back after an undo or redo: refresh
+    /// what shows them. Deferred when the library is busy.
+    pub(crate) fn focus_restored_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
+        let inner = Rc::clone(&self.inner);
+        Rc::new(move |_ids| {
+            run_or_defer(&inner, |i| {
+                i.mark_dirty();
+                i.refresh_inspector();
+            });
+        })
+    }
+
     /// A cloneable closure that starts an import; for event hooks that
     /// outlive borrows of the controller.
     pub(crate) fn import_handle(&self) -> Rc<dyn Fn(Vec<PathBuf>)> {

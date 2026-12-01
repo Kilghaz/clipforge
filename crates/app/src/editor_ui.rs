@@ -168,6 +168,9 @@ struct Inner {
     picture_menu: Option<Rc<dyn Fn(MediaId)>>,
     /// Opens the focus point window for a photo (#26); set by the library.
     open_focus: Option<Rc<dyn Fn(MediaId)>>,
+    /// Told the photos whose focus point an undo or redo wrote back to the
+    /// library (#26); set by the library.
+    focus_restored: Option<Rc<dyn Fn(Vec<MediaId>)>>,
     /// The collage clip and cell the picture menu is open for.
     menu_cell: Option<(clipforge_core::ClipId, usize)>,
     /// Lays texts out for hit boxes on the preview; created on first use
@@ -320,6 +323,7 @@ impl EditorController {
             collage_shown: None,
             picture_menu: None,
             open_focus: None,
+            focus_restored: None,
             menu_cell: None,
             clipboard: Vec::new(),
             clipboard_media: Vec::new(),
@@ -739,6 +743,11 @@ impl EditorController {
     /// The library opens its focus point window for a photo (#26).
     pub(crate) fn connect_open_focus(&self, hook: Rc<dyn Fn(MediaId)>) {
         self.inner.borrow_mut().open_focus = Some(hook);
+    }
+
+    /// The library learns which photos got their focus point back (#26).
+    pub(crate) fn connect_focus_restored(&self, hook: Rc<dyn Fn(Vec<MediaId>)>) {
+        self.inner.borrow_mut().focus_restored = Some(hook);
     }
 
     /// Library drag over the collage canvas (highlight on / off).
@@ -1396,7 +1405,9 @@ impl Inner {
     }
 
     fn undo(&mut self) {
+        let before = self.project.media.clone();
         if self.history.undo(&mut self.project).is_some() {
+            self.write_focus_back(&before);
             self.selection.retain_existing(&self.project.clips);
             self.retain_text_selection();
             self.dirty_since.get_or_insert_with(Instant::now);
@@ -1406,7 +1417,9 @@ impl Inner {
     }
 
     fn redo(&mut self) {
+        let before = self.project.media.clone();
         if self.history.redo(&mut self.project).is_some() {
+            self.write_focus_back(&before);
             self.selection.retain_existing(&self.project.clips);
             self.retain_text_selection();
             self.dirty_since.get_or_insert_with(Instant::now);
