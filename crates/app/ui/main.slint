@@ -167,6 +167,11 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Zoom out"); shortcut: @keys(Control + "-"); activated => { editor.zoom-by(1 / 1.5); } }
             MenuItem { title: @tr("Zoom to fit"); shortcut: @keys(Control + "0"); enabled: EditorState.clip-count > 0; activated => { editor.zoom-to-fit(); } }
             MenuSeparator { }
+            // No `shortcut:` here: a native Home / End key equivalent would
+            // be taken before text fields and break the cursor keys while typing.
+            MenuItem { title: @tr("Go to start"); enabled: EditorState.clip-count > 0; activated => { editor.go-to-start(); } }
+            MenuItem { title: @tr("Go to end"); enabled: EditorState.clip-count > 0; activated => { editor.go-to-end(); } }
+            MenuSeparator { }
             MenuItem { title: @tr("Snapping"); checkable: true; checked <=> EditorState.snapping; activated => { EditorState.set-snapping(self.checked); } }
         }
         Menu {

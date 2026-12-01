@@ -1580,6 +1580,18 @@ msgstr "Ganze Zeitleiste zeigen"
 msgid "Timeline position"
 msgstr "Position in der Zeitleiste"
 
+msgid "Go to start"
+msgstr "Zum Anfang"
+
+msgid "Go to end"
+msgstr "Zum Ende"
+
+msgid "Go to start (Home)"
+msgstr "Zum Anfang (Pos1)"
+
+msgid "Go to end (End)"
+msgstr "Zum Ende (Ende)"
+
 msgid "Snapping"
 msgstr "Einrasten"
 

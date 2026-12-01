@@ -107,6 +107,8 @@ export global EditorState {
     in-out property <string> total-text;
     in-out property <image> preview;
     in-out property <bool> playing;
+    /// Writers must go through the timeline strip's `zoom-to` (the strip keeps
+    /// its own `view-pps` in sync only there).
     in-out property <float> pixels-per-second: 40;
     /// #25: what the timeline shows, mirrored for tests and the scrollbar:
     /// left edge of the view in strip px (= -content-x).
@@ -2657,6 +2659,9 @@ export component EditorPage inherits Rectangle {
     public function zoom-by(factor: float) { strip.zoom-by(factor); }
     /// Scrolls the timeline just enough to show the playhead.
     public function reveal-playhead() { strip.reveal-playhead(); }
+    /// #25: playhead to the start / end of the timeline, scrolled into view.
+    public function go-to-start() { EditorState.scrub(0); strip.reveal-playhead(); }
+    public function go-to-end() { EditorState.scrub(EditorState.strip-width); strip.reveal-playhead(); }
     /// Width of the preview column (window minus the library pane and the
     /// 296 px inspector), for the compact toolbar. From the window width: a
     /// binding on this page's own width would loop through its layout.
@@ -2695,7 +2700,7 @@ export component EditorPage inherits Rectangle {
             if event.text == "j" { EditorState.step-seconds(-1); return accept; }
             if event.text == Key.LeftArrow { EditorState.step-frames(event.modifiers.shift ? -10 : -1); return accept; }
             if event.text == Key.RightArrow { EditorState.step-frames(event.modifiers.shift ? 10 : 1); return accept; }
-            if event.text == Key.Home { EditorState.scrub(0); return accept; }
+            if event.text == Key.Home { root.go-to-start(); return accept; }
             // S: snapping on / off (Rust stores it and mirrors it back).
             if (event.text == "s" || event.text == "S") && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt {
                 EditorState.set-snapping(!EditorState.snapping);
@@ -2707,7 +2712,7 @@ export component EditorPage inherits Rectangle {
                 inspector.focus-transition();
                 return accept;
             }
-            if event.text == Key.End { EditorState.scrub(EditorState.strip-width); return accept; }
+            if event.text == Key.End { root.go-to-end(); return accept; }
             if event.text == Key.Escape { EditorState.clear-selection(); return accept; }
             return reject;
         }
@@ -2810,6 +2815,18 @@ export component EditorPage inherits Rectangle {
                                 tooltip: EditorState.playing ? @tr("Pause (Space)") : @tr("Play (Space)");
                                 enabled: EditorState.clip-count > 0;
                                 clicked => { EditorState.toggle-play(); }
+                            }
+                            IconButton {
+                                icon: Icons.previous;
+                                tooltip: @tr("Go to start (Home)");
+                                enabled: EditorState.clip-count > 0;
+                                clicked => { root.go-to-start(); }
+                            }
+                            IconButton {
+                                icon: Icons.next;
+                                tooltip: @tr("Go to end (End)");
+                                enabled: EditorState.clip-count > 0;
+                                clicked => { root.go-to-end(); }
                             }
                             // The time read-out never shrinks; the status message gives way.
                             // Very narrow editors (900 px window with the library open)
