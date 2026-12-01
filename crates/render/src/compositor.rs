@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 use clipforge_core::collage::Collage;
 use clipforge_core::project::{Clip, ClipSource, Motion, Quarter, RefKind};
 use clipforge_core::timeline::entry_overlap;
-use clipforge_core::{Fit, Focus, MediaId, Project, Ticks};
+use clipforge_core::{Fit, Focus, MediaId, Project, Ticks, Transform};
 
-use crate::draw::{Filter, RectF, draw, draw_in, fill};
+use crate::draw::{Filter, RectF, draw, draw_in, draw_placed, fill};
 use crate::frame::Frame;
-use crate::layout::{cell_rect, picture_rect};
+use crate::layout::{cell_rect, picture_rect, placed_picture};
 use crate::quality::RenderQuality;
 use crate::source::{SourceImage, SourceProvider};
 use crate::text::{TextRenderer, draw_text, text_draw};
@@ -30,6 +30,7 @@ struct CacheKey {
     fit: Fit,
     rotate: Quarter,
     focus: Option<Focus>,
+    transform: Transform,
 }
 
 /// Renders frames of a project. Keeps a small cache of scaled pictures so
@@ -253,12 +254,17 @@ impl Compositor {
             .source_edge(clipforge_core::Aspect::Landscape16x9)
             .max(w.max(h));
         let moving = clip.is_photo() && clip.motion != Motion::None;
+        let transformed = clip.is_photo() && !clip.transform.is_identity();
         let (src, time_key) = match clip.source {
             ClipSource::Photo { .. } => {
                 // A zoomed photo needs more source pixels to stay sharp.
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let edge = if moving {
-                    (f64::from(want_edge) * Motion::SCALE).ceil() as u32
+                let mut scale = if moving { Motion::SCALE } else { 1.0 };
+                if transformed {
+                    scale *= clip.transform.zoom_factor().clamp(1.0, 4.0);
+                }
+                let edge = if moving || transformed {
+                    (f64::from(want_edge) * scale).ceil() as u32
                 } else {
                     want_edge
                 };
@@ -281,7 +287,7 @@ impl Compositor {
             Filter::Sharp
         };
         let rotated = rotate_frame(&src, rotate);
-        if moving {
+        let camera = if moving {
             let d = clip.duration();
             #[allow(clippy::cast_precision_loss)]
             let progress = if d > Ticks::ZERO {
@@ -289,15 +295,16 @@ impl Compositor {
             } else {
                 0.0
             };
-            return compose(
-                &rotated,
-                w,
-                h,
-                clip.fit,
-                focus,
-                clip.motion.camera(progress),
-                filter,
-            );
+            clip.motion.camera(progress)
+        } else {
+            (1.0, 0.0, 0.0)
+        };
+        if moving {
+            return if transformed {
+                compose_placed(&rotated, w, h, clip, focus, camera, filter)
+            } else {
+                compose(&rotated, w, h, clip.fit, focus, camera, filter)
+            };
         }
         let key = CacheKey {
             media: clip.media,
@@ -307,11 +314,16 @@ impl Compositor {
             fit: clip.fit,
             rotate,
             focus,
+            transform: clip.transform,
         };
         if let Some(hit) = self.cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
             return (*hit).clone();
         }
-        let frame = compose(&rotated, w, h, clip.fit, focus, (1.0, 0.0, 0.0), filter);
+        let frame = if transformed {
+            compose_placed(&rotated, w, h, clip, focus, camera, filter)
+        } else {
+            compose(&rotated, w, h, clip.fit, focus, camera, filter)
+        };
         self.remember(key, &frame);
         frame
     }
@@ -361,6 +373,31 @@ fn compose(
     }
     let mut frame = Frame::black(w, h);
     draw(&mut frame, src, target, filter);
+    frame
+}
+
+/// [`compose`] for a photo with a free transform: black wherever the
+/// picture does not reach or is cropped away.
+fn compose_placed(
+    src: &SourceImage,
+    w: u32,
+    h: u32,
+    clip: &Clip,
+    focus: Option<Focus>,
+    camera: (f64, f64, f64),
+    filter: Filter,
+) -> Frame {
+    let mut frame = Frame::black(w, h);
+    if let Some(p) = placed_picture(
+        (src.width, src.height),
+        (w, h),
+        clip.fit,
+        focus,
+        &clip.transform,
+        camera,
+    ) {
+        draw_placed(&mut frame, src, p, filter);
+    }
     frame
 }
 
@@ -906,5 +943,295 @@ mod tests {
         assert_eq!(a, b);
         assert_eq!(c.cache.lock().unwrap().len(), 1);
         assert_eq!(crate::layout::place(0, 0, 10, 10, Fit::Contain).width, 0);
+    }
+
+    // ---- free transform (ADR-0021) ----
+
+    const RED: [u8; 3] = [255, 0, 0];
+    const GREEN: [u8; 3] = [0, 255, 0];
+    const BLUE: [u8; 3] = [0, 0, 255];
+    const YELLOW: [u8; 3] = [255, 255, 0];
+    const BLACK: [u8; 3] = [0, 0, 0];
+
+    fn image(w: u32, h: u32, colour: impl Fn(u32, u32) -> [u8; 3]) -> SourceImage {
+        let mut rgba = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let c = colour(x, y);
+                rgba.extend_from_slice(&[c[0], c[1], c[2], 255]);
+            }
+        }
+        SourceImage {
+            width: w,
+            height: h,
+            rgba: Arc::new(rgba),
+        }
+    }
+
+    /// Top-left red, top-right green, bottom-left blue, bottom-right yellow.
+    fn quadrants(w: u32, h: u32) -> SourceImage {
+        image(w, h, |x, y| match (x < w / 2, y < h / 2) {
+            (true, true) => RED,
+            (false, true) => GREEN,
+            (true, false) => BLUE,
+            (false, false) => YELLOW,
+        })
+    }
+
+    /// Red with the middle half (both ways) blue.
+    fn target(w: u32, h: u32) -> SourceImage {
+        image(w, h, |x, y| {
+            if (w / 4..w * 3 / 4).contains(&x) && (h / 4..h * 3 / 4).contains(&y) {
+                BLUE
+            } else {
+                RED
+            }
+        })
+    }
+
+    /// One 3-second photo `src` with the given look.
+    fn one_photo(src: SourceImage, fit: Fit, transform: Transform) -> (Project, MapProvider) {
+        let id = MediaId::new();
+        let mut provider = MapProvider::default();
+        provider.images.insert(id, src);
+        let mut clip = Clip::photo(id, Ticks::from_seconds(3));
+        clip.fit = fit;
+        clip.transform = transform;
+        let mut p = Project::new();
+        Command::InsertClips {
+            entries: vec![(0, clip)],
+            media: vec![media_ref(id)],
+        }
+        .apply(&mut p)
+        .unwrap();
+        (p, provider)
+    }
+
+    fn preview(p: &Project, provider: &MapProvider, t: Ticks) -> Frame {
+        Compositor::new().render(p, t, RenderQuality::Preview, provider)
+    }
+
+    fn near(a: [u8; 3], b: [u8; 3], tolerance: u8) -> bool {
+        a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= tolerance)
+    }
+
+    fn zoom(zoom: u32) -> Transform {
+        Transform {
+            zoom,
+            ..Transform::IDENTITY
+        }
+    }
+
+    #[test]
+    fn identity_transform_renders_exactly_as_before() {
+        for fit in [Fit::Contain, Fit::Cover] {
+            let src = quadrants(400, 300);
+            let (p, provider) = one_photo(src.clone(), fit, Transform::IDENTITY);
+            let f = preview(&p, &provider, Ticks::SECOND);
+            let old = compose(&src, 960, 540, fit, None, (1.0, 0.0, 0.0), Filter::Fast);
+            assert_eq!(f.rgba, old.rgba);
+        }
+    }
+
+    #[test]
+    fn zoomed_photo_shows_the_centre_larger() {
+        let (p, provider) = one_photo(target(320, 180), Fit::Cover, Transform::IDENTITY);
+        let plain = preview(&p, &provider, Ticks::SECOND);
+        assert_eq!(rgb(&plain, 10, 10), RED);
+        let (p, provider) = one_photo(target(320, 180), Fit::Cover, zoom(20_000));
+        let f = preview(&p, &provider, Ticks::SECOND);
+        for (x, y) in [(10, 10), (949, 10), (10, 529), (949, 529), (480, 270)] {
+            assert_eq!(rgb(&f, x, y), BLUE, "({x}, {y}) shows the inner part");
+        }
+    }
+
+    #[test]
+    fn offset_photo_leaves_black_where_uncovered() {
+        let t = Transform {
+            x: 5_000,
+            ..Transform::IDENTITY
+        };
+        let (p, provider) = one_photo(quadrants(320, 180), Fit::Cover, t);
+        let f = preview(&p, &provider, Ticks::SECOND);
+        assert_eq!(rgb(&f, 100, 100), BLACK);
+        assert_eq!(rgb(&f, 100, 400), BLACK);
+        assert_eq!(rgb(&f, 700, 100), RED, "picture now starts at x = 480");
+        assert_eq!(rgb(&f, 950, 400), BLUE);
+    }
+
+    #[test]
+    fn cropped_edges_are_black() {
+        let t = Transform {
+            crop: clipforge_core::Crop {
+                left: 2_500,
+                ..clipforge_core::Crop::default()
+            },
+            ..Transform::IDENTITY
+        };
+        let src = quadrants(320, 180);
+        let (p, provider) = one_photo(src.clone(), Fit::Cover, t);
+        let f = preview(&p, &provider, Ticks::SECOND);
+        let (p, provider) = one_photo(src, Fit::Cover, Transform::IDENTITY);
+        let plain = preview(&p, &provider, Ticks::SECOND);
+        assert_eq!(rgb(&f, 100, 100), BLACK);
+        assert_eq!(rgb(&f, 100, 400), BLACK);
+        for (x, y) in [(300, 100), (600, 100), (800, 400), (400, 400), (950, 20)] {
+            assert!(
+                near(rgb(&f, x, y), rgb(&plain, x, y), 2),
+                "({x}, {y}) unchanged"
+            );
+        }
+    }
+
+    #[test]
+    fn turned_photo_puts_corners_where_the_placement_says() {
+        let t = Transform {
+            zoom: 4_000,
+            angle: 4_500,
+            ..Transform::IDENTITY
+        };
+        let (p, provider) = one_photo(quadrants(320, 180), Fit::Contain, t);
+        let f = preview(&p, &provider, Ticks::SECOND);
+        let pl = crate::layout::placed_picture(
+            (320, 180),
+            (960, 540),
+            Fit::Contain,
+            None,
+            &t,
+            (1.0, 0.0, 0.0),
+        )
+        .unwrap();
+        let (cx, cy) = pl.dst.centre();
+        assert_ne!(rgb(&f, cx as u32 + 20, cy as u32 + 20), BLACK);
+        for (kx, ky) in pl.corners() {
+            let (dx, dy) = (kx - cx, ky - cy);
+            let len = dx.hypot(dy);
+            let inside = (kx - dx / len * 8.0, ky - dy / len * 8.0);
+            let outside = (kx + dx / len * 8.0, ky + dy / len * 8.0);
+            assert_ne!(
+                rgb(&f, inside.0 as u32, inside.1 as u32),
+                BLACK,
+                "inside {kx},{ky}"
+            );
+            assert_eq!(
+                rgb(&f, outside.0 as u32, outside.1 as u32),
+                BLACK,
+                "outside {kx},{ky}"
+            );
+        }
+    }
+
+    #[test]
+    fn quarter_turn_and_free_angle_add_up() {
+        let src = quadrants(200, 200);
+        let (mut p, provider) = one_photo(src.clone(), Fit::Contain, Transform::IDENTITY);
+        p.clips[0].rotate = Quarter::Cw180;
+        let reference = preview(&p, &provider, Ticks::SECOND);
+        let (mut p, provider) = one_photo(
+            src,
+            Fit::Contain,
+            Transform {
+                angle: 9_000,
+                ..Transform::IDENTITY
+            },
+        );
+        p.clips[0].rotate = Quarter::Cw90;
+        let f = preview(&p, &provider, Ticks::SECOND);
+        for x in [300, 420, 540, 660] {
+            for y in [60, 150, 390, 480] {
+                assert!(
+                    near(rgb(&f, x, y), rgb(&reference, x, y), 2),
+                    "({x}, {y}): {:?} vs {:?}",
+                    rgb(&f, x, y),
+                    rgb(&reference, x, y)
+                );
+            }
+        }
+        assert_eq!(rgb(&f, 100, 270), BLACK, "outside the square");
+    }
+
+    fn blue_run(f: &Frame) -> usize {
+        (0..f.width).filter(|&x| rgb(f, x, 270) == BLUE).count()
+    }
+
+    #[test]
+    fn ken_burns_plays_on_top_of_the_transform() {
+        let (mut p, provider) = one_photo(target(320, 180), Fit::Cover, zoom(5_000));
+        let still = preview(&p, &provider, Ticks::SECOND);
+        let wide = blue_run(&still);
+        assert!((238..=242).contains(&wide), "half of the half: {wide}");
+        p.clips[0].motion = Motion::ZoomIn;
+        let start = preview(&p, &provider, Ticks::ZERO);
+        assert_eq!(start.rgba, still.rgba, "progress 0 is the still transform");
+        let end = preview(&p, &provider, Ticks::from_millis(2_999));
+        let big = blue_run(&end) as f64;
+        assert!(
+            (big / wide as f64 - Motion::SCALE).abs() < 0.02,
+            "1.15x larger: {wide} -> {big}"
+        );
+        // About the frame centre.
+        assert_eq!(rgb(&end, 480, 270), BLUE);
+        assert_eq!(rgb(&end, 480 - 140, 270), RED);
+    }
+
+    #[test]
+    fn transformed_still_frames_are_cached_per_transform() {
+        let id = MediaId::new();
+        let mut provider = MapProvider::default();
+        provider.images.insert(id, quadrants(320, 180));
+        let mut a = Clip::photo(id, Ticks::from_seconds(2));
+        a.transform = zoom(20_000);
+        let mut b = a.clone();
+        let mut p = Project::new();
+        Command::InsertClips {
+            entries: vec![(0, a.clone()), (1, b.clone())],
+            media: vec![media_ref(id)],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let c = Compositor::new();
+        let f1 = c.render(&p, Ticks::SECOND, RenderQuality::Preview, &provider);
+        let f2 = c.render(
+            &p,
+            Ticks::from_seconds(3),
+            RenderQuality::Preview,
+            &provider,
+        );
+        assert_eq!(f1.rgba, f2.rgba);
+        assert_eq!(
+            c.cache.lock().unwrap().len(),
+            1,
+            "same transform: one entry"
+        );
+        let again = c.render(&p, Ticks::SECOND, RenderQuality::Preview, &provider);
+        assert_eq!(again.rgba, f1.rgba);
+        assert_eq!(c.cache.lock().unwrap().len(), 1, "a hit adds nothing");
+
+        b.transform = zoom(30_000);
+        p.clips[1] = b;
+        let f3 = c.render(
+            &p,
+            Ticks::from_seconds(3),
+            RenderQuality::Preview,
+            &provider,
+        );
+        assert_ne!(f3.rgba, f1.rgba);
+        assert_eq!(c.cache.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn fit_inside_and_fill_frame_keep_the_transform_values() {
+        // Red grows from 0 to 255 along x.
+        let ramp = image(400, 300, |x, _| [(x * 255 / 399) as u8, 0, 0]);
+        let red_at = |fit| {
+            let (p, provider) = one_photo(ramp.clone(), fit, zoom(20_000));
+            f64::from(rgb(&preview(&p, &provider, Ticks::SECOND), 0, 270)[0])
+        };
+        // Contain: the frame shows the middle two thirds of the picture
+        // width, Cover: the middle half.
+        let inside = red_at(Fit::Contain);
+        let fill = red_at(Fit::Cover);
+        assert!((inside - 255.0 / 6.0).abs() < 4.0, "{inside}");
+        assert!((fill - 255.0 / 4.0).abs() < 4.0, "{fill}");
     }
 }
