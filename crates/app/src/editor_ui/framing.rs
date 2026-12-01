@@ -72,6 +72,7 @@ impl Inner {
         s.set_transform_crop_top_text(top.into());
         s.set_transform_crop_right_text(right.into());
         s.set_transform_crop_bottom_text(bottom.into());
+        self.sync_transform_view();
     }
 
     /// The one selected photo clip, the target of the transform values.
@@ -85,6 +86,7 @@ impl Inner {
     /// Transform mode on or off; stays off without a target.
     pub(super) fn set_transform_mode(&mut self, on: bool) {
         self.transform_mode = on && self.transform_target().is_some();
+        self.transform_mode_changed();
         self.sync_framing();
     }
 

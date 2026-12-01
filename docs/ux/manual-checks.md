@@ -636,4 +636,14 @@ TODO(ST-14)
 
 ### Free transform (#27)
 
-TODO(ST-13)
+- [ ] Select one photo: Transform in the monitor bar and "Transform" in the inspector both turn the handles on and off together; with a video, a collage, a title or several clips selected the bar button is disabled.
+- [ ] Turning it on while the playhead is elsewhere jumps to the middle of the clip; the picture stops moving (Ken Burns off) and comes back when you leave.
+- [ ] Drag the picture, each corner (zoom), each edge (crop) and the round knob (turn): the monitor follows live, one Undo reverts the whole drag.
+- [ ] Snapping: the picture centre snaps to the frame centre (guide line), its edges to the frame edges, the angle to 0/90/180 degrees; with Cmd (macOS) / Ctrl (Windows) held there is no snapping.
+- [ ] Arrow keys nudge, Shift+arrows move further; each key press is one undo step.
+- [ ] Esc and Return leave transform mode, as do Play, selecting another clip and opening another project; a click beside the picture does nothing.
+- [ ] One undo step each for a drag, a nudge, a typed inspector value and Reset.
+- [ ] The monitor, the timeline card and an exported file show the same picture (Contain and Cover, with Rotate 90 degrees, with Ken Burns).
+- [ ] Another clip of the same photo keeps its own framing; Duplicate keeps the transform of the copy.
+- [ ] Videos, collages and titles offer no Transform.
+- [ ] Portrait project (9:16): the round knob above the frame can still be grabbed.

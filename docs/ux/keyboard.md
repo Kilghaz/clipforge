@@ -64,7 +64,14 @@ first, so they edit text in a text field and clips on the timeline.
 
 While the monitor shows the transform handles (one photo clip selected, Transform on).
 
-TODO(ST-13)
+| Transform button (monitor bar, or "Transform" in the Framing inspector) | Turn the handles on or off (no shortcut) | v0.4 |
+| Drag the picture | Move it; snaps to the frame centre and edges | v0.4 |
+| Drag a corner | Zoom, aspect kept | v0.4 |
+| Drag an edge handle | Crop that edge | v0.4 |
+| Drag the round knob | Turn; snaps to 0 and 90 degrees | v0.4 |
+| Hold Cmd (macOS) / Ctrl (Windows) while dragging | No snapping | v0.4 |
+| Arrow keys | Nudge 0.5 % of the frame; Shift = 5 %; one undo step per key press | v0.4 |
+| Esc, Return | Leave transform mode (also: playback starts, selection changes) | v0.4 |
 
 ## Editor: music and texts
 

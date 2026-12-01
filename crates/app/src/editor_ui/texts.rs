@@ -858,6 +858,7 @@ impl Inner {
         if let Some(id) = self.editing_text {
             p.texts.retain(|t| t.id != id);
         }
+        self.apply_transform_preview(&mut p);
         p
     }
 

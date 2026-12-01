@@ -22,4 +22,25 @@ part below.
 
 ## Monitor (ST-13)
 
-To be written by ST-13: handles, drag, nudge keys, leaving the mode.
+Transform mode shows `TransformOverlay` above the picture while exactly one
+photo clip is selected and "Transform" is on (monitor bar or inspector).
+
+- Entering: if the playhead is outside the clip's own span, it jumps to the
+  clip's middle. The overlay takes the keyboard focus; leaving gives it back
+  to the timeline strip.
+- While on, the monitor draws the clip without its Ken Burns motion (so the
+  handles match the picture); the motion is back after leaving.
+- Drag: the picture moves, a corner zooms (aspect kept), an edge crops, the
+  round knob turns. Snaps: centre and edges to the frame, angle to 0/90
+  degrees; Cmd (macOS) / Ctrl (Windows) turns snapping off. A snapped centre
+  shows a guide until release.
+- Preview: the drag is a live override of the clip in the preview project
+  (the text-drag pattern); on release one `SetTransform`, nothing when
+  unchanged. Nudge: one `SetTransform` per key press (Shift = 10 times).
+- A press outside every handle and the picture does nothing (no selection
+  change). The text overlay is beneath and does not react in this mode.
+- Leaving: Esc, Return, the toggle, starting playback, another selection,
+  another project. Leaving during a drag drops the drag.
+- Hit tolerance 2.5 % of the frame height (about 8 px on the monitor). The
+  overlay's pointer area reaches 32 px above it so the round knob can be
+  grabbed when the frame fills the monitor's height.

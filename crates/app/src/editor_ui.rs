@@ -152,6 +152,8 @@ struct Inner {
     snapping_hook: Option<Rc<dyn Fn(bool)>>,
     /// #27: the monitor shows the transform handles (one photo selected).
     transform_mode: bool,
+    /// #27: the drag of the picture or a handle in progress.
+    transform_drag: Option<transform::TransformDrag>,
     /// The text being edited in place on the preview.
     editing_text: Option<clipforge_core::TextId>,
     /// Keyboard focus on the text lane.
@@ -346,6 +348,7 @@ impl EditorController {
             snapping: true,
             snapping_hook: None,
             transform_mode: false,
+            transform_drag: None,
             editing_text: None,
             text_focus: None,
             text_measure: std::cell::OnceCell::new(),
@@ -397,6 +400,10 @@ impl EditorController {
         on!(on_transform_typed, |i, f, t| i.transform_typed(f, &t));
         on!(on_reset_transform, |i| i.reset_transform());
         on!(on_set_transform_mode, |i, on| i.set_transform_mode(on));
+        on!(on_transform_pointer, |i, k, x, y, n| i
+            .transform_pointer(k, x, y, n));
+        on!(on_transform_nudge, |i, dx, dy, b| i
+            .transform_nudge(dx, dy, b));
         on!(on_motion_changed, |i, idx| i.set_motion(idx));
         on!(on_shuffle_motion, |i| i.shuffle_motion());
         on!(on_aspect_changed, |i, idx| i.set_aspect(idx));

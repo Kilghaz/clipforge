@@ -195,6 +195,9 @@ msgstr "Um 90° drehen"
 msgid "Transform"
 msgstr "Transformieren"
 
+msgid "Transform (move, zoom, rotate, crop)"
+msgstr "Transformieren (verschieben, zoomen, drehen, zuschneiden)"
+
 msgid "Done"
 msgstr "Fertig"
 

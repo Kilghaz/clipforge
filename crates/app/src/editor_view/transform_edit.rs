@@ -6,9 +6,6 @@
 //! angles are measured in a frame of `(aspect, 1)` units so they are true on
 //! screen; results are converted back at the edges of the API.
 
-// Wired into the monitor overlay by the transform-mode subtask (ST-13).
-#![allow(dead_code)]
-
 use clipforge_core::transform::Area;
 use clipforge_core::{Fit, Focus, Transform};
 use clipforge_render::layout::picture_rect;

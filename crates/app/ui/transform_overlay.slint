@@ -70,7 +70,7 @@ export component TransformOverlay inherits Rectangle {
     accessible-description: @tr("Drag to move. Drag a corner to zoom, an edge to crop, the round handle to rotate. Arrow keys move it.");
 
     function report(kind: int) {
-        root.pointer(kind, (touch.mouse-x - root.pic-x) / root.pic-w, (touch.mouse-y - root.pic-y) / root.pic-h, root.no-snap);
+        root.pointer(kind, (touch.mouse-x - root.pic-x) / root.pic-w, (touch.mouse-y + touch.y - root.pic-y) / root.pic-h, root.no-snap);
     }
 
     keys := FocusScope {
@@ -95,9 +95,12 @@ export component TransformOverlay inherits Rectangle {
             }
         }
 
+        // Reaches 32 px above the overlay so the rotate knob, which sits
+        // above the picture, can be grabbed when the frame fills the height.
         touch := TouchArea {
+            y: -32px;
             width: root.width;
-            height: root.height;
+            height: root.height + 32px;
             pointer-event(e) => {
                 root.no-snap = Shell.macos ? e.modifiers.meta : e.modifiers.control;
                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {

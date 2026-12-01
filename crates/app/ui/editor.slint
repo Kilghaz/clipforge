@@ -10,9 +10,10 @@ import "../../../assets/fonts/Caveat.ttf";
 import { Shell } from "shell.slint";
 import { LibraryState } from "library.slint";
 import { Theme, Icons } from "theme.slint";
+import { TransformOverlay, TransformView, TransformPoint } from "transform_overlay.slint";
 import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, ThumbCrop, TimelineScrollBar } from "components.slint";
 
-export { CollageCellView, CollageLayoutView, ThumbCrop }
+export { CollageCellView, CollageLayoutView, ThumbCrop, TransformView, TransformPoint }
 
 /// Where the timeline strip is on screen, for cross-panel drops.
 export struct StripRect {
@@ -141,6 +142,12 @@ export global EditorState {
     callback transform-typed(int, string);
     callback reset-transform();
     callback set-transform-mode(bool);
+    /// #27: what the transform overlay draws.
+    in-out property <TransformView> transform-view;
+    /// Pointer in frame fractions (kind 0 down, 1 move, 2 up; no-snap).
+    callback transform-pointer(int, float, float, bool);
+    /// Arrow keys: dx, dy in -1, 0, 1; Shift = big.
+    callback transform-nudge(int, int, bool);
     in-out property <int> transition-index;
     in-out property <float> transition-seconds: 1;
     /// The chosen duration is shortened on some target (neighbour too short).
@@ -2671,6 +2678,14 @@ export component EditorPage inherits Rectangle {
 
     keys := FocusScope {
         key-pressed(event) => {
+            // #27 transform mode: arrows nudge the picture, Esc / Return leave.
+            if EditorState.transform-mode {
+                if event.text == Key.LeftArrow { EditorState.transform-nudge(-1, 0, event.modifiers.shift); return accept; }
+                if event.text == Key.RightArrow { EditorState.transform-nudge(1, 0, event.modifiers.shift); return accept; }
+                if event.text == Key.UpArrow { EditorState.transform-nudge(0, -1, event.modifiers.shift); return accept; }
+                if event.text == Key.DownArrow { EditorState.transform-nudge(0, 1, event.modifiers.shift); return accept; }
+                if event.text == Key.Escape || event.text == Key.Return { EditorState.set-transform-mode(false); return accept; }
+            }
             if (event.modifiers.meta || event.modifiers.control) && (event.text == "z" || event.text == "Z") {
                 if event.modifiers.shift { EditorState.redo(); } else { EditorState.undo(); }
                 return accept;
@@ -2786,6 +2801,19 @@ export component EditorPage inherits Rectangle {
                         x: Theme.space-l;
                         y: Theme.space-l;
                     }
+                    // #27 transform handles; takes all pointer input while on.
+                    if EditorState.transform-mode : transform-overlay := TransformOverlay {
+                        width: parent.width - 2 * Theme.space-l;
+                        height: parent.height - 2 * Theme.space-l;
+                        x: Theme.space-l;
+                        y: Theme.space-l;
+                        view: EditorState.transform-view;
+                        frame-aspect: EditorState.frame-aspect;
+                        pointer(k, x, y, n) => { EditorState.transform-pointer(k, x, y, n); }
+                        nudge(dx, dy, b) => { EditorState.transform-nudge(dx, dy, b); }
+                        leave() => { EditorState.set-transform-mode(false); strip.focus-strip(); }
+                        init => { self.focus-handles(); }
+                    }
                     if EditorState.clip-count == 0 && EditorState.preview-texts.length == 0 : EmptyState {
                         width: min(parent.width, 480px);
                         x: (parent.width - self.width) / 2;
@@ -2857,6 +2885,14 @@ export component EditorPage inherits Rectangle {
                                 tooltip: EditorState.selected-count > 1 ? @tr("Remove {} from timeline (Delete)", EditorState.selected-count) : @tr("Remove from timeline (Delete)");
                                 enabled: EditorState.selected-count > 0;
                                 clicked => { EditorState.delete-selected(); }
+                            }
+                            IconButton {
+                                icon: Icons.crop;
+                                checkable: true;
+                                checked: EditorState.transform-mode;
+                                tooltip: @tr("Transform (move, zoom, rotate, crop)");
+                                enabled: EditorState.transform-available;
+                                clicked => { EditorState.set-transform-mode(!EditorState.transform-mode); }
                             }
                             IconButton {
                                 icon: Icons.close-gaps;

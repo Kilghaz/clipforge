@@ -107,6 +107,7 @@ const SCENES: &[&str] = &[
     "gallery",
     "texts",
     "narrow-texts",
+    "transform",
 ];
 
 struct Headless {
@@ -903,6 +904,44 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             editor.set_music_selected(true);
             deselect_clips(&editor);
             editor.set_music_fade_out(3.0);
+        }
+        // #27: one photo selected, Framing open, transform mode on with a
+        // non-identity transform (zoom 130 %, angle 8°, right crop 10 %).
+        "transform" => {
+            app.global::<ui::InspectorSections>().set_framing(true);
+            editor.set_has_photo_target(true);
+            editor.set_transform_available(true);
+            editor.set_transform_mode(true);
+            editor.set_can_reset_transform(true);
+            editor.set_transform_zoom_text("130".into());
+            editor.set_transform_angle_text("8".into());
+            editor.set_transform_crop_right_text("10".into());
+            // The overlay's geometry, as the view model computes it: the
+            // picture's box turned 8° about its centre, in frame fractions.
+            let aspect = f64::from(editor.get_frame_aspect());
+            let (hw, hh) = (0.62_f64, 0.46_f64);
+            let (sin, cos) = 8.0_f64.to_radians().sin_cos();
+            let at = |dx: f64, dy: f64| {
+                let (x, y) = (
+                    0.5 * aspect + dx * cos - dy * sin,
+                    0.5 + dx * sin + dy * cos,
+                );
+                ui::TransformPoint {
+                    x: (x / aspect) as f32,
+                    y: y as f32,
+                }
+            };
+            let corners = [at(-hw, -hh), at(hw, -hh), at(hw, hh), at(-hw, hh)];
+            let edges = [at(0.0, -hh), at(hw, 0.0), at(0.0, hh), at(-hw, 0.0)];
+            editor.set_transform_view(ui::TransformView {
+                corners: ModelRc::new(VecModel::from(corners.to_vec())),
+                edges: ModelRc::new(VecModel::from(edges.to_vec())),
+                knob: at(0.0, -hh - 0.06),
+                centre: at(0.0, 0.0),
+                angle: 8.0,
+                guide_x: false,
+                guide_y: false,
+            });
         }
         "collage" | "narrow-collage" => populate_collage(app, fixtures)?,
         // Quitting while an export runs in the background.
