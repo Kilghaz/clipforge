@@ -444,10 +444,25 @@ impl Library {
             .collect();
         let removed = cat.remove(ids)?;
         drop(cat);
+        self.cancel_thumb_jobs(ids);
         for fp in fps {
             let _ = self.shared.cache.remove(fp);
         }
         Ok(removed)
+    }
+
+    /// Cancels queued thumbnail jobs of removed items. A job that already
+    /// runs drops its own files when it finds the item gone (`make_thumb`).
+    fn cancel_thumb_jobs(&self, ids: &[MediaId]) {
+        let doomed: HashSet<MediaId> = ids.iter().copied().collect();
+        let mut jobs = lock(&self.shared.thumb_jobs);
+        jobs.retain(|(m, _), job| {
+            let gone = doomed.contains(m);
+            if gone {
+                self.scheduler.cancel(*job);
+            }
+            !gone
+        });
     }
 
     /// Deletes a folder with everything in it from the library (#23):
@@ -456,6 +471,7 @@ impl Library {
     /// were removed and it is running. Files on disk are never touched.
     pub fn delete_folder(&self, id: FolderId) -> LibResult<DeletedFolder> {
         let deleted = lock(&self.shared.catalogue).delete_folder(id)?;
+        self.cancel_thumb_jobs(&deleted.media);
         for fp in &deleted.fingerprints {
             if let Err(e) = self.shared.cache.remove(*fp) {
                 tracing::warn!("could not drop thumbnails of a deleted item: {e}");
@@ -486,6 +502,9 @@ fn run_import(
     let mut done = 0usize;
     for chunk in candidates.chunks(IMPORT_BATCH) {
         ctx.check()?;
+        if !target_exists(shared, folder)? {
+            break; // the target folder was deleted: stop cleanly
+        }
         let mut rows = Vec::with_capacity(chunk.len());
         for c in chunk {
             ctx.check()?;
@@ -511,9 +530,16 @@ fn run_import(
         }
         done += chunk.len();
         if folder.is_some() && !batch_new.is_empty() {
-            lock(&shared.catalogue)
-                .set_folder(&batch_new, folder)
-                .map_err(|e| JobError::Failed(e.to_string()))?;
+            let mut cat = lock(&shared.catalogue);
+            if let Err(e) = cat.set_folder(&batch_new, folder) {
+                // The folder was deleted since the check: take the new rows
+                // back out instead of leaving them at the top level.
+                if folder.is_some_and(|f| matches!(cat.folder_exists(f), Ok(false))) {
+                    let _ = cat.remove(&batch_new);
+                    break;
+                }
+                return Err(JobError::Failed(e.to_string()));
+            }
         }
         if !batch_new.is_empty() {
             let _ = shared
@@ -540,6 +566,16 @@ fn run_import(
         failed,
     });
     Ok(())
+}
+
+/// Whether an import's target folder (if any) still exists.
+fn target_exists(shared: &Shared, folder: Option<FolderId>) -> Result<bool, JobError> {
+    match folder {
+        None => Ok(true),
+        Some(f) => lock(&shared.catalogue)
+            .folder_exists(f)
+            .map_err(|e| JobError::Failed(e.to_string())),
+    }
 }
 
 /// The watched roots that contain any of `paths`.
@@ -864,8 +900,14 @@ fn make_thumb(
         height: image.height,
         generated_at_ms: now_ms(),
     };
-    if let Err(e) = lock(&shared.catalogue).set_thumb(&thumb) {
-        tracing::warn!(%id, error = %e, "could not record thumbnail");
+    match lock(&shared.catalogue).set_thumb(&thumb) {
+        Ok(()) => {}
+        Err(crate::error::LibraryError::NotFound(_)) => {
+            // The item was removed while the thumbnail was being made.
+            let _ = shared.cache.remove(record.fingerprint);
+            return Ok(());
+        }
+        Err(e) => tracing::warn!(%id, error = %e, "could not record thumbnail"),
     }
     let _ = shared
         .events
@@ -1246,6 +1288,43 @@ mod tests {
         let _ = lib.rescan_watched();
         run_all(&lib);
         assert!(lib.catalogue().is_empty().unwrap());
+    }
+
+    #[test]
+    fn import_stops_when_its_folder_was_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library(dir.path());
+        let photos = dir.path().join("photos");
+        std::fs::create_dir(&photos).unwrap();
+        std::fs::copy(
+            fixtures().join("photo_landscape.jpg"),
+            photos.join("photo_landscape.jpg"),
+        )
+        .unwrap();
+        let folder = lib.catalogue().create_folder(None, "A", 1).unwrap();
+        lib.import_into(vec![photos], Some(folder.id));
+        // Deleted after the import was queued, before its first batch.
+        lib.delete_folder(folder.id).unwrap();
+        run_all(&lib);
+        assert!(lib.catalogue().is_empty().unwrap(), "no rows come back");
+    }
+
+    #[test]
+    fn remove_leaves_no_thumbnail_files_from_queued_jobs() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library(dir.path());
+        lib.import(vec![fixtures().join("photo_landscape.jpg")]);
+        run_all(&lib);
+        let rec = lib.catalogue().query(&Query::all()).unwrap().remove(0);
+        lib.cache().remove(rec.fingerprint).unwrap();
+        assert!(
+            lib.request_thumb(rec.id, ThumbLevel::Medium, Priority::Idle)
+                .is_none()
+        );
+        assert_eq!(lib.scheduler().queued(), 1);
+        lib.remove(&[rec.id]).unwrap();
+        run_all(&lib);
+        assert!(!lib.cache().exists(rec.fingerprint, ThumbLevel::Medium));
     }
 
     #[test]

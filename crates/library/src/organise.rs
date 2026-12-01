@@ -103,6 +103,7 @@ impl Catalogue {
     /// unknown id gives just `[id]`.
     pub fn folder_subtree(&self, id: FolderId) -> Result<Vec<FolderId>> {
         let mut out = vec![id];
+        let mut seen: std::collections::HashSet<FolderId> = out.iter().copied().collect();
         let mut next = 0;
         let mut stmt = self
             .conn
@@ -114,13 +115,26 @@ impl Catalogue {
                 .query_map(params![cur.0], |r| r.get::<_, i64>(0))?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             for k in kids.into_iter().map(FolderId) {
-                if out.contains(&k) {
-                    return Err(LibraryError::Corrupt("folder cycle".into()));
+                // A corrupt tree (cycle) is walked once per folder.
+                if seen.insert(k) {
+                    out.push(k);
                 }
-                out.push(k);
             }
         }
         Ok(out)
+    }
+
+    /// Whether a folder with this id exists.
+    pub fn folder_exists(&self, id: FolderId) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT 1 FROM lib_folder WHERE id = ?1",
+                params![id.0],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
     }
 
     /// Items in `id` and every folder below it.
@@ -140,9 +154,13 @@ impl Catalogue {
     /// caller drops the thumbnails of the returned fingerprints.
     #[must_use = "the result lists what to clean up (thumbnails, watcher)"]
     pub fn delete_folder(&mut self, id: FolderId) -> Result<DeletedFolder> {
-        let folders = self.folder_subtree(id)?;
-        let list = id_list(&folders);
         let tx = self.conn.unchecked_transaction()?;
+        let folders = if self.folder_exists(id)? {
+            self.folder_subtree(id)?
+        } else {
+            return Ok(DeletedFolder::default());
+        };
+        let list = id_list(&folders);
         let media_ids = {
             let mut stmt = tx.prepare(&format!(
                 "SELECT id FROM media WHERE folder_id IN ({list}) ORDER BY seq"
@@ -173,16 +191,13 @@ impl Catalogue {
             &format!("DELETE FROM watched_root WHERE folder_id IN ({list})"),
             [],
         )?;
-        let mut deleted = Vec::new();
+        // Deepest first; a cascade may already have taken a folder along.
         for f in folders.iter().rev() {
-            if tx.execute("DELETE FROM lib_folder WHERE id = ?1", params![f.0])? > 0 {
-                deleted.push(*f);
-            }
+            tx.execute("DELETE FROM lib_folder WHERE id = ?1", params![f.0])?;
         }
         tx.commit()?;
-        deleted.reverse();
         Ok(DeletedFolder {
-            folders: deleted,
+            folders,
             media: media_ids,
             fingerprints,
             watched_roots,
@@ -616,6 +631,61 @@ mod tests {
         let fd = cat.create_folder(Some(fa), "D", 1).unwrap().id;
         assert_eq!(cat.folder_subtree(fa).unwrap(), vec![fa, fb, fd, fc]);
         assert_eq!(cat.folder_subtree(fc).unwrap(), vec![fc]);
+    }
+
+    #[test]
+    fn a_folder_cycle_is_walked_once_and_can_be_deleted() {
+        let mut cat = Catalogue::open_in_memory().unwrap();
+        let fa = cat.create_folder(None, "A", 1).unwrap().id;
+        let fb = cat.create_folder(Some(fa), "B", 1).unwrap().id;
+        cat.conn
+            .execute(
+                "UPDATE lib_folder SET parent_id = ?2 WHERE id = ?1",
+                params![fa.0, fb.0],
+            )
+            .unwrap();
+        let x = add(&mut cat, "x", 1);
+        cat.set_folder(&[x], Some(fb)).unwrap();
+        assert_eq!(cat.folder_subtree(fa).unwrap(), vec![fa, fb]);
+        assert_eq!(cat.folder_item_count(fa).unwrap(), 1);
+        let gone = cat.delete_folder(fa).unwrap();
+        assert_eq!(sorted_folders(gone.folders), vec![fa, fb]);
+        assert!(cat.is_empty().unwrap());
+    }
+
+    fn sorted_folders(mut v: Vec<FolderId>) -> Vec<FolderId> {
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn deleting_a_folder_cascades_thumb_and_tag_rows() {
+        let mut cat = Catalogue::open_in_memory().unwrap();
+        let fa = cat.create_folder(None, "A", 1).unwrap().id;
+        let a = add(&mut cat, "a", 1);
+        let keep = add(&mut cat, "k", 2);
+        cat.set_folder(&[a], Some(fa)).unwrap();
+        let tag = cat.create_tag("T", 1, 1).unwrap();
+        cat.set_tag(&[a, keep], tag.id, true).unwrap();
+        for m in [a, keep] {
+            cat.set_thumb(&crate::record::ThumbRecord {
+                media_id: m,
+                level: crate::record::ThumbLevel::Small,
+                path: PathBuf::from("/t.jpg"),
+                width: 1,
+                height: 1,
+                generated_at_ms: 1,
+            })
+            .unwrap();
+        }
+        let count = |cat: &Catalogue, t: &str| -> i64 {
+            cat.conn
+                .query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!((count(&cat, "thumb"), count(&cat, "media_tag")), (2, 2));
+        let _ = cat.delete_folder(fa).unwrap();
+        assert_eq!((count(&cat, "thumb"), count(&cat, "media_tag")), (1, 1));
     }
 
     #[test]
