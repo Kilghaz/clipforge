@@ -29,8 +29,7 @@ submenus), Spectrum "Table", "Tag", "Action bar", NN/G "Filters vs facets",
   opens a folder; Backspace / Alt+↑ goes up.
 - "New folder" (breadcrumb bar button, context menu on empty space) creates
   "New folder" in the current folder with its name ready for typing.
-  Rename: F2 or context menu. Delete folder: its items and subfolders move
-  to the parent folder (nothing leaves the library), so no confirmation.
+  Rename: F2 or context menu. Delete folder: see "Deleting a folder (#23)".
 - Moving items: drag them onto a folder tile / row or a breadcrumb segment,
   or context menu "Move to folder ▸" (all folders, indented, plus
   "Library"). Imports land in the folder that is open.
@@ -97,15 +96,28 @@ submenus), Spectrum "Table", "Tag", "Action bar", NN/G "Filters vs facets",
 - Settings window, new section "Watched folders": the list with "Stop
   watching" per folder (the items stay in the library).
 
+## Deleting a folder (#23)
+
+- Delete removes the folder, every subfolder and all their items from the
+  library (replaces "items move up a level"); files on disk are never touched
+  and watched roots inside the subtree stop importing.
+- A folder with items or subfolders asks first: `Delete folder "X"?` with the
+  item count of the whole subtree and "the files on disk are not deleted";
+  Delete / Cancel, Return deletes, Esc cancels (as the project browser's
+  confirmation). An empty folder is deleted without asking.
+- If the open folder (or an ancestor) is deleted, the library shows the
+  deleted folder's parent. Selected items that were removed leave the
+  selection. Errors are logged, not shown.
+
 ## Keyboard
 
 - Enter on a folder opens it; Backspace / Alt+↑ goes up; F2 renames the
-  focused folder; Delete on a folder deletes it (contents move up).
+  focused folder; Delete on a folder deletes it (asks first, see #23).
 
 ## Tests first
 
 - library: schema v2 migration from v1 keeps data; tags CRUD and filter
-  (all-of); folder create / rename / move / delete moves contents up; query
+  (all-of); folder create / rename / move / delete (subtree, #23); query
   scoped to folder subtree; overrides change sort time and effective
   values; watched roots stored; missing flag; rescan adds / marks / relinks.
 - app `library_view`: breadcrumb path, folder rows before items, tag chips,

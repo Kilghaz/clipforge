@@ -615,7 +615,19 @@ the user checks it from the pre-release, on Windows and on macOS.
 
 ### Deleting a library folder (#23)
 
-TODO(ST-15)
+Make a folder with a few photos and a subfolder holding more.
+
+- Delete it via the folder menu, then again via Delete on a focused folder
+  tile: the dialog names the folder and the item count of the whole subtree
+  and says the files on disk are not deleted.
+- Cancel and Esc keep everything.
+- Delete (button or Return) removes the folder, the subfolder and all their
+  photos from the library; the files on disk are still there.
+- Restart the app: the photos of an imported (watched) folder that was
+  deleted do not come back.
+- An empty folder is deleted without a question.
+- Open a subfolder, delete one of its ancestors: the library shows the
+  deleted folder's parent.
 
 ### Preview when jumping between photos (#24)
 

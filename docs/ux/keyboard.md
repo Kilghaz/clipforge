@@ -106,7 +106,7 @@ While the monitor shows the transform handles (one photo clip selected, Transfor
 | Enter / double-click on a folder | Open the folder | M8+ |
 | Backspace, Alt + ↑ (items focused) | Up one folder | M8+ |
 | F2 (folder focused) | Rename the folder (Enter keeps, Esc cancels) | M8+ |
-| Delete (folder focused) | Delete the folder; its items move up a level | M8+ |
+| Delete (folder focused) | Delete the folder and everything in it from the library (asks first unless it is empty); Esc cancels the question | M8+ |
 
 ## Library pane: Texts tab (text gallery)
 
