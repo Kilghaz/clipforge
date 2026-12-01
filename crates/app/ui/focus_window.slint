@@ -56,7 +56,7 @@ export component FocusWindow inherits Window {
             padding: Theme.space-xl;
             spacing: Theme.space-l;
             BodyText {
-                text: @tr("Click the most important part of \"{}\". The marked area stays visible when the photo is cropped, for example in a collage.", root.photo-name);
+                text: @tr("Click the most important part of \"{}\". The marked area stays visible when the photo fills the frame or is cropped, for example in a collage.", root.photo-name);
                 wrap: word-wrap;
             }
             canvas := FocusEditor {

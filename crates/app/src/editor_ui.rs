@@ -213,6 +213,8 @@ struct Inner {
     collage_shown: Option<clipforge_core::ClipId>,
     /// Library hook preparing the picture menu for a picture.
     picture_menu: Option<Rc<dyn Fn(MediaId)>>,
+    /// Opens the focus point window for a photo (#26); set by the library.
+    open_focus: Option<Rc<dyn Fn(MediaId)>>,
     /// The collage clip and cell the picture menu is open for.
     menu_cell: Option<(clipforge_core::ClipId, usize)>,
     /// Lays texts out for hit boxes on the preview; created on first use
@@ -362,6 +364,7 @@ impl EditorController {
             transition_drag: None,
             collage_shown: None,
             picture_menu: None,
+            open_focus: None,
             menu_cell: None,
             clipboard: Vec::new(),
             clipboard_media: Vec::new(),
@@ -435,6 +438,8 @@ impl EditorController {
         on!(on_transition_changed, |i, idx, secs| i
             .set_transition(idx, secs));
         on!(on_rotate_selected, |i| i.rotate_selected());
+        on!(on_focus_menu_clip, |i| i.focus_menu_clip());
+        on!(on_focus_selected_clip, |i| i.focus_selected_clip());
         on!(on_motion_changed, |i, idx| i.set_motion(idx));
         on!(on_shuffle_motion, |i| i.shuffle_motion());
         on!(on_aspect_changed, |i, idx| i.set_aspect(idx));
@@ -765,6 +770,11 @@ impl EditorController {
     /// The library prepares its picture menu items for a picture.
     pub(crate) fn connect_picture_menu(&self, hook: Rc<dyn Fn(MediaId)>) {
         self.inner.borrow_mut().picture_menu = Some(hook);
+    }
+
+    /// The library opens its focus point window for a photo (#26).
+    pub(crate) fn connect_open_focus(&self, hook: Rc<dyn Fn(MediaId)>) {
+        self.inner.borrow_mut().open_focus = Some(hook);
     }
 
     /// Library drag over the collage canvas (highlight on / off).
@@ -1293,9 +1303,12 @@ impl Inner {
         }
         let indices = self.selection.indices(&self.project.clips);
         let can_remove_gaps = editor_view::has_gaps_between(&self.project.clips, &indices);
+        let (single_media, can_focus) = self.menu_clip_focus(index);
         if let Some(w) = self.state() {
             let s = w.global::<EditorState>();
             s.set_menu_clip_index(index);
+            s.set_menu_clip_single_media(single_media);
+            s.set_menu_clip_can_focus(can_focus);
             s.set_menu_can_remove_gaps(can_remove_gaps);
         }
         self.sync_timeline();
@@ -2024,6 +2037,7 @@ impl Inner {
             s.set_muted(v.muted);
             s.set_volume_percent(f32::from(v.volume_percent));
         }
+        self.sync_framing();
         self.sync_title_target();
     }
 

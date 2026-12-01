@@ -435,6 +435,18 @@ export global EditorState {
     in-out property <int> menu-cell: -1;
     /// File name of that picture (title of the timeline submenu).
     in-out property <string> menu-cell-title;
+    /// #26: the clip under the context menu is a single photo or video
+    /// (not a collage or colour card): the menu shows "Focus point…".
+    in-out property <bool> menu-clip-single-media;
+    /// ...and it is a photo: "Focus point…" is enabled.
+    in-out property <bool> menu-clip-can-focus;
+    /// #26: exactly one single photo clip is selected: the Framing section
+    /// shows "Focus point…".
+    in-out property <bool> can-focus-single;
+    /// Opens the focus point window for the clip under the menu.
+    callback focus-menu-clip();
+    /// Opens the focus point window for the one selected photo clip.
+    callback focus-selected-clip();
     /// "Remove from collage" in the timeline submenu.
     callback cell-menu-remove();
 }
@@ -1439,6 +1451,11 @@ export component TimelineStrip inherits Rectangle {
                         title: @tr("Split into clips");
                         activated => { EditorState.split-collage(); }
                     }
+                    if EditorState.menu-clip-index >= 0 && EditorState.menu-clip-single-media : MenuItem {
+                        title: @tr("Focus point…");
+                        enabled: EditorState.menu-clip-can-focus;
+                        activated => { EditorState.focus-menu-clip(); }
+                    }
                     if EditorState.menu-clip-index >= 0 && EditorState.menu-cell >= 0 : MenuSeparator { }
                     // The picture under the pointer (#10): same items as the
                     // inspector's picture menu, acting on that picture only.
@@ -2106,6 +2123,8 @@ component Inspector inherits Rectangle {
                     changed(i) => { EditorState.fit-changed(i); }
                 }
                 ActionButton { text: @tr("Rotate 90°"); icon: Icons.arrow-rotate-clockwise; clicked => { EditorState.rotate-selected(); } }
+                if EditorState.can-focus-single : ActionButton { text: @tr("Focus point…"); clicked => { EditorState.focus-selected-clip(); } }
+                // ST-09 anchor: free transform controls go below this line.
             }
             AccordionSection {
                 expanded <=> InspectorSections.transition;

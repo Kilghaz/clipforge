@@ -1402,8 +1402,8 @@ msgstr "Collage aus ausgewählten Clips erstellen"
 msgid "Split collage into clips"
 msgstr "Collage in Clips aufteilen"
 
-msgid "Click the most important part of \"{}\". The marked area stays visible when the photo is cropped, for example in a collage."
-msgstr "Den wichtigsten Teil von „{}“ anklicken. Der markierte Bereich bleibt sichtbar, wenn das Foto zugeschnitten wird, zum Beispiel in einer Collage."
+msgid "Click the most important part of \"{}\". The marked area stays visible when the photo fills the frame or is cropped, for example in a collage."
+msgstr "Den wichtigsten Teil von „{}“ anklicken. Der markierte Bereich bleibt sichtbar, wenn das Foto das Bild füllt oder zugeschnitten wird, zum Beispiel in einer Collage."
 
 msgid "Area width"
 msgstr "Breite des Bereichs"

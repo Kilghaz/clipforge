@@ -470,6 +470,13 @@ impl LibraryController {
         Rc::new(move |id| run_or_defer(&inner, move |i| i.prepare_picture(id)))
     }
 
+    /// Opens the focus point window for a photo (#26: from the timeline and
+    /// the inspector). Deferred when the library is busy.
+    pub(crate) fn open_focus_handle(&self) -> Rc<dyn Fn(MediaId)> {
+        let inner = Rc::clone(&self.inner);
+        Rc::new(move |id| run_or_defer(&inner, move |i| i.open_focus_for(id)))
+    }
+
     /// A cloneable closure that starts an import; for event hooks that
     /// outlive borrows of the controller.
     pub(crate) fn import_handle(&self) -> Rc<dyn Fn(Vec<PathBuf>)> {

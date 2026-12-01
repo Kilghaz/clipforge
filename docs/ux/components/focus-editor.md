@@ -2,7 +2,7 @@
 
 Status: reviewed 2026-09-30
 Implementation: `crates/app/ui/library.slint` → `FocusEditor`; window `FocusWindow` in `crates/app/ui/focus_window.slint` (own window, kept above the main window, sized to its content; revised 2026-09-30 on user request: the overlay dialog could scroll); controller `crates/app/src/library_ui/focus.rs`; geometry `crates/app/src/library_view.rs` (`focus_pointer`, `focus_nudge`, `focus_sizes`, `focus_view`, `focus_shown`, `focus_stored`)
-Opened from: library context menu "Focus point…" (photos only)
+Opened from: library context menu "Focus point…" (photos only); the timeline clip menu "Focus point…" (acts on the clicked clip, disabled for a video clip) and the inspector's Framing section (button, only when exactly one single photo clip is selected) (#26). Help text: "The marked area stays visible when the photo fills the frame or is cropped, for example in a collage."
 Gallery rows: "FocusEditor: landscape photo with a default circle (keyboard focus ring); portrait photo with a wide ellipse near the top" (`crates/app/ui/gallery.slint`, editor only). The dialog is in the screenshot scene "focus" (`--bin screenshot`); handle hover is not shown.
 Design decisions: `docs/ux/decisions/collage-focus.md`
 

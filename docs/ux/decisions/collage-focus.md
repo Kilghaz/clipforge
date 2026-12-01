@@ -137,3 +137,15 @@ sections (duration, transition) still apply to all.
 `populated` gains a collage clip; `collage` (inspector with a selected
 collage), `focus` (the dialog) and the gallery rows for the three new
 components.
+
+## Single photo clips (#26)
+
+A single photo clip opens the focus point window from the timeline clip
+menu and from the inspector's Framing section. The menu entry acts on the
+clicked clip even if other clips are selected; it is shown for a single
+photo or video clip (not a collage or colour card) and enabled only for a
+photo. The inspector button appears only when exactly one single photo clip
+is selected. A "Fit inside" clip keeps its framing; there is no automatic
+switch to "Fill frame". The focus stays per photo, saved in the library.
+The window's help text now says the area stays visible when the photo fills
+the frame or is cropped.
