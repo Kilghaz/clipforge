@@ -18,10 +18,10 @@ Gallery rows: "TransformOverlay: turned 12°, cropped, guides on; identity"
 | Element | Reference says | Ours | Status | Evidence |
 |---|---|---|---|---|
 | Frame box | the picture the handles sit on | `pic-w = min(width, height * frame-aspect)`, centred, like `TextOverlay`; a point `(fx, fy)` is at `pic + f * pic-size`; the part outside the frame is not dimmed | ✅ | gallery |
-| Outline | shows the visible part | closed path through `corners`, 1 px `Theme.selection` over a 3 px dark stroke (contrast on light photos) | ✅ | gallery |
-| Handles | grab points | 8 squares (corners, edge midpoints), 8 px, white, 1 px selection border, turned by `view.angle` | ✅ | gallery |
-| Rotate knob | rotation | 10 px white circle at `knob`, 1 px line to the top edge midpoint | ✅ | gallery |
-| Guides | alignment feedback | 1 px selection line through the frame centre while `guide-x` / `guide-y` | ✅ | gallery |
+| Outline | shows the visible part | closed path through `corners`, 1 px `Theme.selection` over a 3 px `Theme.shadow` stroke (contrast on light photos) | ✅ | gallery |
+| Handles | grab points | 8 squares (corners, edge midpoints), 8 px, `Theme.text` fill, 1 px selection border, turned by `view.angle` | ✅ | gallery |
+| Rotate knob | rotation | 10 px `Theme.text` circle at `knob`, 1 px line to the top edge midpoint | ✅ | gallery |
+| Guides | alignment feedback | 1 px `Theme.guide` line (as the text snap guides) through the frame centre while `guide-x` / `guide-y` | ✅ | gallery |
 
 ## States
 
