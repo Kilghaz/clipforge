@@ -201,6 +201,8 @@ struct Inner {
     snapping: bool,
     /// Called with the new snapping state so `main` can save it.
     snapping_hook: Option<Rc<dyn Fn(bool)>>,
+    /// #27: the monitor shows the transform handles (one photo selected).
+    transform_mode: bool,
     /// The text being edited in place on the preview.
     editing_text: Option<clipforge_core::TextId>,
     /// Keyboard focus on the text lane.
@@ -392,6 +394,7 @@ impl EditorController {
             text_drag: None,
             snapping: true,
             snapping_hook: None,
+            transform_mode: false,
             editing_text: None,
             text_focus: None,
             text_measure: std::cell::OnceCell::new(),
@@ -440,6 +443,9 @@ impl EditorController {
         on!(on_rotate_selected, |i| i.rotate_selected());
         on!(on_focus_menu_clip, |i| i.focus_menu_clip());
         on!(on_focus_selected_clip, |i| i.focus_selected_clip());
+        on!(on_transform_typed, |i, f, t| i.transform_typed(f, &t));
+        on!(on_reset_transform, |i| i.reset_transform());
+        on!(on_set_transform_mode, |i, on| i.set_transform_mode(on));
         on!(on_motion_changed, |i, idx| i.set_motion(idx));
         on!(on_shuffle_motion, |i| i.shuffle_motion());
         on!(on_aspect_changed, |i, idx| i.set_aspect(idx));
@@ -1662,6 +1668,7 @@ impl Inner {
             if self.playhead >= total_duration(&self.project.clips) {
                 self.playhead = Ticks::ZERO;
             }
+            self.set_transform_mode(false);
             self.playing = true;
             self.last_tick = Instant::now();
             self.preview_replaced();
@@ -1808,6 +1815,7 @@ impl Inner {
     // ----- sync to Slint ----------------------------------------------------
 
     fn sync_all(&mut self) {
+        self.drop_transform_mode_without_target();
         self.snapshot = Arc::new(self.preview_project());
         for m in self.project.media.values() {
             if m.kind == clipforge_core::RefKind::Video {
@@ -1822,6 +1830,7 @@ impl Inner {
     }
 
     fn sync_timeline(&mut self) {
+        self.drop_transform_mode_without_target();
         let boxes = self.display_boxes();
         let clips = self.display_clips().into_owned();
         let overlays = self.display_overlays(&clips, &boxes);

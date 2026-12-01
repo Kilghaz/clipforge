@@ -119,6 +119,26 @@ export global EditorState {
     // Inspector (reflects selection or, if none, the defaults).
     in-out property <float> duration-seconds: 4;
     in-out property <int> fit-index;
+    /// #27: exactly one photo clip selected: transform mode and values.
+    in-out property <bool> transform-available;
+    /// #27: the monitor shows the transform handles.
+    in-out property <bool> transform-mode;
+    /// #27: some selected photo clip has a free transform (Reset enabled).
+    in-out property <bool> can-reset-transform;
+    /// #27: values of the one selected photo clip, as typed text:
+    /// zoom %, x %, y % (of the frame), angle °, crop % per edge.
+    in-out property <string> transform-zoom-text: "100";
+    in-out property <string> transform-x-text: "0";
+    in-out property <string> transform-y-text: "0";
+    in-out property <string> transform-angle-text: "0";
+    in-out property <string> transform-crop-left-text: "0";
+    in-out property <string> transform-crop-top-text: "0";
+    in-out property <string> transform-crop-right-text: "0";
+    in-out property <string> transform-crop-bottom-text: "0";
+    /// field: 0 zoom, 1 x, 2 y, 3 angle, 4 crop left, 5 top, 6 right, 7 bottom.
+    callback transform-typed(int, string);
+    callback reset-transform();
+    callback set-transform-mode(bool);
     in-out property <int> transition-index;
     in-out property <float> transition-seconds: 1;
     /// The chosen duration is shortened on some target (neighbour too short).
@@ -2173,6 +2193,98 @@ component Inspector inherits Rectangle {
                 ActionButton { text: @tr("Rotate 90°"); icon: Icons.arrow-rotate-clockwise; clicked => { EditorState.rotate-selected(); } }
                 if EditorState.can-focus-single : ActionButton { text: @tr("Focus point…"); clicked => { EditorState.focus-selected-clip(); } }
                 // ST-09 anchor: free transform controls go below this line.
+                if EditorState.transform-available : ActionButton {
+                    text: EditorState.transform-mode ? @tr("Done") : @tr("Transform");
+                    icon: Icons.crop;
+                    primary: EditorState.transform-mode;
+                    clicked => { EditorState.set-transform-mode(!EditorState.transform-mode); }
+                }
+                if EditorState.transform-available : GridLayout {
+                    spacing: Theme.space-s;
+                    SecondaryText { row: 0; col: 0; min-width: 0px; text: @tr("Zoom (%)"); }
+                    LineEdit {
+                        row: 1; col: 0; min-width: 0px;
+                        height: Theme.control-height;
+                        text <=> EditorState.transform-zoom-text;
+                        accessible-label: @tr("Zoom (%)");
+                        accepted(t) => { EditorState.transform-typed(0, t); }
+                        changed has-focus => { if !self.has-focus { EditorState.transform-typed(0, self.text); } }
+                    }
+                    SecondaryText { row: 0; col: 1; min-width: 0px; text: @tr("Rotation (°)"); }
+                    LineEdit {
+                        row: 1; col: 1; min-width: 0px;
+                        height: Theme.control-height;
+                        text <=> EditorState.transform-angle-text;
+                        accessible-label: @tr("Rotation (°)");
+                        accepted(t) => { EditorState.transform-typed(3, t); }
+                        changed has-focus => { if !self.has-focus { EditorState.transform-typed(3, self.text); } }
+                    }
+                    SecondaryText { row: 2; col: 0; min-width: 0px; text: @tr("Horizontal (%)"); }
+                    LineEdit {
+                        row: 3; col: 0; min-width: 0px;
+                        height: Theme.control-height;
+                        text <=> EditorState.transform-x-text;
+                        accessible-label: @tr("Horizontal (%)");
+                        accepted(t) => { EditorState.transform-typed(1, t); }
+                        changed has-focus => { if !self.has-focus { EditorState.transform-typed(1, self.text); } }
+                    }
+                    SecondaryText { row: 2; col: 1; min-width: 0px; text: @tr("Vertical (%)"); }
+                    LineEdit {
+                        row: 3; col: 1; min-width: 0px;
+                        height: Theme.control-height;
+                        text <=> EditorState.transform-y-text;
+                        accessible-label: @tr("Vertical (%)");
+                        accepted(t) => { EditorState.transform-typed(2, t); }
+                        changed has-focus => { if !self.has-focus { EditorState.transform-typed(2, self.text); } }
+                    }
+                    SecondaryText { row: 4; col: 0; min-width: 0px; text: @tr("Crop left (%)"); }
+                    LineEdit {
+                        row: 5; col: 0; min-width: 0px;
+                        height: Theme.control-height;
+                        text <=> EditorState.transform-crop-left-text;
+                        accessible-label: @tr("Crop left (%)");
+                        accepted(t) => { EditorState.transform-typed(4, t); }
+                        changed has-focus => { if !self.has-focus { EditorState.transform-typed(4, self.text); } }
+                    }
+                    SecondaryText { row: 4; col: 1; min-width: 0px; text: @tr("Crop right (%)"); }
+                    LineEdit {
+                        row: 5; col: 1; min-width: 0px;
+                        height: Theme.control-height;
+                        text <=> EditorState.transform-crop-right-text;
+                        accessible-label: @tr("Crop right (%)");
+                        accepted(t) => { EditorState.transform-typed(6, t); }
+                        changed has-focus => { if !self.has-focus { EditorState.transform-typed(6, self.text); } }
+                    }
+                    SecondaryText { row: 6; col: 0; min-width: 0px; text: @tr("Crop top (%)"); }
+                    LineEdit {
+                        row: 7; col: 0; min-width: 0px;
+                        height: Theme.control-height;
+                        text <=> EditorState.transform-crop-top-text;
+                        accessible-label: @tr("Crop top (%)");
+                        accepted(t) => { EditorState.transform-typed(5, t); }
+                        changed has-focus => { if !self.has-focus { EditorState.transform-typed(5, self.text); } }
+                    }
+                    SecondaryText { row: 6; col: 1; min-width: 0px; text: @tr("Crop bottom (%)"); }
+                    LineEdit {
+                        row: 7; col: 1; min-width: 0px;
+                        height: Theme.control-height;
+                        text <=> EditorState.transform-crop-bottom-text;
+                        accessible-label: @tr("Crop bottom (%)");
+                        accepted(t) => { EditorState.transform-typed(7, t); }
+                        changed has-focus => { if !self.has-focus { EditorState.transform-typed(7, self.text); } }
+                    }
+                }
+                if EditorState.has-photo-target : ActionButton {
+                    text: @tr("Reset transform");
+                    enabled: EditorState.can-reset-transform;
+                    clicked => { EditorState.reset-transform(); }
+                }
+                if EditorState.transform-available : Caption {
+                    min-width: 0px;
+                    text: @tr("100 % zoom and 0 position are the chosen framing. Drag on the monitor with Transform on.");
+                    wrap: word-wrap;
+                    overflow: clip;
+                }
             }
             AccordionSection {
                 expanded <=> InspectorSections.transition;

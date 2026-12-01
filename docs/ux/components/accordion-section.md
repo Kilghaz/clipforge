@@ -38,6 +38,7 @@ Gallery rows: "AccordionSection (inspector, 280 px): expanded; collapsed with it
 | several open at once | Spectrum `allowsMultipleExpanded`; Fluent: auto-collapse takes control away | each section on its own | ✅ | |
 | click or Enter / Space toggles | Fluent header interaction | `TouchArea` + `FocusScope` | ✅ | `inspector_sections_open_and_close_and_keep_their_state` |
 | hidden content not reachable | | `visible: false`, height 0: out of the tab order | ✅ | same test |
+| Framing holds the transform group | | Framing: Fit, Rotate, Focus point, then (#27) the Transform toggle, eight value fields, Reset and a caption; see `decisions/free-transform.md` | ✅ | |
 | state survives rebuilds | | `InspectorSections` global (per session); rarely used sections (framing, motion, text timing and animations, music fades and length) start closed | ✅ | |
 | a shortcut into a closed section opens it | | T opens "Transition into clip" first | ✅ | `focus-transition` |
 | no fixed height | Fluent | content height = its preferred height | ✅ | |

@@ -2,10 +2,11 @@
 //! the inspector open the focus point window of a single photo clip.
 //! Part of `editor_ui`; works on the same `Inner` state.
 
-use clipforge_core::{ClipSource, MediaId};
+use clipforge_core::{ClipSource, Command, MediaId, Transform};
 use slint::ComponentHandle;
 
 use super::Inner;
+use crate::editor_view;
 use crate::ui::EditorState;
 
 impl Inner {
@@ -46,11 +47,105 @@ impl Inner {
         }
     }
 
-    /// Shows or hides the inspector's "Focus point…" button.
+    /// Shows or hides the inspector's "Focus point…" button and writes the
+    /// transform state (#27).
     pub(super) fn sync_framing(&self) {
         let Some(w) = self.state() else { return };
-        w.global::<EditorState>()
-            .set_can_focus_single(self.single_selected_photo().is_some());
+        let s = w.global::<EditorState>();
+        s.set_can_focus_single(self.single_selected_photo().is_some());
+        let target = self.transform_target();
+        s.set_transform_available(target.is_some());
+        s.set_transform_mode(self.transform_mode && target.is_some());
+        let selected = self.targets();
+        s.set_can_reset_transform(
+            editor_view::photo_targets(&self.project, &selected)
+                .iter()
+                .any(|&i| !self.project.clips[i].transform.is_identity()),
+        );
+        let t = target.map_or(Transform::IDENTITY, |i| self.project.clips[i].transform);
+        let [zoom, x, y, angle, left, top, right, bottom] = editor_view::transform_fields(t);
+        s.set_transform_zoom_text(zoom.into());
+        s.set_transform_x_text(x.into());
+        s.set_transform_y_text(y.into());
+        s.set_transform_angle_text(angle.into());
+        s.set_transform_crop_left_text(left.into());
+        s.set_transform_crop_top_text(top.into());
+        s.set_transform_crop_right_text(right.into());
+        s.set_transform_crop_bottom_text(bottom.into());
+    }
+
+    /// The one selected photo clip, the target of the transform values.
+    pub(super) fn transform_target(&self) -> Option<usize> {
+        match self.targets().as_slice() {
+            [i] if self.photo_of(*i).is_some() => Some(*i),
+            _ => None,
+        }
+    }
+
+    /// Transform mode on or off; stays off without a target.
+    pub(super) fn set_transform_mode(&mut self, on: bool) {
+        self.transform_mode = on && self.transform_target().is_some();
+        self.sync_framing();
+    }
+
+    /// Leaves transform mode when its target is gone (selection or project
+    /// changed). Called before the inspector is synced.
+    pub(super) fn drop_transform_mode_without_target(&mut self) {
+        if self.transform_mode && self.transform_target().is_none() {
+            self.transform_mode = false;
+        }
+    }
+
+    /// Sets the free transform of clip `index`: one undo step.
+    pub(super) fn apply_transform(&mut self, index: usize, t: Transform) {
+        if self.project.clips.get(index).map(|c| c.transform) == Some(t) {
+            self.sync_framing();
+            return;
+        }
+        self.apply(Command::SetTransform {
+            entries: vec![(index, t)],
+        });
+        self.preview_dirty = true;
+        self.sync_framing();
+    }
+
+    /// A value typed into the inspector (field 0 zoom, 1 x, 2 y, 3 angle,
+    /// 4..=7 crop left, top, right, bottom). Unreadable text puts the old
+    /// value back.
+    pub(super) fn transform_typed(&mut self, field: i32, text: &str) {
+        let Some(index) = self.transform_target() else {
+            return;
+        };
+        let old = self.project.clips[index].transform;
+        let field = usize::try_from(field).ok();
+        // The text the field already shows: nothing to do (no needless undo
+        // step from the rounded display).
+        if field.is_some_and(|f| editor_view::transform_fields(old)[f] == text.trim()) {
+            self.sync_framing();
+            return;
+        }
+        let new = field.and_then(|f| editor_view::transform_with_field(old, f, text));
+        match new {
+            Some(t) => self.apply_transform(index, t),
+            None => self.sync_framing(),
+        }
+    }
+
+    /// Reset: the free transform of every selected photo clip goes, fit and
+    /// focus point stay. One undo step.
+    pub(super) fn reset_transform(&mut self) {
+        let targets = self.targets();
+        let entries: Vec<(usize, Transform)> = editor_view::photo_targets(&self.project, &targets)
+            .into_iter()
+            .filter(|&i| !self.project.clips[i].transform.is_identity())
+            .map(|i| (i, Transform::IDENTITY))
+            .collect();
+        if entries.is_empty() {
+            return;
+        }
+        self.apply(Command::SetTransform { entries });
+        self.preview_dirty = true;
+        self.sync_framing();
     }
 
     fn single_selected_photo(&self) -> Option<MediaId> {
@@ -169,10 +264,10 @@ mod tests {
         i.selection.click(&clips, 0, false, false);
         i.selection.click(&clips, 1, false, true);
         assert_eq!(i.selection.ids.len(), 2);
-        i.clip_context(1);
+        i.clip_context(0);
         assert_eq!(i.selection.ids.len(), 2, "the selection is kept");
         i.focus_menu_clip();
-        assert_eq!(*opened.borrow(), vec![ids[1]]);
+        assert_eq!(*opened.borrow(), vec![ids[0]]);
     }
 
     #[test]
@@ -228,5 +323,220 @@ mod tests {
         i.focus_selected_clip();
         assert_eq!(opened.borrow().len(), 1);
         assert_eq!(i.project.clips[0].fit, clipforge_core::Fit::Contain);
+    }
+
+    fn tr(zoom: u32) -> Transform {
+        Transform {
+            zoom,
+            ..Transform::IDENTITY
+        }
+    }
+
+    #[test]
+    fn values_need_exactly_one_photo() {
+        let e = env();
+        let (c, _, _) = setup(
+            &e,
+            &[
+                "photo_landscape.jpg",
+                "photo_portrait.png",
+                "photo_square.tif",
+            ],
+        );
+        let mut i = c.inner.borrow_mut();
+        make_video(&mut i, 2);
+        let clips = i.project.clips.clone();
+        i.selection.clear();
+        i.sync_framing();
+        assert!(!state(&e).get_transform_available(), "nothing");
+        i.selection.click(&clips, 0, false, false);
+        i.sync_framing();
+        assert!(state(&e).get_transform_available(), "one photo");
+        i.selection.click(&clips, 1, false, true);
+        i.sync_framing();
+        assert!(!state(&e).get_transform_available(), "two photos");
+        i.selection.click(&clips, 2, false, false);
+        i.sync_framing();
+        assert!(!state(&e).get_transform_available(), "a video");
+    }
+
+    #[test]
+    fn typing_a_value_is_one_undo_step() {
+        let e = env();
+        let (c, _, _) = setup(&e, &["photo_landscape.jpg"]);
+        let mut i = c.inner.borrow_mut();
+        let clips = i.project.clips.clone();
+        i.selection.click(&clips, 0, false, false);
+        i.transform_typed(0, "150");
+        assert_eq!(i.project.clips[0].transform.zoom, 15_000);
+        assert_eq!(state(&e).get_transform_zoom_text(), "150");
+        assert!(state(&e).get_can_reset_transform());
+        i.undo();
+        assert!(i.project.clips[0].transform.is_identity());
+        i.redo();
+        assert_eq!(i.project.clips[0].transform.zoom, 15_000);
+    }
+
+    #[test]
+    fn unreadable_text_puts_the_old_value_back() {
+        let e = env();
+        let (c, _, _) = setup(&e, &["photo_landscape.jpg"]);
+        let mut i = c.inner.borrow_mut();
+        let clips = i.project.clips.clone();
+        i.selection.click(&clips, 0, false, false);
+        i.transform_typed(0, "150");
+        state(&e).set_transform_zoom_text("abc".into());
+        i.transform_typed(0, "abc");
+        assert_eq!(i.project.clips[0].transform.zoom, 15_000);
+        assert_eq!(state(&e).get_transform_zoom_text(), "150");
+    }
+
+    #[test]
+    fn reset_clears_every_selected_photo_in_one_step() {
+        let e = env();
+        let (c, _, _) = setup(
+            &e,
+            &[
+                "photo_landscape.jpg",
+                "photo_portrait.png",
+                "photo_square.tif",
+            ],
+        );
+        let mut i = c.inner.borrow_mut();
+        make_video(&mut i, 2);
+        i.project.clips[0].transform = tr(20_000);
+        i.project.clips[1].transform = tr(30_000);
+        let clips = i.project.clips.clone();
+        i.selection.select_all(&clips);
+        i.sync_framing();
+        assert!(state(&e).get_can_reset_transform());
+        i.reset_transform();
+        assert!(i.project.clips[0].transform.is_identity());
+        assert!(i.project.clips[1].transform.is_identity());
+        assert!(i.project.clips[2].transform.is_identity());
+        assert!(!state(&e).get_can_reset_transform());
+        i.undo();
+        assert_eq!(i.project.clips[0].transform.zoom, 20_000);
+        assert_eq!(i.project.clips[1].transform.zoom, 30_000);
+    }
+
+    #[test]
+    fn reset_keeps_fit_and_focus() {
+        let e = env();
+        let (c, _, _) = setup(&e, &["photo_landscape.jpg"]);
+        let mut i = c.inner.borrow_mut();
+        let clips = i.project.clips.clone();
+        i.selection.click(&clips, 0, false, false);
+        i.apply(Command::SetFit {
+            indices: vec![0],
+            fit: clipforge_core::Fit::Contain,
+        });
+        let media = i.project.clips[0].media;
+        let focus = i.project.media.get(&media).map(|m| m.focus);
+        i.transform_typed(0, "200");
+        i.reset_transform();
+        assert!(i.project.clips[0].transform.is_identity());
+        assert_eq!(i.project.clips[0].fit, clipforge_core::Fit::Contain);
+        assert_eq!(i.project.media.get(&media).map(|m| m.focus), focus);
+    }
+
+    #[test]
+    fn switching_fit_keeps_the_transform() {
+        let e = env();
+        let (c, _, _) = setup(&e, &["photo_landscape.jpg"]);
+        let mut i = c.inner.borrow_mut();
+        let clips = i.project.clips.clone();
+        i.selection.click(&clips, 0, false, false);
+        i.transform_typed(0, "150");
+        for fit in [clipforge_core::Fit::Contain, clipforge_core::Fit::Cover] {
+            i.apply(Command::SetFit {
+                indices: vec![0],
+                fit,
+            });
+            assert_eq!(i.project.clips[0].transform.zoom, 15_000);
+        }
+    }
+
+    #[test]
+    fn transform_mode_needs_a_target_and_ends_with_the_selection() {
+        let e = env();
+        let (c, _, _) = setup(
+            &e,
+            &[
+                "photo_landscape.jpg",
+                "photo_portrait.png",
+                "photo_square.tif",
+            ],
+        );
+        let mut i = c.inner.borrow_mut();
+        make_video(&mut i, 2);
+        let clips = i.project.clips.clone();
+        i.selection.click(&clips, 0, false, false);
+        i.set_transform_mode(true);
+        assert!(i.transform_mode);
+        assert!(state(&e).get_transform_mode());
+        i.selection.click(&clips, 1, false, true);
+        i.sync_timeline();
+        assert!(!i.transform_mode, "two clips");
+        assert!(!state(&e).get_transform_mode());
+        i.selection.click(&clips, 2, false, false);
+        i.sync_timeline();
+        i.set_transform_mode(true);
+        assert!(!i.transform_mode, "refused with a video");
+    }
+
+    #[test]
+    fn starting_playback_leaves_transform_mode() {
+        let e = env();
+        let (c, _, _) = setup(&e, &["photo_landscape.jpg"]);
+        let mut i = c.inner.borrow_mut();
+        let clips = i.project.clips.clone();
+        i.selection.click(&clips, 0, false, false);
+        i.set_transform_mode(true);
+        assert!(i.transform_mode);
+        i.set_playing(true);
+        assert!(!i.transform_mode);
+        assert!(!state(&e).get_transform_mode());
+    }
+
+    #[test]
+    fn retyping_the_shown_text_is_no_step() {
+        let e = env();
+        let (c, _, _) = setup(&e, &["photo_landscape.jpg"]);
+        let mut i = c.inner.borrow_mut();
+        let clips = i.project.clips.clone();
+        i.selection.click(&clips, 0, false, false);
+        i.project.clips[0].transform.x = 1_234;
+        let can_undo = i.history.can_undo();
+        i.transform_typed(1, "12.3");
+        assert_eq!(i.project.clips[0].transform.x, 1_234);
+        assert_eq!(i.history.can_undo(), can_undo);
+    }
+
+    #[test]
+    fn a_new_project_leaves_transform_mode() {
+        let e = env();
+        let (c, _, _) = setup(&e, &["photo_landscape.jpg"]);
+        let mut i = c.inner.borrow_mut();
+        let clips = i.project.clips.clone();
+        i.selection.click(&clips, 0, false, false);
+        i.set_transform_mode(true);
+        assert!(i.transform_mode);
+        i.new_project();
+        assert!(!i.transform_mode);
+        assert!(!state(&e).get_transform_mode());
+        assert!(!state(&e).get_transform_available());
+    }
+
+    #[test]
+    fn a_stale_flag_never_switches_the_mode_on() {
+        let e = env();
+        let (c, _, _) = setup(&e, &["photo_landscape.jpg"]);
+        let mut i = c.inner.borrow_mut();
+        i.selection.clear();
+        i.transform_mode = true;
+        i.sync_all();
+        assert!(!i.transform_mode);
+        assert!(!state(&e).get_transform_mode());
     }
 }

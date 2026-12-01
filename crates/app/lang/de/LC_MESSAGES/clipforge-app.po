@@ -192,6 +192,42 @@ msgstr "{} Clips ausgewählt"
 msgid "Rotate 90°"
 msgstr "Um 90° drehen"
 
+msgid "Transform"
+msgstr "Transformieren"
+
+msgid "Done"
+msgstr "Fertig"
+
+msgid "Zoom (%)"
+msgstr "Zoom (%)"
+
+msgid "Rotation (°)"
+msgstr "Drehung (°)"
+
+msgid "Horizontal (%)"
+msgstr "Horizontal (%)"
+
+msgid "Vertical (%)"
+msgstr "Vertikal (%)"
+
+msgid "Crop left (%)"
+msgstr "Links beschneiden (%)"
+
+msgid "Crop right (%)"
+msgstr "Rechts beschneiden (%)"
+
+msgid "Crop top (%)"
+msgstr "Oben beschneiden (%)"
+
+msgid "Crop bottom (%)"
+msgstr "Unten beschneiden (%)"
+
+msgid "Reset transform"
+msgstr "Transformation zurücksetzen"
+
+msgid "100 % zoom and 0 position are the chosen framing. Drag on the monitor with Transform on."
+msgstr "100 % Zoom und Position 0 sind der gewählte Ausschnitt. Mit eingeschaltetem Transformieren auf dem Monitor ziehen."
+
 msgid "Transition into clip"
 msgstr "Übergang in den Clip"
 

@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 
 use clipforge_core::music::song_spans;
 use clipforge_core::timeline::{effective_overlap, placements, total_duration};
-use clipforge_core::{Clip, ClipId, Command, MediaRef, Project, RefKind, Ticks};
+use clipforge_core::{Clip, ClipId, Command, MediaRef, Project, RefKind, Ticks, Transform};
 use clipforge_library::{MediaRecord, ProbeState};
 use clipforge_media::MediaKind;
 
@@ -642,6 +642,63 @@ pub(crate) fn photo_targets(project: &Project, targets: &[usize]) -> Vec<usize> 
         .collect()
 }
 
+/// The inspector's transform fields as text: zoom %, x %, y %, angle °,
+/// crop left, top, right, bottom % (#27).
+#[must_use]
+pub(crate) fn transform_fields(t: Transform) -> [String; 8] {
+    [
+        ((i64::from(t.zoom) + 50) / 100).to_string(),
+        hundredths(i64::from(t.x)),
+        hundredths(i64::from(t.y)),
+        hundredths(i64::from(t.angle)),
+        hundredths(i64::from(t.crop.left)),
+        hundredths(i64::from(t.crop.top)),
+        hundredths(i64::from(t.crop.right)),
+        hundredths(i64::from(t.crop.bottom)),
+    ]
+}
+
+/// `v / 100` with at most one decimal ("100", "12.5", "-3").
+fn hundredths(v: i64) -> String {
+    let tenths = (v as f64 / 10.0).round() as i64;
+    if tenths % 10 == 0 {
+        (tenths / 10).to_string()
+    } else {
+        let sign = if tenths < 0 { "-" } else { "" };
+        let a = tenths.abs();
+        format!("{sign}{}.{}", a / 10, a % 10)
+    }
+}
+
+/// Applies a typed value to one transform field (0 zoom, 1 x, 2 y, 3 angle,
+/// 4 crop left, 5 top, 6 right, 7 bottom). Accepts `,` or `.`, a trailing `%`
+/// or `°`; the result is clamped. `None` for unreadable text.
+#[must_use]
+pub(crate) fn transform_with_field(t: Transform, field: usize, text: &str) -> Option<Transform> {
+    let text = text.trim().trim_end_matches(['%', '°']).trim();
+    let value: f64 = text.replace(',', ".").parse().ok()?;
+    if !value.is_finite() {
+        return None;
+    }
+    let fixed = (value * 100.0)
+        .round()
+        .clamp(f64::from(i32::MIN) / 2.0, f64::from(i32::MAX) / 2.0) as i32;
+    let crop = |v: i32| u16::try_from(v.clamp(0, i32::from(u16::MAX))).unwrap_or(0);
+    let mut t = t;
+    match field {
+        0 => t.zoom = u32::try_from(fixed).unwrap_or(0),
+        1 => t.x = fixed,
+        2 => t.y = fixed,
+        3 => t.angle = fixed,
+        4 => t.crop.left = crop(fixed),
+        5 => t.crop.top = crop(fixed),
+        6 => t.crop.right = crop(fixed),
+        7 => t.crop.bottom = crop(fixed),
+        _ => return None,
+    }
+    Some(t.clamped())
+}
+
 /// True if a transition of `duration` would be shortened on any target
 /// because a neighbouring clip is too short (overlaps are capped at half of
 /// either neighbour; the first clip's opening at half of itself).
@@ -1199,6 +1256,76 @@ mod tests {
         .apply(&mut p)
         .unwrap();
         p
+    }
+
+    #[test]
+    fn transform_fields_format_identity() {
+        assert_eq!(
+            transform_fields(Transform::IDENTITY),
+            ["100", "0", "0", "0", "0", "0", "0", "0"]
+        );
+    }
+
+    #[test]
+    fn transform_fields_round_zoom_to_whole_percent() {
+        let z = |zoom| Transform {
+            zoom,
+            ..Transform::IDENTITY
+        };
+        assert_eq!(transform_fields(z(15_050))[0], "151");
+        assert_eq!(transform_fields(z(15_049))[0], "150");
+    }
+
+    #[test]
+    fn transform_fields_format_fractions() {
+        let t = Transform {
+            x: 1_250,
+            angle: -4_550,
+            ..Transform::IDENTITY
+        };
+        let f = transform_fields(t);
+        assert_eq!(f[1], "12.5");
+        assert_eq!(f[3], "-45.5");
+    }
+
+    #[test]
+    fn typed_values_parse_with_comma_percent_and_degree() {
+        let id = Transform::IDENTITY;
+        assert_eq!(
+            transform_with_field(id, 0, "150 %").map(|t| t.zoom),
+            Some(15_000)
+        );
+        assert_eq!(
+            transform_with_field(id, 1, "12,5").map(|t| t.x),
+            Some(1_250)
+        );
+        assert_eq!(
+            transform_with_field(id, 3, "-30°").map(|t| t.angle),
+            Some(-3_000)
+        );
+        assert_eq!(
+            transform_with_field(id, 4, "10").map(|t| t.crop.left),
+            Some(1_000)
+        );
+        assert_eq!(transform_with_field(id, 0, "abc"), None);
+        assert_eq!(transform_with_field(id, 0, ""), None);
+    }
+
+    #[test]
+    fn typed_values_are_clamped() {
+        let id = Transform::IDENTITY;
+        assert_eq!(
+            transform_with_field(id, 0, "5000").map(|t| t.zoom),
+            Some(100_000)
+        );
+        assert_eq!(
+            transform_with_field(id, 0, "-5").map(|t| t.zoom),
+            Some(Transform::ZOOM_MIN)
+        );
+        assert_eq!(
+            transform_with_field(id, 4, "99").map(|t| t.crop.left),
+            Some(9_500)
+        );
     }
 
     #[test]
