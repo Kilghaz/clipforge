@@ -34,7 +34,6 @@ impl<K: Eq + Hash + Copy, V: Clone> ByteLru<K, V> {
         })
     }
 
-    #[cfg(test)]
     #[must_use]
     pub(crate) fn contains(&self, key: &K) -> bool {
         self.entries.contains_key(key)

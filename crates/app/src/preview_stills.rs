@@ -70,8 +70,8 @@ impl PreviewStills {
     }
 
     pub(crate) fn state(&self, id: MediaId) -> StillState {
-        let mut st = lock(&self.shared.state);
-        if st.images.get(&id).is_some() {
+        let st = lock(&self.shared.state);
+        if st.images.contains(&id) {
             StillState::Ready
         } else if st.loading.contains_key(&id) {
             StillState::Loading
@@ -92,7 +92,7 @@ impl PreviewStills {
         priority: Priority,
     ) {
         let mut st = lock(&self.shared.state);
-        if st.images.get(&id).is_some() {
+        if st.images.contains(&id) {
             return;
         }
         if let Some(job) = st.loading.get(&id) {
@@ -102,14 +102,19 @@ impl PreviewStills {
         }
         st.failed.remove(&id);
         let generation = self.shared.generation.load(Ordering::SeqCst);
-        let shared = Arc::clone(&self.shared);
+        let guard = JobGuard {
+            shared: Arc::clone(&self.shared),
+            id,
+            generation,
+            done: false,
+        };
         // The lock is held across `submit` so the job cannot finish (and
         // touch `loading`) before its id is recorded below.
         let handle = scheduler.submit(priority, "preview still", move |ctx| {
-            if let Err(e) = ctx.check() {
-                forget_loading(&shared, id, generation);
-                return Err(e.into());
-            }
+            // Capture the whole guard, not just a field of it.
+            let mut guard = guard;
+            let shared = Arc::clone(&guard.shared);
+            ctx.check()?;
             let decoded = image::open(&path).map(|img| {
                 let rgba = img.into_rgba8();
                 let (width, height) = rgba.dimensions();
@@ -119,14 +124,12 @@ impl PreviewStills {
                     rgba: Arc::new(rgba.into_raw()),
                 }
             });
-            if let Err(e) = ctx.check() {
-                forget_loading(&shared, id, generation);
-                return Err(e.into());
-            }
+            ctx.check()?;
             let mut st = lock(&shared.state);
             if shared.generation.load(Ordering::SeqCst) != generation {
                 return Err(JobError::Cancelled);
             }
+            guard.done = true;
             st.loading.remove(&id);
             st.loaded.push(id);
             match decoded {
@@ -169,16 +172,34 @@ impl PreviewStills {
     }
 }
 
-/// A cancelled job leaves no trace (unless `clear` already wiped it).
-fn forget_loading(shared: &Shared, id: MediaId, generation: u64) {
-    let mut st = lock(&shared.state);
-    if shared.generation.load(Ordering::SeqCst) == generation {
-        st.loading.remove(&id);
+/// Lives inside the decode job. If the job ends without publishing (it was
+/// cancelled while queued or running, or the decode panicked) the picture is
+/// marked failed and reported, so nobody waits for it forever.
+struct JobGuard {
+    shared: Arc<Shared>,
+    id: MediaId,
+    generation: u64,
+    done: bool,
+}
+
+impl Drop for JobGuard {
+    fn drop(&mut self) {
+        if self.done {
+            return;
+        }
+        let mut st = lock(&self.shared.state);
+        if self.shared.generation.load(Ordering::SeqCst) == self.generation {
+            st.loading.remove(&self.id);
+            if st.failed.insert(self.id) {
+                st.loaded.push(self.id);
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::panic)]
     use super::*;
     use crate::test_support::fixture;
 
@@ -309,5 +330,45 @@ mod tests {
         assert!(stills.get(a).is_none(), "the first was evicted");
         assert!(stills.get(b).is_some());
         assert_eq!(stills.state(a), StillState::Unknown);
+    }
+
+    #[test]
+    fn a_job_cancelled_while_queued_ends_as_failed() {
+        let scheduler = Scheduler::new(0);
+        let stills = PreviewStills::new(100_000_000);
+        let id = MediaId::new();
+        stills.load(
+            &scheduler,
+            id,
+            fixture("photo_landscape.jpg"),
+            Priority::Interactive,
+        );
+        scheduler.cancel_all_queued();
+        run_all(&scheduler);
+        assert_eq!(stills.state(id), StillState::Failed);
+        assert_eq!(stills.take_loaded(), vec![id]);
+        assert!(stills.take_loaded().is_empty());
+    }
+
+    #[test]
+    fn a_panicking_decode_ends_as_failed() {
+        let scheduler = Scheduler::new(0);
+        let stills = PreviewStills::new(100_000_000);
+        let id = MediaId::new();
+        let guard = JobGuard {
+            shared: Arc::clone(&stills.shared),
+            id,
+            generation: 0,
+            done: false,
+        };
+        let handle = scheduler.submit(Priority::Interactive, "preview still", move |_| {
+            let _guard = guard;
+            panic!("decoder blew up");
+        });
+        lock(&stills.shared.state).loading.insert(id, handle.id);
+        run_all(&scheduler);
+        assert_eq!(stills.state(id), StillState::Failed);
+        assert_eq!(stills.take_loaded(), vec![id]);
+        assert!(stills.take_loaded().is_empty());
     }
 }
