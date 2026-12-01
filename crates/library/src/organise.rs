@@ -10,6 +10,7 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::catalogue::{Catalogue, parse_id};
 use crate::error::{LibraryError, Result};
+use crate::fingerprint::Fingerprint;
 use crate::record::{Folder, FolderId, TAG_COLORS, Tag, TagId};
 
 /// A folder the user imported; rescanned and watched.
@@ -18,6 +19,25 @@ pub struct WatchedRoot {
     pub path: PathBuf,
     /// The virtual folder new files from here go into.
     pub folder: Option<FolderId>,
+}
+
+/// What [`Catalogue::delete_folder`] removed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeletedFolder {
+    pub folders: Vec<FolderId>,
+    pub media: Vec<MediaId>,
+    /// Fingerprints of the removed items (their thumbnails to drop).
+    pub fingerprints: Vec<Fingerprint>,
+    /// Paths of the watched roots that were removed.
+    pub watched_roots: Vec<PathBuf>,
+}
+
+/// Comma-separated integer ids for an SQL `IN (..)` list.
+fn id_list(ids: &[FolderId]) -> String {
+    ids.iter()
+        .map(|f| f.0.to_string())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 impl Catalogue {
@@ -79,33 +99,94 @@ impl Catalogue {
         Ok(true)
     }
 
-    /// Deletes a folder; its items and subfolders move to its parent, so
-    /// nothing leaves the library.
-    pub fn delete_folder(&mut self, id: FolderId) -> Result<()> {
+    /// `id` and every folder below it, `id` first (breadth first). An
+    /// unknown id gives just `[id]`.
+    pub fn folder_subtree(&self, id: FolderId) -> Result<Vec<FolderId>> {
+        let mut out = vec![id];
+        let mut next = 0;
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT id FROM lib_folder WHERE parent_id = ?1 ORDER BY id")?;
+        while next < out.len() {
+            let cur = out[next];
+            next += 1;
+            let kids = stmt
+                .query_map(params![cur.0], |r| r.get::<_, i64>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            for k in kids.into_iter().map(FolderId) {
+                if out.contains(&k) {
+                    return Err(LibraryError::Corrupt("folder cycle".into()));
+                }
+                out.push(k);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Items in `id` and every folder below it.
+    pub fn folder_item_count(&self, id: FolderId) -> Result<usize> {
+        let list = id_list(&self.folder_subtree(id)?);
+        let n: i64 = self.conn.query_row(
+            &format!("SELECT COUNT(*) FROM media WHERE folder_id IN ({list})"),
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(n as usize)
+    }
+
+    /// Deletes `id`, every folder below it, every item in them and every
+    /// watched root whose target is one of them, in one transaction. Files
+    /// on disk are never touched. Items and folders elsewhere stay. The
+    /// caller drops the thumbnails of the returned fingerprints.
+    #[must_use = "the result lists what to clean up (thumbnails, watcher)"]
+    pub fn delete_folder(&mut self, id: FolderId) -> Result<DeletedFolder> {
+        let folders = self.folder_subtree(id)?;
+        let list = id_list(&folders);
         let tx = self.conn.unchecked_transaction()?;
-        let parent: Option<i64> = tx
-            .query_row(
-                "SELECT parent_id FROM lib_folder WHERE id = ?1",
-                params![id.0],
-                |r| r.get(0),
-            )
-            .optional()?
-            .flatten();
+        let media_ids = {
+            let mut stmt = tx.prepare(&format!(
+                "SELECT id FROM media WHERE folder_id IN ({list}) ORDER BY seq"
+            ))?;
+            let raw = stmt
+                .query_map([], |r| r.get::<_, String>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            raw.iter()
+                .map(|s| parse_id(s))
+                .collect::<Result<Vec<MediaId>>>()?
+        };
+        let mut fingerprints = Vec::with_capacity(media_ids.len());
+        for m in &media_ids {
+            fingerprints.push(self.get(*m)?.fingerprint);
+        }
+        let watched_roots = {
+            let mut stmt = tx.prepare(&format!(
+                "SELECT path FROM watched_root WHERE folder_id IN ({list}) ORDER BY path"
+            ))?;
+            stmt.query_map([], |r| Ok(PathBuf::from(r.get::<_, String>(0)?)))?
+                .collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        // Thumbnail and tag rows go with the media row (ON DELETE CASCADE).
+        for m in &media_ids {
+            tx.execute("DELETE FROM media WHERE id = ?1", params![m.to_string()])?;
+        }
         tx.execute(
-            "UPDATE media SET folder_id = ?2 WHERE folder_id = ?1",
-            params![id.0, parent],
+            &format!("DELETE FROM watched_root WHERE folder_id IN ({list})"),
+            [],
         )?;
-        tx.execute(
-            "UPDATE lib_folder SET parent_id = ?2 WHERE parent_id = ?1",
-            params![id.0, parent],
-        )?;
-        tx.execute(
-            "UPDATE watched_root SET folder_id = ?2 WHERE folder_id = ?1",
-            params![id.0, parent],
-        )?;
-        tx.execute("DELETE FROM lib_folder WHERE id = ?1", params![id.0])?;
+        let mut deleted = Vec::new();
+        for f in folders.iter().rev() {
+            if tx.execute("DELETE FROM lib_folder WHERE id = ?1", params![f.0])? > 0 {
+                deleted.push(*f);
+            }
+        }
         tx.commit()?;
-        Ok(())
+        deleted.reverse();
+        Ok(DeletedFolder {
+            folders: deleted,
+            media: media_ids,
+            fingerprints,
+            watched_roots,
+        })
     }
 
     /// The folders above `id`, nearest first.
@@ -434,7 +515,122 @@ mod tests {
     }
 
     #[test]
-    fn folders_nest_scope_queries_and_delete_moves_contents_up() {
+    fn deleting_a_folder_removes_its_items() {
+        let mut cat = Catalogue::open_in_memory().unwrap();
+        let (a1, a2) = (add(&mut cat, "a1", 1), add(&mut cat, "a2", 2));
+        let keep = add(&mut cat, "k", 3);
+        let folder = cat.create_folder(None, "A", 1).unwrap();
+        cat.set_folder(&[a1, a2], Some(folder.id)).unwrap();
+        let gone = cat.delete_folder(folder.id).unwrap();
+        assert_eq!(gone.media, vec![a1, a2]);
+        assert_eq!(gone.fingerprints.len(), 2);
+        let left: Vec<_> = cat
+            .query(&Query::all())
+            .unwrap()
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(left, vec![keep]);
+    }
+
+    #[test]
+    fn deleting_a_folder_removes_subfolders_and_their_items() {
+        let mut cat = Catalogue::open_in_memory().unwrap();
+        let fa = cat.create_folder(None, "A", 1).unwrap().id;
+        let fb = cat.create_folder(Some(fa), "B", 1).unwrap().id;
+        let fc = cat.create_folder(Some(fb), "C", 1).unwrap().id;
+        let fd = cat.create_folder(None, "D", 1).unwrap().id;
+        let (a, b, c, d) = (
+            add(&mut cat, "a", 1),
+            add(&mut cat, "b", 2),
+            add(&mut cat, "c", 3),
+            add(&mut cat, "d", 4),
+        );
+        let top = add(&mut cat, "top", 5);
+        let c2 = add(&mut cat, "c2", 6);
+        cat.set_folder(&[a], Some(fa)).unwrap();
+        cat.set_folder(&[b], Some(fb)).unwrap();
+        cat.set_folder(&[c, c2], Some(fc)).unwrap();
+        cat.set_folder(&[d], Some(fd)).unwrap();
+        let gone = cat.delete_folder(fa).unwrap();
+        let mut folders = gone.folders.clone();
+        folders.sort();
+        assert_eq!(folders, vec![fa, fb, fc]);
+        assert_eq!(sorted(gone.media), sorted(vec![a, b, c, c2]));
+        assert_eq!(
+            ids(&cat, &Query::all()),
+            sorted(vec![d, top]),
+            "D's item and the top-level item stay"
+        );
+        let left: Vec<_> = cat.folders().unwrap().into_iter().map(|f| f.id).collect();
+        assert_eq!(left, vec![fd]);
+    }
+
+    #[test]
+    fn deleting_a_folder_removes_watched_roots_into_it() {
+        let mut cat = Catalogue::open_in_memory().unwrap();
+        let fa = cat.create_folder(None, "A", 1).unwrap().id;
+        let fc = cat.create_folder(Some(fa), "C", 1).unwrap().id;
+        let fd = cat.create_folder(None, "D", 1).unwrap().id;
+        for (p, f) in [
+            ("/r/a", Some(fa)),
+            ("/r/c", Some(fc)),
+            ("/r/d", Some(fd)),
+            ("/r/top", None),
+        ] {
+            cat.add_watched_root(Path::new(p), f, 1).unwrap();
+        }
+        let gone = cat.delete_folder(fa).unwrap();
+        assert_eq!(
+            gone.watched_roots,
+            vec![PathBuf::from("/r/a"), PathBuf::from("/r/c")]
+        );
+        let left: Vec<_> = cat
+            .watched_roots()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.path)
+            .collect();
+        assert_eq!(left, vec![PathBuf::from("/r/d"), PathBuf::from("/r/top")]);
+    }
+
+    #[test]
+    fn folder_item_count_counts_the_subtree() {
+        let mut cat = Catalogue::open_in_memory().unwrap();
+        let fa = cat.create_folder(None, "A", 1).unwrap().id;
+        let fb = cat.create_folder(Some(fa), "B", 1).unwrap().id;
+        let (a, b) = (add(&mut cat, "a", 1), add(&mut cat, "b", 2));
+        add(&mut cat, "c", 3);
+        cat.set_folder(&[a], Some(fa)).unwrap();
+        cat.set_folder(&[b], Some(fb)).unwrap();
+        assert_eq!(cat.folder_item_count(fa).unwrap(), 2);
+        assert_eq!(cat.folder_item_count(fb).unwrap(), 1);
+    }
+
+    #[test]
+    fn folder_subtree_lists_children_breadth_first() {
+        let mut cat = Catalogue::open_in_memory().unwrap();
+        let fa = cat.create_folder(None, "A", 1).unwrap().id;
+        let fb = cat.create_folder(Some(fa), "B", 1).unwrap().id;
+        let fc = cat.create_folder(Some(fb), "C", 1).unwrap().id;
+        let fd = cat.create_folder(Some(fa), "D", 1).unwrap().id;
+        assert_eq!(cat.folder_subtree(fa).unwrap(), vec![fa, fb, fd, fc]);
+        assert_eq!(cat.folder_subtree(fc).unwrap(), vec![fc]);
+    }
+
+    #[test]
+    fn deleting_an_unknown_folder_changes_nothing() {
+        let mut cat = Catalogue::open_in_memory().unwrap();
+        add(&mut cat, "a", 1);
+        cat.create_folder(None, "A", 1).unwrap();
+        let gone = cat.delete_folder(FolderId(9999)).unwrap();
+        assert_eq!(gone, DeletedFolder::default());
+        assert_eq!(cat.len().unwrap(), 1);
+        assert_eq!(cat.folders().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn folders_nest_and_scope_queries() {
         let mut cat = Catalogue::open_in_memory().unwrap();
         let (a, b, c) = (
             add(&mut cat, "a", 1),
@@ -461,13 +657,10 @@ mod tests {
         // No folder inside itself.
         assert!(!cat.move_folder(trips.id, Some(italy.id)).unwrap());
         assert_eq!(cat.folder_ancestors(italy.id).unwrap(), vec![trips.id]);
-        // Deleting Trips: its item and Italy move to the top level.
-        cat.delete_folder(trips.id).unwrap();
-        assert_eq!(cat.get(a).unwrap().organise.folder, None);
-        let folders = cat.folders().unwrap();
-        assert_eq!(folders.len(), 1);
-        assert_eq!(folders[0].parent, None);
-        assert_eq!(cat.len().unwrap(), 3, "nothing left the library");
+        // Deleting Trips removes Italy and both items; the top-level one stays.
+        let _ = cat.delete_folder(trips.id).unwrap();
+        assert!(cat.folders().unwrap().is_empty());
+        assert_eq!(cat.len().unwrap(), 1);
     }
 
     #[test]

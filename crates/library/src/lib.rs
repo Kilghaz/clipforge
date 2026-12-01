@@ -24,7 +24,7 @@ pub use error::LibraryError;
 pub use fingerprint::Fingerprint;
 pub use import::{Candidate, enumerate};
 pub use library::{Library, LibraryEvent, ThumbRequest, now_ms};
-pub use organise::WatchedRoot;
+pub use organise::{DeletedFolder, WatchedRoot};
 pub use query::{FolderScope, Query, Sort};
 pub use record::{
     CloudState, Folder, FolderId, MediaRecord, NewMedia, Organise, ProbeState, TAG_COLORS, Tag,
