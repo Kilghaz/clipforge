@@ -116,6 +116,11 @@ fn mid(a: P, b: P) -> P {
 }
 
 pub(crate) fn geometry(t: Transform, base: Area, aspect: f64) -> TransformGeometry {
+    let aspect = if aspect.is_finite() && aspect > 0.0 {
+        aspect
+    } else {
+        1.0
+    };
     let c = corners_a(t, base, aspect);
     let top = mid(c[0], c[1]);
     let (ux, uy) = (c[0].0 - c[3].0, c[0].1 - c[3].1);
@@ -152,16 +157,27 @@ pub(crate) fn hit(
     aspect: f64,
     tolerance: f64,
 ) -> Option<Handle> {
+    if !(aspect.is_finite() && aspect > 0.0 && p.0.is_finite() && p.1.is_finite()) {
+        return None;
+    }
     let p = to_a(p, aspect);
-    let near = |q: P| dist(p, to_a(q, aspect)) <= tolerance;
-    if near(g.knob) {
+    let d_to = |q: P| dist(p, to_a(q, aspect));
+    if d_to(g.knob) <= tolerance {
         return Some(Handle::Rotate);
     }
-    if let Some(i) = g.corners.iter().position(|&q| near(q)) {
-        return Some(Handle::Corner(i as u8));
+    let nearest = |pts: &[P; 4]| {
+        pts.iter()
+            .enumerate()
+            .map(|(i, &q)| (i, d_to(q)))
+            .filter(|&(_, d)| d <= tolerance)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i as u8)
+    };
+    if let Some(i) = nearest(&g.corners) {
+        return Some(Handle::Corner(i));
     }
-    if let Some(i) = g.edges.iter().position(|&q| near(q)) {
-        return Some(Handle::Edge(i as u8));
+    if let Some(i) = nearest(&g.edges) {
+        return Some(Handle::Edge(i));
     }
     let c = g.corners.map(|q| to_a(q, aspect));
     let (u, v) = (
@@ -184,13 +200,28 @@ fn round_i32(v: f64) -> i32 {
     }
 }
 
-/// Smallest shift (within `SNAP_DISTANCE`) that brings one of `(value, target)` pairs together.
-fn best_shift(pairs: &[(f64, f64)]) -> Option<f64> {
+/// Smallest shift (within `SNAP_DISTANCE`) that brings one of `(value, target)`
+/// pairs together, with the index of the winning pair.
+fn best_shift(pairs: &[(f64, f64)]) -> Option<(usize, f64)> {
     pairs
         .iter()
         .map(|&(v, target)| target - v)
-        .filter(|s| s.abs() <= SNAP_DISTANCE)
-        .min_by(|a, b| a.abs().total_cmp(&b.abs()))
+        .enumerate()
+        .filter(|(_, s)| s.abs() <= SNAP_DISTANCE)
+        .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+}
+
+/// Moves the offset so the visible part's centre is where it was at `start`.
+fn keep_visible_centre(t: Transform, start_centre: P, base: Area, aspect: f64) -> Transform {
+    let t = t.clamped();
+    let new_centre = centre_of(&corners_a(t, base, aspect));
+    Transform {
+        x: t.x
+            .saturating_add(round_i32((start_centre.0 - new_centre.0) / aspect * ONE)),
+        y: t.y
+            .saturating_add(round_i32((start_centre.1 - new_centre.1) * ONE)),
+        ..t
+    }
 }
 
 /// The transform after dragging `handle` from `from` to `to`, starting from
@@ -204,6 +235,10 @@ pub(crate) fn drag(
     aspect: f64,
     snap: bool,
 ) -> (Transform, Snapped) {
+    let finite = |p: (f64, f64)| p.0.is_finite() && p.1.is_finite();
+    if !(aspect.is_finite() && aspect > 0.0 && finite(from) && finite(to)) {
+        return (start.clamped(), Snapped::default());
+    }
     let mut snapped = Snapped::default();
     let mut t = start;
     let (fa, ta) = (to_a(from, aspect), to_a(to, aspect));
@@ -220,13 +255,14 @@ pub(crate) fn drag(
                 let max_x = cs.iter().map(|q| q.0).fold(f64::NEG_INFINITY, f64::max);
                 let min_y = cs.iter().map(|q| q.1).fold(f64::INFINITY, f64::min);
                 let max_y = cs.iter().map(|q| q.1).fold(f64::NEG_INFINITY, f64::max);
-                if let Some(s) = best_shift(&[(centre.0, 0.5), (min_x, 0.0), (max_x, 1.0)]) {
+                // Only the centre pair lights the centre guide; edges snap silently.
+                if let Some((i, s)) = best_shift(&[(centre.0, 0.5), (min_x, 0.0), (max_x, 1.0)]) {
                     t.x = t.x.saturating_add(round_i32(s * ONE));
-                    snapped.x = true;
+                    snapped.x = i == 0;
                 }
-                if let Some(s) = best_shift(&[(centre.1, 0.5), (min_y, 0.0), (max_y, 1.0)]) {
+                if let Some((i, s)) = best_shift(&[(centre.1, 0.5), (min_y, 0.0), (max_y, 1.0)]) {
                     t.y = t.y.saturating_add(round_i32(s * ONE));
-                    snapped.y = true;
+                    snapped.y = i == 0;
                 }
             }
         }
@@ -238,6 +274,7 @@ pub(crate) fn drag(
                 {
                     t.zoom = z.round().clamp(0.0, f64::from(u32::MAX)) as u32;
                 }
+                t = keep_visible_centre(t, c, base, aspect);
             }
         }
         Handle::Edge(i) => {
@@ -291,6 +328,7 @@ pub(crate) fn drag(
                 }
             }
             t.angle = round_i32(deg * 100.0);
+            t = keep_visible_centre(t, c, base, aspect);
         }
     }
     (t.clamped(), snapped)
@@ -441,7 +479,7 @@ mod tests {
             ASPECT,
             true,
         );
-        assert!(s.x);
+        assert!(!s.x, "edge snaps report no centre guide");
         assert!((f64::from(t.x) - want).abs() < 1.5, "{} vs {want}", t.x);
     }
 
@@ -516,7 +554,9 @@ mod tests {
         let from = g.edges[0];
         let to = (from.0 - 0.05, from.1);
         let (t, _) = drag(start, Handle::Edge(0), from, to, b, ASPECT, true);
-        assert!(t.crop.top > 0);
+        // 0.05 of the frame width, over the zoom-1 picture height.
+        let want = 0.05 * ASPECT / b.height * 10_000.0;
+        assert!((f64::from(t.crop.top) - want).abs() < 2.0, "{}", t.crop.top);
         assert_eq!((t.crop.left, t.crop.right, t.crop.bottom), (0, 0, 0));
     }
 
@@ -569,6 +609,145 @@ mod tests {
             true,
         );
         assert_eq!(t.x, Transform::OFFSET_MAX);
+    }
+
+    #[test]
+    fn edge_snap_reports_no_centre_guide() {
+        let small = Transform {
+            zoom: 5_000,
+            ..Transform::IDENTITY
+        };
+        let w = base().width * 0.5;
+        let want = (w / 2.0 - 0.5) * 10_000.0;
+        let to = 0.5 + want / 10_000.0 + 0.005;
+        let (t, s) = drag(
+            small,
+            Handle::Body,
+            (0.5, 0.5),
+            (to, 0.5),
+            base(),
+            ASPECT,
+            true,
+        );
+        assert!((f64::from(t.x) - want).abs() < 1.5);
+        assert!(!s.x);
+    }
+
+    #[test]
+    fn non_finite_input_changes_nothing() {
+        let start = Transform {
+            zoom: 12_000,
+            x: 300,
+            ..Transform::IDENTITY
+        };
+        for h in [
+            Handle::Body,
+            Handle::Corner(0),
+            Handle::Edge(1),
+            Handle::Rotate,
+        ] {
+            let (t, s) = drag(
+                start,
+                h,
+                (0.5, 0.5),
+                (f64::NAN, f64::NAN),
+                base(),
+                ASPECT,
+                true,
+            );
+            assert_eq!((t, s), (start, Snapped::default()));
+            let (t, _) = drag(start, h, (0.5, 0.5), (0.6, 0.6), base(), f64::NAN, true);
+            assert_eq!(t, start);
+        }
+        let g = geometry(start, base(), f64::NAN);
+        assert!(g.centre.0.is_finite());
+        assert_eq!(hit(&g, (0.5, 0.5), f64::NAN, 0.01), None);
+    }
+
+    fn visible_centre(t: Transform) -> (f64, f64) {
+        geometry(t, base(), ASPECT).centre
+    }
+
+    #[test]
+    fn turn_and_zoom_keep_the_visible_centre() {
+        let start = Transform {
+            crop: Crop {
+                left: 4_000,
+                ..Crop::default()
+            },
+            ..Transform::IDENTITY
+        };
+        let g = geometry(start, base(), ASPECT);
+        let c0 = g.centre;
+        let r = dist_a(g.knob, c0);
+        let a = 30.0_f64.to_radians();
+        let to = (c0.0 + r * a.sin() / ASPECT, c0.1 - r * a.cos());
+        let (t, _) = drag(start, Handle::Rotate, g.knob, to, base(), ASPECT, false);
+        assert!(t.angle != 0);
+        assert!(close3(visible_centre(t), c0));
+        let from = g.corners[1];
+        let to = (c0.0 + (from.0 - c0.0) * 1.7, c0.1 + (from.1 - c0.1) * 1.7);
+        let (t, _) = drag(start, Handle::Corner(1), from, to, base(), ASPECT, false);
+        assert!(t.zoom > 10_000);
+        assert!(close3(visible_centre(t), c0));
+    }
+
+    fn close3(a: (f64, f64), b: (f64, f64)) -> bool {
+        (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3
+    }
+
+    #[test]
+    fn overlapping_handles_pick_the_nearest() {
+        let g = geometry(
+            Transform {
+                zoom: 1_000,
+                ..Transform::IDENTITY
+            },
+            base(),
+            ASPECT,
+        );
+        // At 10 % zoom the corners lie close together; a big tolerance sees several.
+        let p = (g.corners[2].0 - 0.001, g.corners[2].1 - 0.001);
+        assert_eq!(hit(&g, p, ASPECT, 0.045), Some(Handle::Corner(2)));
+    }
+
+    #[test]
+    fn rotate_wraps_around() {
+        let start = Transform {
+            angle: 17_500,
+            ..Transform::IDENTITY
+        };
+        let g = geometry(start, base(), ASPECT);
+        let c = g.centre;
+        let r = dist_a(g.knob, c);
+        let a = 10.0_f64.to_radians();
+        let ang = (g.knob.1 - c.1).atan2((g.knob.0 - c.0) * ASPECT) + a;
+        let to = (c.0 + r * ang.cos() / ASPECT, c.1 + r * ang.sin());
+        let (t, _) = drag(start, Handle::Rotate, g.knob, to, base(), ASPECT, false);
+        assert!((t.angle + 17_500).abs() <= 1, "{}", t.angle);
+    }
+
+    #[test]
+    fn crop_pair_holds_at_the_limit() {
+        let start = Transform {
+            crop: Crop {
+                right: 9_000,
+                ..Crop::default()
+            },
+            ..Transform::IDENTITY
+        };
+        let g = geometry(start, base(), ASPECT);
+        let from = g.edges[3];
+        let (t, _) = drag(
+            start,
+            Handle::Edge(3),
+            from,
+            (from.0 + 5.0, from.1),
+            base(),
+            ASPECT,
+            true,
+        );
+        assert_eq!((t.crop.left, t.crop.right), (500, 9_000));
     }
 
     fn handle() -> impl Strategy<Value = Handle> {
