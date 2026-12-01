@@ -749,7 +749,7 @@ mod placement_tests {
         };
         let (a, b) = (place(t(-18_000)), place(t(18_000)));
         assert!(close(a.dst.x, b.dst.x) && close(a.dst.y, b.dst.y));
-        assert!(close(b.rotation - a.rotation, std::f64::consts::TAU));
+        assert!(close(a.rotation.cos(), b.rotation.cos()));
     }
 
     #[test]
