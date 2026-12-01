@@ -282,3 +282,116 @@ fn clip_navigation_still_reveals_the_clip() {
     let (left, right) = (vx(&s), vx(&s) + width);
     assert!(left <= 3_008.0 && right >= 3_204.0, "{left}..{right}");
 }
+
+// ST-21
+
+/// What the Rust side does on `scrub`: the playhead jumps to the pixel.
+fn scrub_follows(w: &MainWindow) -> std::rc::Rc<std::cell::Cell<Option<f32>>> {
+    let seen = std::rc::Rc::new(std::cell::Cell::new(None));
+    let s = w.global::<EditorState>();
+    let weak = w.as_weak();
+    let log = seen.clone();
+    s.on_scrub(move |x| {
+        log.set(Some(x));
+        if let Some(w) = weak.upgrade() {
+            w.global::<EditorState>().set_playhead_x(x);
+        }
+    });
+    seen
+}
+
+fn click_button(w: &MainWindow, label: &str) {
+    let b = only(
+        ElementHandle::find_by_accessible_label(w, label),
+        "transport button",
+    );
+    b.invoke_accessible_default_action();
+}
+
+/// Clicks a clip so the strip has the keyboard focus.
+fn focus_strip(w: &MainWindow) {
+    let clip = only(
+        ElementHandle::find_by_accessible_label(w, "Clip 0, 5.0 s"),
+        "clip",
+    );
+    let at = centre(&clip);
+    press(w, at);
+    release(w, at);
+}
+
+#[test]
+fn go_to_end_button_moves_the_playhead_and_reveals_it() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let seen = scrub_follows(&w);
+    click_button(&w, "Go to end (End)");
+    assert_eq!(seen.get(), Some(s.get_strip_width()));
+    let screen = s.get_playhead_x() - vx(&s);
+    assert!(screen >= 0.0 && screen <= view_width(&w), "{screen}");
+    assert!(vx(&s) > 3_000.0, "{}", vx(&s));
+}
+
+#[test]
+fn go_to_start_button_reveals_the_start() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let seen = scrub_follows(&w);
+    s.set_playhead_x(4_000.0);
+    w.invoke_editor_reveal_playhead();
+    assert!(vx(&s) > 3_000.0);
+    click_button(&w, "Go to start (Home)");
+    assert_eq!(seen.get(), Some(0.0));
+    assert!(vx(&s) <= 0.01, "{}", vx(&s));
+}
+
+#[test]
+fn home_and_end_keys_reveal_the_playhead() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    let seen = scrub_follows(&w);
+    focus_strip(&w);
+    press_key(&w, slint::platform::Key::End);
+    assert_eq!(seen.get(), Some(s.get_strip_width()));
+    assert!(vx(&s) > 3_000.0, "{}", vx(&s));
+    press_key(&w, slint::platform::Key::Home);
+    assert_eq!(seen.get(), Some(0.0));
+    assert!(vx(&s) <= 0.01, "{}", vx(&s));
+}
+
+// Slint's text fields do not take Home / End on Apple targets (there the keys
+// scroll the page), so the key reaches the editor there; see manual-checks.md.
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn home_in_a_text_field_moves_the_cursor_not_the_playhead() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    s.set_trim_visible(true);
+    s.set_trim_in_text("1:02.50".into());
+    s.set_selected_count(1);
+    let seen = scrub_follows(&w);
+    // The caption above the field has the same label: take the taller one.
+    let field = ElementHandle::find_by_accessible_label(&w, "Start in the video")
+        .max_by(|a, b| a.size().height.total_cmp(&b.size().height))
+        .expect("trim field");
+    let at = centre(&field);
+    press(&w, at);
+    release(&w, at);
+    type_text(&w, "x");
+    assert!(s.get_trim_in_text().contains('x'), "the field has focus");
+    press_key(&w, slint::platform::Key::LeftArrow);
+    press_key(&w, slint::platform::Key::Home);
+    assert_eq!(seen.get(), None, "scrub must not fire");
+}
+
+#[test]
+fn buttons_are_disabled_on_an_empty_timeline() {
+    let w = window();
+    for label in ["Go to start (Home)", "Go to end (End)"] {
+        let b = only(ElementHandle::find_by_accessible_label(&w, label), label);
+        assert!(!b.accessible_enabled().unwrap_or(true), "{label}");
+    }
+}
