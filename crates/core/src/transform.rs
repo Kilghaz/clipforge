@@ -202,15 +202,12 @@ mod tests {
             .angle,
             0
         );
-        assert_eq!(
+        assert!(
             c(Transform {
                 angle: i32::MIN,
                 ..id
             })
-            .angle
-            .abs()
-                <= 18_000,
-            true
+            .is_valid()
         );
         let t = c(Transform {
             crop: crop(9_000, 9_900, 2_000, 9_000),
