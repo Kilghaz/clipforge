@@ -1,6 +1,8 @@
 //! Export: the export window, the export job and its progress. Part of `editor_ui`;
 //! works on the same `Inner` state.
 
+use std::path::PathBuf;
+
 use clipforge_export::{EncodePlan, ExportOptions, Exporter, FileSources, TimelineFrames};
 use clipforge_jobs::{CancellationToken, JobError, Priority};
 use clipforge_media::FfmpegLocation;
@@ -9,7 +11,7 @@ use slint::{ComponentHandle, SharedString};
 use tracing::{info, warn};
 
 use super::Inner;
-use crate::ui::{EditorState, ExportState};
+use crate::ui::{EditorState, ExportState, ExportWindow};
 use crate::{export_view, format};
 
 pub(super) enum ExportEvent {
@@ -196,21 +198,19 @@ impl Inner {
         }
     }
 
-    pub(super) fn export_start(&mut self) {
+    /// The export window and suggested file name, when an export may start.
+    /// The caller picks the file with no borrow held, then calls
+    /// [`Self::export_run`].
+    pub(super) fn export_prompt(&self) -> Option<(ExportWindow, String, &'static str)> {
         if self.export.is_some() || self.project.clips.is_empty() {
-            return;
+            return None;
         }
-        let Some(w) = self.state() else { return };
-        // A handle of our own: the global borrows it, not `self`.
-        let Some(ew) = self
+        self.state()?;
+        let ew = self
             .export_window
             .as_ref()
-            .map(ComponentHandle::clone_strong)
-        else {
-            return;
-        };
-        let s = ew.global::<ExportState>();
-        let options = Self::export_options(&s);
+            .map(ComponentHandle::clone_strong)?;
+        let options = Self::export_options(&ew.global::<ExportState>());
         let extension = EncodePlan::build(
             &options,
             self.project.settings.aspect,
@@ -225,13 +225,25 @@ impl Inner {
                 self.project.name.as_str()
             }
         );
-        let Some(output) = rfd::FileDialog::new()
-            .add_filter(extension.to_uppercase(), &[extension])
-            .set_file_name(&suggested)
-            .save_file()
+        Some((ew, suggested, extension))
+    }
+
+    /// Starts the export into `output` (picked after [`Self::export_prompt`]).
+    pub(super) fn export_run(&mut self, output: PathBuf) {
+        if self.export.is_some() || self.project.clips.is_empty() {
+            return;
+        }
+        let Some(w) = self.state() else { return };
+        // A handle of our own: the global borrows it, not `self`.
+        let Some(ew) = self
+            .export_window
+            .as_ref()
+            .map(ComponentHandle::clone_strong)
         else {
             return;
         };
+        let s = ew.global::<ExportState>();
+        let options = Self::export_options(&s);
         let Some(location) = FfmpegLocation::discover() else {
             s.set_export_message(w.global::<crate::ui::Strings>().get_ffmpeg_missing());
             self.set_export_status(3);

@@ -488,12 +488,25 @@ impl EditorController {
             });
         }
         on!(on_open_project, |i| i.open_project());
-        on!(on_save_project, |i| {
-            i.save_project(false);
-        });
-        on!(on_save_project_as, |i| {
-            i.save_project(true);
-        });
+        on!(on_save_project, |i| i.save_project());
+        {
+            // The dialogs below run a modal loop: pick with no borrow held.
+            let inner = Rc::clone(&inner);
+            state.on_save_project_as(move || {
+                let (name, window) = {
+                    let i = inner.borrow();
+                    (i.copy_file_name(), i.window.clone())
+                };
+                let dialog = rfd::FileDialog::new().set_file_name(name);
+                let dialog = match window.upgrade() {
+                    Some(w) => crate::dialog_parent::parented(dialog, w.window()),
+                    None => dialog,
+                };
+                if let Some(path) = dialog.save_file() {
+                    inner.borrow_mut().write_copy(&path);
+                }
+            });
+        }
         on!(on_open_export, |i| i.open_export());
         if let Some(ew) = inner.borrow().export_window.as_ref() {
             let es = ew.global::<ExportState>();
@@ -507,7 +520,23 @@ impl EditorController {
                     });
                 }};
             }
-            on_export!(on_export_start, |i| i.export_start());
+            {
+                let inner = Rc::clone(&inner);
+                es.on_export_start(move || {
+                    let Some((ew, suggested, extension)) = inner.borrow().export_prompt() else {
+                        return;
+                    };
+                    let dialog = crate::dialog_parent::parented(
+                        rfd::FileDialog::new()
+                            .add_filter(extension.to_uppercase(), &[extension])
+                            .set_file_name(suggested),
+                        ew.window(),
+                    );
+                    if let Some(output) = dialog.save_file() {
+                        inner.borrow_mut().export_run(output);
+                    }
+                });
+            }
             on_export!(on_export_cancel, |i| i.export_cancel());
             on_export!(on_export_refresh, |i| i.export_refresh());
             on_export!(on_export_reveal, |i| i.export_reveal());
@@ -663,7 +692,22 @@ impl EditorController {
         on!(on_add_opening_title, |i| i.add_title(false));
         on!(on_add_closing_card, |i| i.add_title(true));
         on!(on_music_lane_pressed, |i| i.music_lane_pressed());
-        on!(on_add_music, |i| i.add_music());
+        {
+            let inner = Rc::clone(&inner);
+            state.on_add_music(move || {
+                let window = inner.borrow().window.clone();
+                let dialog = rfd::FileDialog::new().add_filter("Audio", &Inner::audio_extensions());
+                let dialog = match window.upgrade() {
+                    Some(w) => crate::dialog_parent::parented(dialog, w.window()),
+                    None => dialog,
+                };
+                if let Some(picked) = dialog.pick_files()
+                    && !picked.is_empty()
+                {
+                    inner.borrow_mut().add_music(picked);
+                }
+            });
+        }
         on!(on_remove_all_songs, |i| i.remove_all_songs());
         on!(on_song_move, |i, idx, up| i.song_move(idx, up));
         on!(on_song_remove, |i, idx| i.song_remove(idx));

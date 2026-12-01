@@ -166,16 +166,17 @@ impl Inner {
         Some(Command::SetMusic { music, media: refs })
     }
 
-    /// "Add music…": pick audio files, import them into the library, and add
-    /// each one as a song once it has been read.
-    pub(super) fn add_music(&mut self) {
-        let exts: Vec<&str> = MediaKind::supported_extensions()
+    /// The audio extensions "Add music…" offers.
+    pub(super) fn audio_extensions() -> Vec<&'static str> {
+        MediaKind::supported_extensions()
             .filter(|e| MediaKind::from_extension(e) == MediaKind::Audio)
-            .collect();
-        let picked = rfd::FileDialog::new()
-            .add_filter("Audio", &exts)
-            .pick_files()
-            .unwrap_or_default();
+            .collect()
+    }
+
+    /// "Add music…": import the `picked` audio files into the library (the
+    /// caller picked them with no borrow held), and add each one as a song
+    /// once it has been read.
+    pub(super) fn add_music(&mut self, picked: Vec<PathBuf>) {
         if picked.is_empty() {
             return;
         }

@@ -612,6 +612,11 @@ the user checks it from the pre-release, on Windows and on macOS.
 - [ ] Cancel imports nothing and shows no error.
 - [ ] The dialog is modal to the main window: the app does not react while it
   is open, and it cannot hide behind the main window.
+- [ ] Same for every other file dialog (#22, #23; check on Windows from the
+  pre-release): "Open project…" in the projects window (parented to that
+  window), "Save a copy…", the export file dialog (parented to the export
+  window) and "Add music…". Each opens in front of its window, the window
+  is modal while it is open, and Cancel changes nothing.
 
 ### Deleting a library folder (#23)
 
@@ -626,6 +631,9 @@ Make a folder with a few photos and a subfolder holding more.
 - Restart the app: the photos of an imported (watched) folder that was
   deleted do not come back.
 - An empty folder is deleted without a question.
+- After Cancel, Esc, Delete, Return, and after an empty folder was deleted
+  with the Delete key: the arrow keys move the selection in the grid at once
+  (no click needed).
 - Open a subfolder, delete one of its ancestors: the library shows the
   deleted folder's parent.
 

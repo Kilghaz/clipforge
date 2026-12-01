@@ -184,4 +184,22 @@ mod folder_delete {
         press_key(&w, Key::Return);
         assert_eq!((yes.get(), no.get()), (1, 0));
     }
+
+    /// #23: after the dialog closes, the arrow keys reach the grid again.
+    #[test]
+    fn rust_returns_the_focus_to_the_grid() {
+        let w = window();
+        let s = w.global::<LibraryState>();
+        let moved = Rc::new(Cell::new(0));
+        let m = moved.clone();
+        s.on_grid_navigate(move |_, _, _| m.set(m.get() + 1));
+        // Focus sits on a dialog button, as after the confirmation.
+        open(&w);
+        press_key(&w, Key::RightArrow);
+        s.set_confirm_delete_folder(-1);
+        let before = moved.get();
+        s.set_grid_focus_token(s.get_grid_focus_token() + 1);
+        press_key(&w, Key::RightArrow);
+        assert_eq!(moved.get(), before + 1, "the grid took the arrow key");
+    }
 }

@@ -111,10 +111,13 @@ impl ProjectsController {
         {
             let inner = Rc::clone(&inner);
             window.on_open_file(move || {
-                let Some(file) = rfd::FileDialog::new()
-                    .add_filter("ClipForge project", &["json"])
-                    .pick_file()
-                else {
+                // Pick without holding the borrow: the dialog runs a modal loop.
+                let window = inner.borrow().window.clone_strong();
+                let dialog = crate::dialog_parent::parented(
+                    rfd::FileDialog::new().add_filter("ClipForge project", &["json"]),
+                    window.window(),
+                );
+                let Some(file) = dialog.pick_file() else {
                     return;
                 };
                 let open = Rc::clone(&inner.borrow().editor.open);

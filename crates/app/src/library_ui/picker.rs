@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use clipforge_media::MediaKind;
-use i_slint_backend_winit::WinitWindowAccessor;
 use slint::ComponentHandle;
 use tracing::{debug, warn};
 
@@ -29,16 +28,10 @@ pub(crate) fn system_picker(window: slint::Weak<MainWindow>) -> Picker {
             let exts: Vec<&str> = MediaKind::supported_extensions().collect();
             dialog = dialog.add_filter("Media", &exts);
         }
-        let parented = window.upgrade().and_then(|main| {
-            // rfd copies the raw handles at once; the modal loop runs
-            // outside the closure.
-            main.window()
-                .with_winit_window(|w| dialog.clone().set_parent(w))
-        });
-        let dialog = match parented {
-            Some(d) => d,
+        let dialog = match window.upgrade() {
+            Some(main) => crate::dialog_parent::parented(dialog, main.window()),
             None => {
-                warn!("no winit window to parent the file dialog to");
+                warn!("no main window to parent the file dialog to");
                 dialog
             }
         };

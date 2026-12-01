@@ -215,30 +215,31 @@ impl Inner {
         }
     }
 
-    /// Cmd/Ctrl+S saves at once; "Save a copy…" writes the project to a
-    /// file anywhere (the open project stays in the projects folder).
-    pub(super) fn save_project(&mut self, copy: bool) -> bool {
-        if !copy {
-            self.save_managed();
-            self.sync_project();
-            return true;
-        }
+    /// Cmd/Ctrl+S saves at once.
+    pub(super) fn save_project(&mut self) {
+        self.save_managed();
+        self.sync_project();
+    }
+
+    /// The suggested file name of "Save a copy…".
+    pub(super) fn copy_file_name(&self) -> String {
         let name = if self.project.name.is_empty() {
-            "slideshow".to_owned()
+            "slideshow"
         } else {
-            self.project.name.clone()
+            self.project.name.as_str()
         };
-        let Some(path) = rfd::FileDialog::new()
-            .set_file_name(format!("{name}.clipforge.json"))
-            .save_file()
-        else {
-            return false;
-        };
+        format!("{name}.clipforge.json")
+    }
+
+    /// "Save a copy…" writes the project to `path` anywhere (the open
+    /// project stays in the projects folder). The caller picked the path with
+    /// no borrow held.
+    pub(super) fn write_copy(&mut self, path: &std::path::Path) -> bool {
         match self
             .project
             .to_json()
             .map_err(|e| e.to_string())
-            .and_then(|j| std::fs::write(&path, j).map_err(|e| e.to_string()))
+            .and_then(|j| std::fs::write(path, j).map_err(|e| e.to_string()))
         {
             Ok(()) => true,
             Err(e) => {

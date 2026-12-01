@@ -11,6 +11,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod about;
+mod dialog_parent;
 mod drop;
 mod editor_ui;
 mod editor_view;

@@ -28,6 +28,7 @@ impl Inner {
         };
         if subtree.len() <= 1 && count == 0 {
             self.delete_folder_now(folder);
+            self.focus_grid();
             return;
         }
         let name = self
@@ -52,12 +53,23 @@ impl Inner {
         if let Some(folder) = pending {
             self.delete_folder_now(folder);
         }
+        self.focus_grid();
     }
 
     /// "Cancel" or Esc in the confirmation.
     pub(super) fn dismiss_delete_folder(&mut self) {
         self.pending_folder_delete = None;
         self.reset_delete_confirmation();
+        self.focus_grid();
+    }
+
+    /// The dialog (or the deleted tile) held the focus: give it back to the
+    /// grid, so the arrow keys keep working.
+    fn focus_grid(&self) {
+        if let Some(w) = self.state() {
+            let s = w.global::<LibraryState>();
+            s.set_grid_focus_token(s.get_grid_focus_token().wrapping_add(1));
+        }
     }
 
     fn reset_delete_confirmation(&self) {
@@ -160,6 +172,32 @@ mod tests {
         assert_eq!(props(&env), (italy.0 as i32, "Italy".to_owned(), 3));
         assert!(exists(&env, italy) && exists(&env, rome));
         assert!(env.library.catalogue().get(gone[0]).is_ok());
+    }
+
+    fn token(env: &TestEnv) -> i32 {
+        env.window.global::<LibraryState>().get_grid_focus_token()
+    }
+
+    #[test]
+    fn the_grid_gets_the_focus_back_after_every_way_out() {
+        let env = env();
+        let (italy, _, _, _) = italy(&env);
+        let empty = folder(&env, None, "Empty");
+        let c = env.library_controller();
+        c.inner.borrow_mut().refresh();
+        let t0 = token(&env);
+        // Cancel / Esc.
+        c.inner.borrow_mut().request_delete_folder(italy.0 as i32);
+        assert_eq!(token(&env), t0, "asking does not move the focus");
+        c.inner.borrow_mut().dismiss_delete_folder();
+        assert_eq!(token(&env), t0 + 1);
+        // Delete / Return.
+        c.inner.borrow_mut().request_delete_folder(italy.0 as i32);
+        c.inner.borrow_mut().confirm_delete_folder();
+        assert_eq!(token(&env), t0 + 2);
+        // An empty folder goes without a dialog.
+        c.inner.borrow_mut().request_delete_folder(empty.0 as i32);
+        assert_eq!(token(&env), t0 + 3);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 Status: draft 2026-12-01
 Implementation: `crates/app/ui/components.slint` → `TimelineScrollBar`
 Gallery rows: "TimelineScrollBar 480 px: start, middle, end, content shorter than view, disabled" in `crates/app/ui/gallery.slint`
-Used in: placed under the timeline strip by ST-20 (#25).
+Used in: placed under the timeline strip by #25.
 
 Why custom: Slint's std-widgets export no standalone `ScrollBar`, and replacing the strip's `Flickable` by a `ScrollView` would break its gestures (see `std-widgets.md`). The component never writes the Flickable; the owner applies `scrolled(content-x)`.
 
@@ -20,7 +20,7 @@ Why custom: Slint's std-widgets export no standalone `ScrollBar`, and replacing 
 |---|---|---|---|---|
 | track | full length, subtle surface | `Theme.scrollbar-height` (12 px) tall, `Theme.surface-pane` | ✅ | gallery |
 | thumb | length = view / content | `max(24 px, view / content × track)`, 2 px inset, fully rounded, `Theme.text-disabled` (see contrast) | ✅ | gallery |
-| arrow buttons | Fluent: optional | — the timeline has Home / End and transport buttons (ST-21) | ➖ | |
+| arrow buttons | Fluent: optional | — the timeline has Home / End and transport buttons (#25) | ➖ | |
 
 ## States
 
@@ -45,8 +45,8 @@ Why custom: Slint's std-widgets export no standalone `ScrollBar`, and replacing 
 
 | Rule | Ours | Status | Evidence |
 |---|---|---|---|
-| drag thumb | content-x follows proportionally, clamped to [view − content, 0] | ✅ | ST-20 `tests/ui/timeline_nav.rs` |
-| click on track | pages by one view width towards the click | ✅ | ST-20 test |
+| drag thumb | content-x follows proportionally, clamped to [view − content, 0] | ✅ | #25 `tests/ui/timeline_nav.rs` |
+| click on track | pages by one view width towards the click | ✅ | #25 test |
 | keyboard | none here | ➖ | timeline keys |
 
 ## Accessibility

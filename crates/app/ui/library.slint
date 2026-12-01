@@ -191,6 +191,9 @@ export global LibraryState {
     in-out property <int> confirm-delete-count;
     callback confirm-delete-folder-accepted();
     callback confirm-delete-folder-dismissed();
+    /// Rust bumps it when a dialog or action took the focus away from the
+    /// grid; the page then focuses the grid again (#23).
+    in-out property <int> grid-focus-token: 0;
     callback move-selection-to(int);
     callback toggle-tag-filter(int);
     callback clear-tag-filter();
@@ -780,6 +783,10 @@ export component LibraryPage inherits Rectangle {
     property <int> total-count: LibraryState.total-count;
     property <InspectorInfo> inspector: LibraryState.inspector;
     property <bool> details-open: false;
+    /// Focus returns to the grid after a dialog (Rust bumps the token).
+    property <int> grid-focus-token: LibraryState.grid-focus-token;
+    changed grid-focus-token => { grid-focus.focus(); }
+    public function focus-grid() { grid-focus.focus(); }
     /// Grid rows 120 px, list rows 56 px (mirrored in library_view.rs).
     property <length> row-h: LibraryState.list-mode ? 56px : 120px;
     /// The date picked in the inspector, waiting for the time.
