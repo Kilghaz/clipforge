@@ -242,11 +242,12 @@ export component GalleryWindow inherits Window {
             ClipView { width: 160px; height: 100px; show-focus: true; item: { index: 6, id: "g", title: "IMG_4101.jpg", thumb: root.sample, has-thumb: true, width: 160, focused: true, duration-text: "4.0 s" }; }
         }
         Row {
-            title: "Timeline clips, M4: moving photo (no transition), moving photo with slide, video with wipe (movement overlay), selected moving photo with zoom";
+            title: "Timeline clips, M4: moving photo (no transition), moving photo with slide, video with wipe (movement overlay), selected moving photo with zoom, photo with a free transform (160 %, turned 12°; #27)";
             ClipView { width: 160px; height: 100px; item: { index: 0, id: "f", title: "IMG_4101.jpg", thumb: root.sample, has-thumb: true, width: 160, moving: true, duration-text: "4.0 s" }; }
             ClipView { width: 160px; height: 100px; item: { index: 1, id: "g", title: "IMG_4102.jpg", thumb: root.sample, has-thumb: true, width: 160, overlap: 40, transition: 4, moving: true, duration-text: "4.0 s" }; }
             ClipView { width: 220px; height: 100px; item: { index: 2, id: "h", title: "Clip 6.mov", thumb: root.sample, has-thumb: true, width: 220, is-video: true, overlap: 30, transition: 8, duration-text: "0:06" }; }
             ClipView { width: 160px; height: 100px; item: { index: 3, id: "i", title: "IMG_4104.jpg", thumb: root.sample, has-thumb: true, width: 160, overlap: 40, transition: 12, moving: true, selected: true, duration-text: "4.0 s" }; }
+            ClipView { width: 160px; height: 100px; item: { index: 4, id: "j", title: "IMG_4105.jpg", thumb: root.sample, has-thumb: true, width: 160, duration-text: "4.0 s", crop: { x: -0.3, y: -0.485, width: 1.6, height: 1.97, clip-x: 0, clip-y: 0, clip-width: 320, clip-height: 180, angle: 12.0 } }; }
         }
         Row {
             title: "Timeline clips, M5: colour card (blue), colour card (white, selected with dissolve)";

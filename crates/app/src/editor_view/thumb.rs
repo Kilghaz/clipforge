@@ -5,7 +5,8 @@
 //! screenshot binary can include this file with `#[path]`.
 
 use clipforge_core::focus::crop_window;
-use clipforge_core::{Clip, Fit, Focus, Project, Quarter};
+use clipforge_core::transform::Area;
+use clipforge_core::{Clip, Fit, Focus, Project, Quarter, Transform};
 
 /// Picture area of a timeline card: `clip-height` 100 px − 3 px type stripe
 /// − 24 px footer (`Theme.control-height-s`), see `ClipView` in editor.slint.
@@ -97,6 +98,30 @@ pub(crate) fn thumb_crop(
             }
         }
     }
+    finish(
+        thumb,
+        extra,
+        (ix0, iy0, ix1, iy1),
+        (dx, dy, dw, dh),
+        cell_aspect,
+        0.0,
+    )
+}
+
+/// Maps a visible part of the turned picture (`vis`, turned pixels) drawn in
+/// the box `boxf` (fractions of the cell) back to stored pixels and the
+/// un-turned element box; `extra_angle` degrees come on top of the quarter.
+fn finish(
+    thumb: (u32, u32),
+    extra: Quarter,
+    vis: (f64, f64, f64, f64),
+    boxf: (f64, f64, f64, f64),
+    cell_aspect: f64,
+    extra_angle: f64,
+) -> ThumbCrop {
+    let (tw, th) = (f64::from(thumb.0), f64::from(thumb.1));
+    let (ix0, iy0, ix1, iy1) = vis;
+    let (dx, dy, dw, dh) = boxf;
     // Back to stored pixels (clockwise turns).
     let (sx0, sx1, sy0, sy1, angle) = match extra {
         Quarter::None => (ix0, ix1, iy0, iy1, 0.0),
@@ -127,8 +152,83 @@ pub(crate) fn thumb_crop(
         clip_y: cy0 as i32,
         clip_width: (cx1 - cx0) as i32,
         clip_height: (cy1 - cy0) as i32,
-        angle,
+        angle: angle + extra_angle as f32,
     }
+}
+
+/// `thumb_crop` plus the clip's free transform (ADR-0021).
+#[must_use]
+pub(crate) fn thumb_crop_transformed(
+    thumb: (u32, u32),
+    extra: Quarter,
+    focus: Option<Focus>,
+    fit: Fit,
+    cell_aspect: f64,
+    transform: &Transform,
+) -> ThumbCrop {
+    if transform.is_identity() {
+        return thumb_crop(thumb, extra, focus, fit, cell_aspect);
+    }
+    let (tw, th) = (f64::from(thumb.0), f64::from(thumb.1));
+    if !(tw > 0.0 && th > 0.0 && cell_aspect > 0.0 && cell_aspect.is_finite()) {
+        return ThumbCrop::default();
+    }
+    let (rw, rh) = if extra.swaps_dimensions() {
+        (th, tw)
+    } else {
+        (tw, th)
+    };
+    // The card as a frame of height 1; where the fit puts the whole picture.
+    let frame = (cell_aspect, 1.0);
+    let base = match fit {
+        Fit::Cover => {
+            let win = crop_window(rw, rh, cell_aspect, focus);
+            if !(win.width > 0.0 && win.height > 0.0) {
+                return ThumbCrop::default();
+            }
+            let k = 1.0 / win.height;
+            Area {
+                x: -win.x * k,
+                y: -win.y * k,
+                width: rw * k,
+                height: rh * k,
+            }
+        }
+        Fit::Contain => {
+            let pa = rw / rh;
+            let (w, h) = if pa > cell_aspect {
+                (cell_aspect, cell_aspect / pa)
+            } else {
+                (pa, 1.0)
+            };
+            Area {
+                x: (cell_aspect - w) / 2.0,
+                y: (1.0 - h) / 2.0,
+                width: w,
+                height: h,
+            }
+        }
+    };
+    let p = transform.place(base, frame);
+    let (dx, dy) = (p.dst.x / cell_aspect, p.dst.y);
+    let (dw, dh) = (p.dst.width / cell_aspect, p.dst.height);
+    if !(dw > 0.0 && dh > 0.0 && dw.is_finite() && dh.is_finite()) {
+        return ThumbCrop::default();
+    }
+    let vis = (
+        p.src.x * rw,
+        p.src.y * rh,
+        (p.src.x + p.src.width) * rw,
+        (p.src.y + p.src.height) * rh,
+    );
+    finish(
+        thumb,
+        extra,
+        vis,
+        (dx, dy, dw, dh),
+        cell_aspect,
+        f64::from(transform.angle) / 100.0,
+    )
 }
 
 /// On-screen aspect of a collage cell (fractions `w`, `h` of the frame) when
@@ -155,18 +255,24 @@ pub(crate) fn clip_card_crop(
     thumb: (u32, u32),
     card_width: f32,
 ) -> ThumbCrop {
-    thumb_crop(
+    thumb_crop_transformed(
         thumb,
         clip.rotate,
         project.focus_for(clip.media, project.clip_rotation(clip)),
         clip.fit,
         f64::from(card_width) / f64::from(CARD_PICTURE_HEIGHT),
+        if clip.is_photo() {
+            &clip.transform
+        } else {
+            &Transform::IDENTITY
+        },
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clipforge_core::Crop;
 
     fn focus(x: u16, y: u16, rx: u16, ry: u16) -> Focus {
         Focus { x, y, rx, ry }
@@ -342,5 +448,114 @@ mod tests {
             160.0 / 73.0,
         );
         assert_ne!(got, only_extra);
+    }
+
+    fn tr(f: impl FnOnce(&mut Transform)) -> Transform {
+        let mut t = Transform::IDENTITY;
+        f(&mut t);
+        t
+    }
+
+    #[test]
+    fn identity_transform_gives_the_plain_crop() {
+        let f = focus(3_000, 6_000, 700, 700);
+        for fit in [Fit::Contain, Fit::Cover] {
+            for aspect in [0.5, 1.0, 160.0 / 73.0, 4.0] {
+                for focus in [None, Some(f)] {
+                    for q in [Quarter::None, Quarter::Cw90, Quarter::Cw180, Quarter::Cw270] {
+                        let want = thumb_crop((256, 144), q, focus, fit, aspect);
+                        let got = thumb_crop_transformed(
+                            (256, 144),
+                            q,
+                            focus,
+                            fit,
+                            aspect,
+                            &Transform::IDENTITY,
+                        );
+                        assert_eq!(got, want);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn zoomed_card_shows_the_centre() {
+        let t = tr(|t| t.zoom = 20_000);
+        let c = thumb_crop_transformed((256, 128), Quarter::None, None, Fit::Cover, 1.0, &t);
+        // Whole picture is 4x2 cells wide / 2 cells high... box 2x the Cover box.
+        assert!(near(c.height, 2.0) && near(c.width, 4.0), "{c:?}");
+        // Centred on the cell.
+        assert!(near(c.x + c.width / 2.0, 0.5) && near(c.y + c.height / 2.0, 0.5));
+        // The whole thumbnail is the section; the cell centre is its centre.
+        assert_eq!(
+            (c.clip_x, c.clip_y, c.clip_width, c.clip_height),
+            (0, 0, 256, 128)
+        );
+    }
+
+    #[test]
+    fn offset_card_moves_the_box() {
+        let plain = thumb_crop_transformed(
+            (256, 128),
+            Quarter::None,
+            None,
+            Fit::Contain,
+            2.0,
+            &Transform::IDENTITY,
+        );
+        let t = tr(|t| t.x = 2_500);
+        let c = thumb_crop_transformed((256, 128), Quarter::None, None, Fit::Contain, 2.0, &t);
+        assert!(near(c.x - plain.x, 0.25), "{c:?} {plain:?}");
+        assert!(near(c.y, plain.y) && near(c.width, plain.width));
+    }
+
+    #[test]
+    fn cropped_card_shows_less_of_the_thumbnail() {
+        let t = tr(|t| {
+            t.crop = Crop {
+                left: 5_000,
+                ..Crop::default()
+            }
+        });
+        // Cover picture that exactly fits the cell.
+        let c = thumb_crop_transformed((128, 128), Quarter::None, None, Fit::Cover, 1.0, &t);
+        assert_eq!((c.clip_x, c.clip_width), (64, 64));
+        assert_eq!((c.clip_y, c.clip_height), (0, 128));
+        assert!(box_is(&c, 0.5, 0.0, 0.5, 1.0), "{c:?}");
+    }
+
+    #[test]
+    fn free_angle_adds_to_the_quarter_turn() {
+        let t = tr(|t| t.angle = 1_500);
+        let c = thumb_crop_transformed((256, 128), Quarter::Cw90, None, Fit::Cover, 1.0, &t);
+        assert!(near(c.angle, 105.0), "{}", c.angle);
+        let c = thumb_crop_transformed((256, 128), Quarter::None, None, Fit::Cover, 1.0, &t);
+        assert!(near(c.angle, 15.0));
+    }
+
+    #[test]
+    fn clip_card_crop_uses_the_clip_transform() {
+        use clipforge_core::project::{MediaRef, RefKind};
+        use clipforge_core::{MediaId, Ticks};
+        let id = MediaId::new();
+        let mut p = Project::new();
+        p.media
+            .insert(id, MediaRef::new(id, RefKind::Photo, "/a.jpg"));
+        let mut clip = Clip::photo(id, Ticks::from_seconds(3));
+        clip.fit = Fit::Cover;
+        let plain = clip_card_crop(&p, &clip, (120, 160), 160.0);
+        clip.transform.zoom = 20_000;
+        clip.transform.angle = 1_000;
+        let got = clip_card_crop(&p, &clip, (120, 160), 160.0);
+        assert_ne!(got, plain);
+        assert!(near(got.angle, 10.0));
+        // Videos keep the plain crop.
+        let mut v = clip.clone();
+        v.source = clipforge_core::project::ClipSource::Video {
+            in_point: Ticks::ZERO,
+            out_point: Ticks::from_seconds(3),
+        };
+        assert_eq!(clip_card_crop(&p, &v, (120, 160), 160.0), plain);
     }
 }
