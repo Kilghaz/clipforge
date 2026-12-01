@@ -23,7 +23,7 @@ pub use catalogue::{Added, Catalogue};
 pub use error::LibraryError;
 pub use fingerprint::Fingerprint;
 pub use import::{Candidate, enumerate};
-pub use library::{Library, LibraryEvent, now_ms};
+pub use library::{Library, LibraryEvent, ThumbRequest, now_ms};
 pub use organise::WatchedRoot;
 pub use query::{FolderScope, Query, Sort};
 pub use record::{

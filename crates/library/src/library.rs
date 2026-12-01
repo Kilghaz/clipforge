@@ -34,6 +34,18 @@ const WATCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_secs(2);
 /// Thumbnail cache size the app trims to at startup (2 GB).
 pub const DEFAULT_CACHE_CAP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
+/// The answer to a thumbnail request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ThumbRequest {
+    /// On disk now.
+    Ready(PathBuf),
+    /// A job is queued or running; `ThumbReady` / `ThumbFailed` follows.
+    Pending,
+    /// Can never be made (audio, cloud placeholder, failed probe, failed
+    /// before, not in the library).
+    Unavailable,
+}
+
 /// What the UI hears about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LibraryEvent {
@@ -368,10 +380,25 @@ impl Library {
         level: ThumbLevel,
         priority: Priority,
     ) -> Option<PathBuf> {
-        let record = lock(&self.shared.catalogue).get(id).ok()?;
+        match self.request_thumb_status(id, level, priority) {
+            ThumbRequest::Ready(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    /// `request_thumb` with the reason when there is no path yet.
+    pub fn request_thumb_status(
+        &self,
+        id: MediaId,
+        level: ThumbLevel,
+        priority: Priority,
+    ) -> ThumbRequest {
+        let Ok(record) = lock(&self.shared.catalogue).get(id) else {
+            return ThumbRequest::Unavailable;
+        };
         let path = self.shared.cache.path_for(record.fingerprint, level);
         if path.is_file() {
-            return Some(path);
+            return ThumbRequest::Ready(path);
         }
         let key = (id, level);
         // Audio, placeholders, failed probes and thumbnails that already
@@ -381,25 +408,23 @@ impl Library {
             || matches!(record.probe, crate::record::ProbeState::Failed(_))
             || lock(&self.shared.failed_thumbs).contains(&key)
         {
-            return None;
+            return ThumbRequest::Unavailable;
         }
-        {
-            let mut jobs = lock(&self.shared.thumb_jobs);
-            if let Some(job_id) = jobs.get(&key) {
-                if self.scheduler.reprioritize(*job_id, priority) {
-                    return None;
-                }
-                jobs.remove(&key);
+        let mut jobs = lock(&self.shared.thumb_jobs);
+        if let Some(job_id) = jobs.get(&key) {
+            if self.scheduler.reprioritize(*job_id, priority) {
+                return ThumbRequest::Pending;
             }
-            let shared = Arc::clone(&self.shared);
-            let handle = self.scheduler.submit(priority, "thumbnail", move |ctx| {
-                let outcome = make_thumb(&shared, ctx, id, level);
-                lock(&shared.thumb_jobs).remove(&key);
-                outcome
-            });
-            jobs.insert(key, handle.id);
+            jobs.remove(&key);
         }
-        None
+        let shared = Arc::clone(&self.shared);
+        let handle = self.scheduler.submit(priority, "thumbnail", move |ctx| {
+            let outcome = make_thumb(&shared, ctx, id, level);
+            lock(&shared.thumb_jobs).remove(&key);
+            outcome
+        });
+        jobs.insert(key, handle.id);
+        ThumbRequest::Pending
     }
 
     /// Lowers the priority of a queued thumbnail job (cell scrolled away).
@@ -1175,6 +1200,61 @@ mod tests {
             );
         }
         assert_eq!(lib.scheduler().queued(), 0);
+    }
+
+    #[test]
+    fn thumb_status_is_ready_pending_or_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library(dir.path());
+        lib.import(vec![
+            fixtures().join("photo_landscape.jpg"),
+            fixtures().join("audio_mono.wav"),
+            fixtures().join("broken_truncated.jpg"),
+        ]);
+        run_all(&lib);
+        drain(&lib);
+        let recs = lib.catalogue().query(&Query::all()).unwrap();
+        let by = |n: &str| {
+            recs.iter()
+                .find(|r| r.path.ends_with(n))
+                .map(|r| r.id)
+                .unwrap()
+        };
+        let photo = by("photo_landscape.jpg");
+        let level = ThumbLevel::Preview;
+        let p = Priority::Interactive;
+        assert_eq!(
+            lib.request_thumb_status(photo, level, p),
+            ThumbRequest::Pending
+        );
+        assert_eq!(
+            lib.request_thumb_status(photo, level, p),
+            ThumbRequest::Pending,
+            "second ask re-prioritises"
+        );
+        assert_eq!(lib.scheduler().queued(), 1);
+        run_all(&lib);
+        assert!(matches!(
+            lib.request_thumb_status(photo, level, p),
+            ThumbRequest::Ready(path) if path.is_file()
+        ));
+        assert_eq!(
+            lib.request_thumb_status(by("audio_mono.wav"), level, p),
+            ThumbRequest::Unavailable
+        );
+        assert_eq!(
+            lib.request_thumb_status(by("broken_truncated.jpg"), level, p),
+            ThumbRequest::Unavailable
+        );
+        assert_eq!(
+            lib.request_thumb_status(MediaId::new(), level, p),
+            ThumbRequest::Unavailable
+        );
+        lock(&lib.shared.failed_thumbs).insert((photo, ThumbLevel::Medium));
+        assert_eq!(
+            lib.request_thumb_status(photo, ThumbLevel::Medium, p),
+            ThumbRequest::Unavailable
+        );
     }
 
     #[test]
