@@ -8,7 +8,7 @@ use i_slint_backend_testing::ElementHandle;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition};
 
-use crate::support::{centre, only, press_key, window};
+use crate::support::{centre, many_clips, only, press_key, window};
 use crate::ui::{EditorState, MainWindow};
 
 const OVERLAY: &str = "Picture transform handles";
@@ -136,4 +136,41 @@ fn the_rotate_knob_above_a_full_height_frame_can_be_grabbed() {
     let ev = events.borrow();
     assert_eq!(ev.len(), 1, "{ev:?}");
     assert!(ev[0].2 < 0.0, "above the frame: {ev:?}");
+}
+
+#[test]
+fn return_and_up_down_reach_the_page_from_the_focused_strip() {
+    let w = window();
+    let s = w.global::<EditorState>();
+    many_clips(&s);
+    s.set_frame_aspect(2.0);
+    s.set_transform_available(true);
+    s.set_transform_mode(true);
+    // Tab until the strip has the keyboard focus.
+    let entered = Rc::new(Cell::new(false));
+    let e = Rc::clone(&entered);
+    s.on_strip_focus_entered(move || e.set(true));
+    for _ in 0..60 {
+        if entered.get() {
+            break;
+        }
+        press_key(&w, Key::Tab);
+    }
+    assert!(entered.get(), "the strip took the focus");
+    let nudges = Rc::new(RefCell::new(Vec::new()));
+    let n = Rc::clone(&nudges);
+    s.on_transform_nudge(move |dx, dy, big| n.borrow_mut().push((dx, dy, big)));
+    let left = Rc::new(Cell::new(0));
+    let l = Rc::clone(&left);
+    s.on_set_transform_mode(move |on| {
+        assert!(!on);
+        l.set(l.get() + 1);
+    });
+    press_key(&w, Key::UpArrow);
+    press_key(&w, Key::DownArrow);
+    assert_eq!(nudges.borrow()[..], [(0, -1, false), (0, 1, false)]);
+    press_key(&w, Key::Return);
+    assert_eq!(left.get(), 1, "Return leaves transform mode");
+    press_key(&w, Key::Escape);
+    assert_eq!(left.get(), 2, "Esc leaves transform mode");
 }

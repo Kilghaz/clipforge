@@ -11,7 +11,8 @@
 //! `collage` / `narrow-collage` (a selected collage), `focus` (the focus
 //! point dialog), "Generate music" (`generate`, `generate-no-key`,
 //! `generate-running`, `generate-result`, `generate-error`), `settings-key`
-//! (an ElevenLabs key stored)
+//! (an ElevenLabs key stored), `delete-folder` (the folder delete
+//! confirmation), `transform` (transform mode with its handles)
 //! and `gallery` (every component in every state, at 2× scale). Default is
 //! all of them, written to `target/screenshots/<scene>.png`.
 

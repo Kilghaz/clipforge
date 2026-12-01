@@ -217,7 +217,7 @@ impl Inner {
 
 #[cfg(test)]
 mod tests {
-    use clipforge_core::{ClipSource, Ticks};
+    use clipforge_core::Ticks;
     use slint::{ComponentHandle, Model};
 
     use crate::test_support::{TestEnv, env};
@@ -394,7 +394,4 @@ mod tests {
         assert_eq!(i.history.undo_label(), before);
         assert_eq!(i.selection.ids.len(), 1);
     }
-
-    #[allow(dead_code)]
-    fn unused(_: ClipSource) {}
 }

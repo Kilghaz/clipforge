@@ -64,6 +64,8 @@ first, so they edit text in a text field and clips on the timeline.
 
 While the monitor shows the transform handles (one photo clip selected, Transform on).
 
+| Key | Action | Since |
+|---|---|---|
 | Transform button (monitor bar, or "Transform" in the Framing inspector) | Turn the handles on or off (no shortcut) | v0.4 |
 | Drag the picture | Move it; snaps to the frame centre and edges | v0.4 |
 | Drag a corner | Zoom, aspect kept | v0.4 |

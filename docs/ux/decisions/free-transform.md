@@ -1,7 +1,7 @@
 # Free transform of photo clips (#27)
 
-Behaviour decisions for the inspector part (ST-09). ST-13 adds the monitor
-part below.
+Behaviour decisions for the inspector part first, then the monitor part
+below.
 
 ## Inspector (Framing section)
 
@@ -20,7 +20,7 @@ part below.
   photo target and switches off by itself when the selection stops being one
   photo clip, when playback starts and when the project changes.
 
-## Monitor (ST-13)
+## Monitor (#27)
 
 Transform mode shows `TransformOverlay` above the picture while exactly one
 photo clip is selected and "Transform" is on (monitor bar or inspector).

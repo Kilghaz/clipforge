@@ -52,7 +52,7 @@ Gallery rows: "TransformOverlay: turned 12°, cropped, guides on; identity"
 |---|---|---|
 | role / label | role image, label "Picture transform handles" | ✅ |
 | description | "Drag to move. Drag a corner to zoom, an edge to crop, the round handle to rotate. Arrow keys move it." | ✅ |
-| keyboard path without a pointer | arrows move, the inspector edits every value (ST-09) | ✅ |
+| keyboard path without a pointer | arrows move, the inspector edits every value (#27) | ✅ |
 
 ## Gaps
 

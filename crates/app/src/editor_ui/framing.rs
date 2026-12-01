@@ -91,16 +91,31 @@ impl Inner {
 
     /// Transform mode on or off; stays off without a target.
     pub(super) fn set_transform_mode(&mut self, on: bool) {
-        self.transform_mode = on && self.transform_target().is_some();
+        let target = self.transform_target();
+        self.transform_mode = on && target.is_some();
+        self.transform_clip = target
+            .filter(|_| on)
+            .and_then(|i| self.project.clips.get(i))
+            .map(|c| c.id);
         self.transform_mode_changed();
         self.sync_framing();
     }
 
-    /// Leaves transform mode when its target is gone (selection or project
-    /// changed). Called before the inspector is synced.
+    /// Leaves transform mode when its clip is no longer the one selected
+    /// photo (selection, clip or project changed), dropping a running drag
+    /// and rebuilding the preview. Called before the inspector is synced.
     pub(super) fn drop_transform_mode_without_target(&mut self) {
-        if self.transform_mode && self.transform_target().is_none() {
+        if !self.transform_mode {
+            return;
+        }
+        let current = self
+            .transform_target()
+            .and_then(|i| self.project.clips.get(i))
+            .map(|c| c.id);
+        if current.is_none() || current != self.transform_clip {
             self.transform_mode = false;
+            self.transform_clip = None;
+            self.transform_mode_changed();
         }
     }
 
@@ -566,6 +581,34 @@ mod tests {
         assert!(!i.transform_mode);
         assert!(!state(&e).get_transform_mode());
         assert!(!state(&e).get_transform_available());
+    }
+
+    #[test]
+    fn transform_mode_ends_when_another_clip_is_selected() {
+        let e = env();
+        let (c, _, _) = setup(&e, &["photo_landscape.jpg", "photo_portrait.png"]);
+        let mut i = c.inner.borrow_mut();
+        i.project.clips[0].motion = clipforge_core::Motion::ZoomIn;
+        let clips = i.project.clips.clone();
+        i.selection.click(&clips, 0, false, false);
+        i.set_transform_mode(true);
+        assert_eq!(i.snapshot.clips[0].motion, clipforge_core::Motion::None);
+        i.transform_pointer(0, 0.5, 0.5, false);
+        i.transform_pointer(1, 0.55, 0.55, true);
+        assert!(i.transform_drag.is_some());
+        i.selection.click(&clips, 1, false, false);
+        i.sync_timeline();
+        assert!(!i.transform_mode, "other photo");
+        assert!(i.transform_drag.is_none());
+        assert_eq!(i.snapshot.clips[0].motion, clipforge_core::Motion::ZoomIn);
+        assert!(!state(&e).get_transform_mode());
+        // Deselecting leaves it as well.
+        i.selection.click(&clips, 0, false, false);
+        i.set_transform_mode(true);
+        i.selection.clear();
+        i.sync_timeline();
+        assert!(!i.transform_mode, "nothing selected");
+        assert!(i.transform_drag.is_none());
     }
 
     #[test]

@@ -1350,6 +1350,8 @@ export component TimelineStrip inherits Rectangle {
             }
         }
         key-pressed(event) => {
+            // #27 transform mode: Return leaves it and the arrows nudge the picture (page handler).
+            if EditorState.transform-mode && (event.text == Key.Return || event.text == Key.UpArrow || event.text == Key.DownArrow) { return reject; }
             if root.nav-key(event) { return accept; }
             if event.text == Key.Return { EditorState.focus-visible = true; EditorState.toggle-focused-clip(); return accept; }
             // Menu key / Shift+F10: the clip menu at the focused clip (Fluent).
@@ -2204,7 +2206,7 @@ component Inspector inherits Rectangle {
                 }
                 ActionButton { text: @tr("Rotate 90°"); icon: Icons.arrow-rotate-clockwise; clicked => { EditorState.rotate-selected(); } }
                 if EditorState.can-focus-single : ActionButton { text: @tr("Focus point…"); clicked => { EditorState.focus-selected-clip(); } }
-                // ST-09 anchor: free transform controls go below this line.
+                // #27 anchor: free transform controls go below this line.
                 if EditorState.transform-available : ActionButton {
                     text: EditorState.transform-mode ? @tr("Done") : @tr("Transform");
                     icon: Icons.crop;

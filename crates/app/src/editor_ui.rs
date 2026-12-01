@@ -152,6 +152,9 @@ struct Inner {
     snapping_hook: Option<Rc<dyn Fn(bool)>>,
     /// #27: the monitor shows the transform handles (one photo selected).
     transform_mode: bool,
+    /// #27: the clip transform mode was entered on; it ends when another
+    /// clip (or none) is the selected photo.
+    transform_clip: Option<clipforge_core::ClipId>,
     /// #27: the drag of the picture or a handle in progress.
     transform_drag: Option<transform::TransformDrag>,
     /// The text being edited in place on the preview.
@@ -352,6 +355,7 @@ impl EditorController {
             snapping: true,
             snapping_hook: None,
             transform_mode: false,
+            transform_clip: None,
             transform_drag: None,
             editing_text: None,
             text_focus: None,
