@@ -13,7 +13,8 @@ use std::sync::{Arc, OnceLock};
 
 use clipforge_core::project::{MediaRef, RefKind, Transition, TransitionKind};
 use clipforge_core::{
-    Aspect, Clip, ClipSource, Command, Crop, Fit, MediaId, Motion, Project, Quarter, Resolution, Ticks,
+    Aspect, Clip, ClipSource, Command, Crop, Fit, MediaId, Motion, Project, Quarter, Resolution,
+    Ticks,
 };
 use clipforge_render::source::MapProvider;
 use clipforge_render::{

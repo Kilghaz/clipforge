@@ -694,8 +694,7 @@ impl GpuCompositor {
                             scissor,
                             sdr,
                         } => {
-                            let mut u =
-                                quad(dst, size.0, size.1, rotate, alpha, None, hdr && sdr);
+                            let mut u = quad(dst, size.0, size.1, rotate, alpha, None, hdr && sdr);
                             u.uv = uv;
                             turn(&mut u, rotation);
                             (bind_group, u, scissor)
