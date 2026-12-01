@@ -207,32 +207,33 @@ impl Transform {
                 rotation: 0.0,
             };
         }
-        let s = self.zoom_factor();
+        let t = self.clamped();
+        let s = t.zoom_factor();
         let (bx, by) = base.centre();
         let one = f64::from(TRANSFORM_ONE);
         let c = (
-            bx + f64::from(self.x) / one * frame.0,
-            by + f64::from(self.y) / one * frame.1,
+            bx + f64::from(t.x) / one * frame.0,
+            by + f64::from(t.y) / one * frame.1,
         );
         let (pw, ph) = (base.width * s, base.height * s);
         let (px, py) = (c.0 - pw / 2.0, c.1 - ph / 2.0);
-        let l = f64::from(self.crop.left) / one;
-        let t = f64::from(self.crop.top) / one;
-        let r = f64::from(self.crop.right) / one;
-        let b = f64::from(self.crop.bottom) / one;
+        let l = f64::from(t.crop.left) / one;
+        let tp = f64::from(t.crop.top) / one;
+        let r = f64::from(t.crop.right) / one;
+        let b = f64::from(t.crop.bottom) / one;
         let src = Area {
             x: l,
-            y: t,
+            y: tp,
             width: 1.0 - l - r,
-            height: 1.0 - t - b,
+            height: 1.0 - tp - b,
         };
         let q = Area {
             x: px + l * pw,
-            y: py + t * ph,
+            y: py + tp * ph,
             width: pw * src.width,
             height: ph * src.height,
         };
-        let theta = self.radians();
+        let theta = t.radians();
         let (sin, cos) = theta.sin_cos();
         let (qx, qy) = q.centre();
         let (dx, dy) = (qx - c.0, qy - c.1);
@@ -259,13 +260,13 @@ pub fn with_camera(
 ) -> Placement {
     let (z, cx, cy) = camera;
     let (fx, fy) = (frame.0 / 2.0, frame.1 / 2.0);
-    let (mx, my) = p.dst.centre();
-    let m = (
-        fx + z * (mx - fx) - cx * z * base.width,
-        fy + z * (my - fy) - cy * z * base.height,
-    );
     Placement {
-        dst: Area::centred_at(m, p.dst.width * z, p.dst.height * z),
+        dst: Area {
+            x: fx + (p.dst.x - fx) * z + (-cx * z * base.width),
+            y: fy + (p.dst.y - fy) * z + (-cy * z * base.height),
+            width: p.dst.width * z,
+            height: p.dst.height * z,
+        },
         ..p
     }
 }
@@ -678,9 +679,11 @@ mod placement_tests {
         let (fx, fy) = (960.0, 540.0);
         let ex = fx + (BASE.x - fx) * z - cx * z * BASE.width;
         let ey = fy + (BASE.y - fy) * z - cy * z * BASE.height;
-        assert!(close(p.dst.x, ex) && close(p.dst.y, ey));
-        assert!(close(p.dst.width, BASE.width * z));
-        assert!(close(p.dst.height, BASE.height * z));
+        assert_eq!((p.dst.x, p.dst.y), (ex, ey));
+        assert_eq!(
+            (p.dst.width, p.dst.height),
+            (BASE.width * z, BASE.height * z)
+        );
     }
 
     #[test]
@@ -696,6 +699,84 @@ mod placement_tests {
         let after = with_camera(before, (1.3, 0.1, 0.1), BASE, FRAME);
         assert_eq!(after.src, before.src);
         assert_eq!(after.rotation, before.rotation);
+    }
+
+    #[test]
+    fn invalid_input_is_clamped_before_placing() {
+        let p = place(Transform {
+            zoom: 0,
+            crop: Crop {
+                left: 6_000,
+                right: 6_000,
+                ..Crop::default()
+            },
+            ..Transform::IDENTITY
+        });
+        assert!(p.src.width > 0.0 && p.src.height > 0.0);
+        assert!(p.dst.width > 0.0 && p.dst.height > 0.0);
+    }
+
+    #[test]
+    fn camera_on_a_moved_and_turned_placement_moves_its_centre() {
+        let p = place(Transform {
+            x: 1_000,
+            angle: 3_000,
+            crop: Crop {
+                left: 2_000,
+                ..Crop::default()
+            },
+            ..Transform::IDENTITY
+        });
+        let (z, cx, cy) = (1.2, 0.03, -0.04);
+        let q = with_camera(p, (z, cx, cy), BASE, FRAME);
+        let (mx, my) = p.dst.centre();
+        let ex = 960.0 + z * (mx - 960.0) - cx * z * BASE.width;
+        let ey = 540.0 + z * (my - 540.0) - cy * z * BASE.height;
+        let (qx, qy) = q.dst.centre();
+        assert!(close(qx, ex) && close(qy, ey));
+        assert!(close(q.dst.width, p.dst.width * z));
+    }
+
+    #[test]
+    fn plus_and_minus_half_turn_agree() {
+        let t = |angle| Transform {
+            angle,
+            crop: Crop {
+                left: 3_000,
+                ..Crop::default()
+            },
+            ..Transform::IDENTITY
+        };
+        let (a, b) = (place(t(-18_000)), place(t(18_000)));
+        assert!(close(a.dst.x, b.dst.x) && close(a.dst.y, b.dst.y));
+        assert!(close(b.rotation - a.rotation, std::f64::consts::TAU));
+    }
+
+    #[test]
+    fn crop_at_the_pair_limit_leaves_the_far_edge() {
+        let p = place(Transform {
+            crop: Crop {
+                left: 9_500,
+                ..Crop::default()
+            },
+            ..Transform::IDENTITY
+        });
+        assert!(close(p.src.width, 0.05));
+        assert!(close(p.dst.x + p.dst.width, BASE.x + BASE.width));
+    }
+
+    #[test]
+    fn zoom_limits_scale_the_size() {
+        for zoom in [Transform::ZOOM_MIN, Transform::ZOOM_MAX] {
+            let p = place(Transform {
+                zoom,
+                ..Transform::IDENTITY
+            });
+            let s = f64::from(zoom) / 10_000.0;
+            assert!(close(p.dst.width, BASE.width * s));
+            let (cx, cy) = p.dst.centre();
+            assert!(close(cx, BASE.centre().0) && close(cy, BASE.centre().1));
+        }
     }
 
     proptest! {
@@ -716,6 +797,22 @@ mod placement_tests {
             prop_assert!(p.src.y + p.src.height <= 1.0 + 1e-12);
             prop_assert!(p.src.width > 0.0 && p.src.height > 0.0);
             prop_assert_eq!(p.rotation, tr.radians());
+            // Position: the turn keeps the distance of the part from c.
+            let one = 10_000.0;
+            let (bx, by) = BASE.centre();
+            let c = (bx + f64::from(tr.x) / one * FRAME.0, by + f64::from(tr.y) / one * FRAME.1);
+            let s = tr.zoom_factor();
+            let q = (
+                c.0 + (f64::from(tr.crop.left) - f64::from(tr.crop.right)) / one / 2.0 * BASE.width * s,
+                c.1 + (f64::from(tr.crop.top) - f64::from(tr.crop.bottom)) / one / 2.0 * BASE.height * s,
+            );
+            let (dx, dy) = p.dst.centre();
+            let tol = 1e-6 * (1.0 + q.0.abs() + q.1.abs() + c.0.abs() + c.1.abs());
+            prop_assert!((((dx - c.0).powi(2) + (dy - c.1).powi(2)).sqrt()
+                - ((q.0 - c.0).powi(2) + (q.1 - c.1).powi(2)).sqrt()).abs() < tol);
+            if tr.angle == 0 {
+                prop_assert!((dx - q.0).abs() < tol && (dy - q.1).abs() < tol);
+            }
         }
     }
 }
