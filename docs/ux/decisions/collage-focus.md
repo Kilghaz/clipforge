@@ -117,8 +117,9 @@ sections (duration, transition) still apply to all.
   focus point" is a text button in the body under the sliders (only when
   one is set), so the Fluent button row keeps two buttons.
 - **Effect:** saved in the library (all projects); projects that use the
-  photo follow at once as one undo step (like a rotation fix); the preview
-  updates. A focus is used in collage cells and for "Fill frame".
+  photo follow at once as one undo step (like a rotation fix); undo and
+  redo also restore the library's focus point (focus only, not rotation or
+  date), so it stays after reopening; the preview updates. A focus is used in collage cells and for "Fill frame".
 - **Library:** the details panel of a single photo has a "Focus point" row
   ("Set" / "Not set (centre)") with an edit button that opens the dialog.
 

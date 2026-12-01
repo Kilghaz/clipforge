@@ -40,9 +40,12 @@ impl Inner {
         let clip = usize::try_from(index)
             .ok()
             .and_then(|i| self.project.clips.get(i));
-        match clip.map(|c| &c.source) {
-            Some(ClipSource::Photo { .. }) => (true, true),
-            Some(ClipSource::Video { .. }) => (true, false),
+        let Some(clip) = clip else {
+            return (false, false);
+        };
+        match clip.source {
+            ClipSource::Photo { .. } => (true, self.in_library(clip.media)),
+            ClipSource::Video { .. } => (true, false),
             _ => (false, false),
         }
     }
@@ -52,7 +55,10 @@ impl Inner {
     pub(super) fn sync_framing(&self) {
         let Some(w) = self.state() else { return };
         let s = w.global::<EditorState>();
-        s.set_can_focus_single(self.single_selected_photo().is_some());
+        s.set_can_focus_single(
+            self.single_selected_photo()
+                .is_some_and(|id| self.in_library(id)),
+        );
         let target = self.transform_target();
         s.set_transform_available(target.is_some());
         s.set_transform_mode(self.transform_mode && target.is_some());
@@ -157,7 +163,17 @@ impl Inner {
         }
     }
 
+    /// The photo is in this computer's library catalogue (a project opened
+    /// on another computer may use photos the library does not know); the
+    /// focus point window needs the catalogue entry.
+    fn in_library(&self, id: MediaId) -> bool {
+        self.library.catalogue().get(id).is_ok()
+    }
+
     fn open_focus_for(&self, id: MediaId) {
+        if !self.in_library(id) {
+            return;
+        }
         if let Some(open) = &self.open_focus {
             open(id);
         }
@@ -224,6 +240,28 @@ mod tests {
         c.inner.borrow_mut().clip_context(0);
         assert!(state(&e).get_menu_clip_single_media());
         assert!(!state(&e).get_menu_clip_can_focus());
+    }
+
+    #[test]
+    fn focus_is_disabled_for_a_photo_missing_from_the_library() {
+        let e = env();
+        let (c, _, opened) = setup(&e, &["photo_landscape.jpg"]);
+        let mut i = c.inner.borrow_mut();
+        let foreign = MediaId::new();
+        let mut r = i.project.media.values().next().unwrap().clone();
+        r.id = foreign;
+        i.project.media.insert(foreign, r);
+        i.project.clips[0].media = foreign;
+        i.clip_context(0);
+        assert!(state(&e).get_menu_clip_single_media());
+        assert!(!state(&e).get_menu_clip_can_focus());
+        let clips = i.project.clips.clone();
+        i.selection.click(&clips, 0, false, false);
+        i.sync_framing();
+        assert!(!state(&e).get_can_focus_single());
+        i.focus_selected_clip();
+        i.focus_menu_clip();
+        assert!(opened.borrow().is_empty());
     }
 
     #[test]

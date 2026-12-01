@@ -632,7 +632,16 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 
 ### Focus point from the timeline and the inspector (#26)
 
-TODO(ST-14)
+- Right-click a single photo clip: "Focus point…" opens the window. A video
+  clip shows it disabled. The inspector button appears only with exactly one
+  photo clip selected. A photo that is not in the library (project from
+  another computer) has both entries disabled.
+- After saving, the monitor, the timeline card and an export of a "Fill
+  frame" clip crop around the new point; a "Fit inside" clip stays "Fit
+  inside".
+- Undo restores the old point in the library (open the photo in the
+  library) and after closing and reopening the project; redo sets the new
+  one again.
 
 ### Free transform (#27)
 
