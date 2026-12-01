@@ -14,9 +14,12 @@ targets = [
 version = 2
 yanked = "deny"
 ignore = [
-    # ttf-parser is unmaintained but only reached through winit's Wayland
-    # decorations (sctk-adwaita), which are not compiled for our targets.
-    { id = "RUSTSEC-2026-0192", reason = "Linux-only transitive dependency of winit" },
+    # chrono is pulled only by i-slint-core (Slint 1.18); no maintained
+    # drop-in replacement or semver-compatible Slint update removes it.
+    { id = "RUSTSEC-2026-0543", reason = "chrono (unmaintained) comes via i-slint-core; no upgrade or maintained alternative" },
+    # pin-utils is pulled only by spin_on (slint-build, slint-macros); no
+    # semver-compatible Slint update removes it.
+    { id = "RUSTSEC-2026-0441", reason = "pin-utils (unmaintained) comes via spin_on in slint-build/slint-macros; no upgrade or maintained alternative" },
 ]
 
 [licenses]

@@ -36,7 +36,7 @@ proptest = "1"
 winresource = "0.1"
 tempfile = "3"
 cargo_metadata = "0.23"
-rusqlite = { version = "0.40", default-features = false, features = ["bundled", "cache"] }
+rusqlite = { version = "0.41", default-features = false, features = ["bundled", "cache"] }
 crossbeam-channel = "0.5"
 walkdir = "2"
 # App icon rasterizer for cargo xtask icons (#9); already in the tree via Slint.
