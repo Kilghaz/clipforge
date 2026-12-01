@@ -1,0 +1,199 @@
+// Transform handles over the monitor picture (#27). Draws only what `view`
+// says; all maths lives in Rust (`editor_view::transform_edit`).
+import { Theme } from "theme.slint";
+import { Shell } from "shell.slint";
+
+export struct TransformPoint { x: float, y: float }
+
+export struct TransformView {
+    /// Corners of the visible part after turning: TL, TR, BR, BL.
+    corners: [TransformPoint],
+    /// Edge midpoints: top, right, bottom, left.
+    edges: [TransformPoint],
+    knob: TransformPoint,
+    centre: TransformPoint,
+    /// Free angle in degrees (handles turn with it).
+    angle: float,
+    /// Show the vertical / horizontal centre guide (snapped while dragging).
+    guide-x: bool,
+    guide-y: bool,
+}
+
+/// One 8 px square handle, centred on (cx, cy) and turned with the picture.
+/// A path, because a Rectangle cannot be rotated.
+component SquareHandle inherits Path {
+    in property <length> cx;
+    in property <length> cy;
+    in property <float> turn;
+    // Half the side, turned: the corner offsets are (±c - ±s, ±s ± c) * 4.
+    property <float> c: (root.turn * 1deg).cos() * 4;
+    property <float> s: (root.turn * 1deg).sin() * 4;
+    x: root.cx - 8px;
+    y: root.cy - 8px;
+    width: 16px;
+    height: 16px;
+    viewbox-width: 16;
+    viewbox-height: 16;
+    fill: #ffffff;
+    stroke: Theme.selection;
+    stroke-width: 1px;
+    MoveTo { x: 8 - root.c + root.s; y: 8 - root.s - root.c; }
+    LineTo { x: 8 + root.c + root.s; y: 8 + root.s - root.c; }
+    LineTo { x: 8 + root.c - root.s; y: 8 + root.s + root.c; }
+    LineTo { x: 8 - root.c - root.s; y: 8 - root.s + root.c; }
+    Close {}
+}
+
+/// Transform handles over the monitor picture (#27). Sized like
+/// `TextOverlay`: the frame is the centred `frame-aspect` box inside it.
+export component TransformOverlay inherits Rectangle {
+    in property <TransformView> view;
+    in property <float> frame-aspect: 16 / 9;
+    /// Pointer in frame fractions. kind: 0 down, 1 move, 2 up.
+    /// no-snap: Cmd (macOS) / Ctrl (elsewhere) held.
+    callback pointer(/* kind */ int, /* x */ float, /* y */ float, /* no-snap */ bool);
+    /// Arrow keys (dx, dy in -1, 0, 1), Shift = big.
+    callback nudge(int, int, bool);
+    /// Esc or Return.
+    callback leave();
+    /// Takes the keyboard focus (called when the mode turns on).
+    public function focus-handles() { keys.focus(); }
+
+    property <length> pic-w: min(root.width, root.height * root.frame-aspect);
+    property <length> pic-h: root.pic-w / root.frame-aspect;
+    property <length> pic-x: (root.width - root.pic-w) / 2;
+    property <length> pic-y: (root.height - root.pic-h) / 2;
+    property <bool> no-snap;
+
+    accessible-role: image;
+    accessible-label: @tr("Picture transform handles");
+    accessible-description: @tr("Drag to move. Drag a corner to zoom, an edge to crop, the round handle to rotate. Arrow keys move it.");
+
+    function report(kind: int) {
+        root.pointer(kind, (touch.mouse-x - root.pic-x) / root.pic-w, (touch.mouse-y - root.pic-y) / root.pic-h, root.no-snap);
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow {
+                root.nudge(-1, 0, event.modifiers.shift);
+                accept
+            } else if event.text == Key.RightArrow {
+                root.nudge(1, 0, event.modifiers.shift);
+                accept
+            } else if event.text == Key.UpArrow {
+                root.nudge(0, -1, event.modifiers.shift);
+                accept
+            } else if event.text == Key.DownArrow {
+                root.nudge(0, 1, event.modifiers.shift);
+                accept
+            } else if event.text == Key.Escape || event.text == Key.Return {
+                root.leave();
+                accept
+            } else {
+                reject
+            }
+        }
+
+        touch := TouchArea {
+            width: root.width;
+            height: root.height;
+            pointer-event(e) => {
+                root.no-snap = Shell.macos ? e.modifiers.meta : e.modifiers.control;
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.report(0);
+                } else if e.kind == PointerEventKind.move && self.pressed {
+                    root.report(1);
+                } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && e.button == PointerEventButton.left {
+                    root.report(2);
+                }
+            }
+        }
+
+        // Centre guides.
+        if root.view.guide-x : Rectangle {
+            x: root.pic-x + root.pic-w * root.view.centre.x - 0.5px;
+            y: root.pic-y;
+            width: 1px;
+            height: root.pic-h;
+            background: Theme.selection;
+        }
+        if root.view.guide-y : Rectangle {
+            x: root.pic-x;
+            y: root.pic-y + root.pic-h * root.view.centre.y - 0.5px;
+            width: root.pic-w;
+            height: 1px;
+            background: Theme.selection;
+        }
+
+        // Outline of the visible part: a dark stroke under the accent one.
+        Path {
+            x: root.pic-x;
+            y: root.pic-y;
+            width: root.pic-w;
+            height: root.pic-h;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            stroke: #00000099;
+            stroke-width: 3px;
+            MoveTo { x: root.view.corners[0].x * root.pic-w / 1px; y: root.view.corners[0].y * root.pic-h / 1px; }
+            LineTo { x: root.view.corners[1].x * root.pic-w / 1px; y: root.view.corners[1].y * root.pic-h / 1px; }
+            LineTo { x: root.view.corners[2].x * root.pic-w / 1px; y: root.view.corners[2].y * root.pic-h / 1px; }
+            LineTo { x: root.view.corners[3].x * root.pic-w / 1px; y: root.view.corners[3].y * root.pic-h / 1px; }
+            Close {}
+        }
+        Path {
+            x: root.pic-x;
+            y: root.pic-y;
+            width: root.pic-w;
+            height: root.pic-h;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            stroke: Theme.selection;
+            stroke-width: 1px;
+            MoveTo { x: root.view.corners[0].x * root.pic-w / 1px; y: root.view.corners[0].y * root.pic-h / 1px; }
+            LineTo { x: root.view.corners[1].x * root.pic-w / 1px; y: root.view.corners[1].y * root.pic-h / 1px; }
+            LineTo { x: root.view.corners[2].x * root.pic-w / 1px; y: root.view.corners[2].y * root.pic-h / 1px; }
+            LineTo { x: root.view.corners[3].x * root.pic-w / 1px; y: root.view.corners[3].y * root.pic-h / 1px; }
+            Close {}
+        }
+
+        // Line from the top edge midpoint to the rotate knob.
+        Path {
+            x: root.pic-x;
+            y: root.pic-y;
+            width: root.pic-w;
+            height: root.pic-h;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            stroke: Theme.selection;
+            stroke-width: 1px;
+            MoveTo { x: root.view.edges[0].x * root.pic-w / 1px; y: root.view.edges[0].y * root.pic-h / 1px; }
+            LineTo { x: root.view.knob.x * root.pic-w / 1px; y: root.view.knob.y * root.pic-h / 1px; }
+        }
+
+        // Corner handles (zoom), edge handles (crop).
+        for i in 4 : SquareHandle {
+            cx: root.pic-x + root.view.corners[i].x * root.pic-w;
+            cy: root.pic-y + root.view.corners[i].y * root.pic-h;
+            turn: root.view.angle;
+        }
+        for i in 4 : SquareHandle {
+            cx: root.pic-x + root.view.edges[i].x * root.pic-w;
+            cy: root.pic-y + root.view.edges[i].y * root.pic-h;
+            turn: root.view.angle;
+        }
+
+        // Rotate knob.
+        Rectangle {
+            x: root.pic-x + root.view.knob.x * root.pic-w - 5px;
+            y: root.pic-y + root.view.knob.y * root.pic-h - 5px;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: #ffffff;
+            border-width: 1px;
+            border-color: Theme.selection;
+        }
+    }
+}

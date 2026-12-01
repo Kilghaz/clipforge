@@ -1294,6 +1294,12 @@ msgstr "Als Collage hinzufügen"
 msgid "Focus point…"
 msgstr "Fokuspunkt…"
 
+msgid "Picture transform handles"
+msgstr "Griffe für die Bildtransformation"
+
+msgid "Drag to move. Drag a corner to zoom, an edge to crop, the round handle to rotate. Arrow keys move it."
+msgstr "Ziehen verschiebt das Bild. Eine Ecke zoomt, eine Kante beschneidet, der runde Griff dreht. Die Pfeiltasten verschieben es."
+
 msgid "{0} % from the left, {1} % from the top"
 msgstr "{0} % von links, {1} % von oben"
 

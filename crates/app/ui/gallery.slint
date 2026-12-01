@@ -5,6 +5,7 @@
 import { Button, ComboBox, CheckBox, Slider, LineEdit, ProgressIndicator, Palette } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar, PreviewTrackRow, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, PaneTabs, TimelineScrollBar } from "components.slint";
+import { TransformOverlay } from "transform_overlay.slint";
 import { TextBlockTile } from "text_gallery.slint";
 import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView, FocusEditor } from "library.slint";
 import { ProjectCardView } from "projects_window.slint";
@@ -331,6 +332,50 @@ export component GalleryWindow inherits Window {
                         { index: 0, x: 0, width: 200, row: 0, title: "Keyboard focus", focused: true },
                         { index: 1, x: 220, width: 180, row: 0, title: "Selected + focus", selected: true },
                     ];
+                }
+            }
+        }
+        Row {
+            title: "TransformOverlay: turned 12°, cropped, guides on; identity";
+            HorizontalLayout {
+                spacing: Theme.space-m;
+                Rectangle {
+                    width: 320px;
+                    height: 180px;
+                    background: Theme.surface-canvas;
+                    Image { source: root.sample; image-fit: contain; width: parent.width; height: parent.height; }
+                    TransformOverlay {
+                        width: parent.width;
+                        height: parent.height;
+                        view: {
+                            corners: [{ x: 0.2, y: 0.12 }, { x: 0.86, y: 0.28 }, { x: 0.8, y: 0.88 }, { x: 0.14, y: 0.72 }],
+                            edges: [{ x: 0.53, y: 0.2 }, { x: 0.83, y: 0.58 }, { x: 0.47, y: 0.8 }, { x: 0.17, y: 0.42 }],
+                            knob: { x: 0.55, y: 0.07 },
+                            centre: { x: 0.5, y: 0.5 },
+                            angle: 12,
+                            guide-x: true,
+                            guide-y: true,
+                        };
+                    }
+                }
+                Rectangle {
+                    width: 320px;
+                    height: 180px;
+                    background: Theme.surface-canvas;
+                    Image { source: root.sample; image-fit: contain; width: parent.width; height: parent.height; }
+                    TransformOverlay {
+                        width: parent.width;
+                        height: parent.height;
+                        view: {
+                            corners: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }],
+                            edges: [{ x: 0.5, y: 0 }, { x: 1, y: 0.5 }, { x: 0.5, y: 1 }, { x: 0, y: 0.5 }],
+                            knob: { x: 0.5, y: 0.08 },
+                            centre: { x: 0.5, y: 0.5 },
+                            angle: 0,
+                            guide-x: false,
+                            guide-y: false,
+                        };
+                    }
                 }
             }
         }

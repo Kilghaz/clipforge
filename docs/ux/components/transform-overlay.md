@@ -1,0 +1,60 @@
+# TransformOverlay (spec card)
+
+Status: draft 2026-12-01
+Implementation: `crates/app/ui/transform_overlay.slint` → `TransformOverlay`
+Gallery rows: "TransformOverlay: turned 12°, cropped, guides on; identity"
+
+## References (read, not remembered)
+
+| Source | Page | Owns |
+|---|---|---|
+| Spectrum | https://spectrum.adobe.com/ | on-canvas transform handles: corner zoom, edge crop, rotate knob |
+| Fluent 2 | https://fluent2.microsoft.design/ | focus and keyboard behaviour of custom controls |
+| NN/G | https://www.nngroup.com/articles/direct-manipulation/ | continuous representation while dragging; keyboard alternative; reversible |
+| ClipForge | `docs/ux/components/text-overlay.md` | handle look, sizes and colours reused |
+
+## Anatomy
+
+| Element | Reference says | Ours | Status | Evidence |
+|---|---|---|---|---|
+| Frame box | the picture the handles sit on | `pic-w = min(width, height * frame-aspect)`, centred, like `TextOverlay`; a point `(fx, fy)` is at `pic + f * pic-size`; the part outside the frame is not dimmed | ✅ | gallery |
+| Outline | shows the visible part | closed path through `corners`, 1 px `Theme.selection` over a 3 px dark stroke (contrast on light photos) | ✅ | gallery |
+| Handles | grab points | 8 squares (corners, edge midpoints), 8 px, white, 1 px selection border, turned by `view.angle` | ✅ | gallery |
+| Rotate knob | rotation | 10 px white circle at `knob`, 1 px line to the top edge midpoint | ✅ | gallery |
+| Guides | alignment feedback | 1 px selection line through the frame centre while `guide-x` / `guide-y` | ✅ | gallery |
+
+## States
+
+| State | Ours | Status |
+|---|---|---|
+| idle / dragging | same drawing; the view comes from Rust on every move | ✅ |
+| focused | keyboard focus is on the handles (`focus-handles()`); no extra ring, the outline is the indicator | ✅ |
+
+## Input
+
+| Rule | Ours | Status |
+|---|---|---|
+| Pointer | one full-size `TouchArea`: down / move while pressed / up become `pointer(kind, fx, fy, no-snap)` in frame fractions; no hit testing here (Rust decides) | ✅ |
+| No-snap | Cmd (macOS) / Ctrl (elsewhere) held; moves use the modifiers of the last pointer event | ✅ |
+| Cursor | default; a per-handle cursor is out of scope (Slint has no hit testing) | ✅ |
+
+## Keyboard
+
+| Key | Ours |
+|---|---|
+| arrows | `nudge(dx, dy, shift)`, Shift = big step |
+| Esc, Return | `leave()` |
+| anything else | rejected |
+
+## Accessibility
+
+| Rule | Ours | Status |
+|---|---|---|
+| role / label | role image, label "Picture transform handles" | ✅ |
+| description | "Drag to move. Drag a corner to zoom, an edge to crop, the round handle to rotate. Arrow keys move it." | ✅ |
+| keyboard path without a pointer | arrows move, the inspector edits every value (ST-09) | ✅ |
+
+## Gaps
+
+Placement on the monitor, the mode toggle and the Rust callbacks come with
+the transform mode wiring (#27).

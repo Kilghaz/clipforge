@@ -38,6 +38,7 @@ fn every_exported_component_has_a_gallery_row() {
         "library.slint",
         "editor.slint",
         "text_gallery.slint",
+        "transform_overlay.slint",
     ] {
         for name in exported_components(&ui(file)) {
             if pages.contains(&name.as_str()) {
@@ -72,6 +73,7 @@ fn every_component_card_points_at_an_existing_component() {
         "projects_window.slint",
         "generate_music_window.slint",
         "text_gallery.slint",
+        "transform_overlay.slint",
     ]
     .iter()
     .map(|f| ui(f))
