@@ -119,11 +119,12 @@ fn pick(indices: &[u8], len: usize) -> Vec<usize> {
     v
 }
 
-/// Converts an op into a command valid for `p`, or `None` to skip.
+/// The indices in `idx` that point at photo clips.
 fn photos_among(p: &Project, idx: Vec<usize>) -> Vec<usize> {
     idx.into_iter().filter(|&k| p.clips[k].is_photo()).collect()
 }
 
+/// Converts an op into a command valid for `p`, or `None` to skip.
 fn concrete(op: &Op, p: &Project) -> Option<Command> {
     let len = p.clips.len();
     let photo_id = p.media.values().find(|m| m.kind == RefKind::Photo)?.id;

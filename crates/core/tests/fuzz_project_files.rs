@@ -174,6 +174,8 @@ fn nasty_value() -> impl Strategy<Value = Value> {
         Just(Value::from(0)),
         Just(Value::from(-1)),
         Just(Value::from(i64::MIN)),
+        Just(Value::from(i32::MIN)),
+        Just(Value::from(i32::MAX)),
         Just(Value::from(i64::MAX)),
         Just(Value::from(u64::MAX)),
         Just(Value::from(1e308)),

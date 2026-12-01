@@ -113,9 +113,9 @@ impl Transform {
     pub fn is_valid(&self) -> bool {
         let c = &self.crop;
         (Self::ZOOM_MIN..=Self::ZOOM_MAX).contains(&self.zoom)
-            && self.x.abs() <= Self::OFFSET_MAX
-            && self.y.abs() <= Self::OFFSET_MAX
-            && self.angle.abs() <= Self::ANGLE_MAX
+            && (-Self::OFFSET_MAX..=Self::OFFSET_MAX).contains(&self.x)
+            && (-Self::OFFSET_MAX..=Self::OFFSET_MAX).contains(&self.y)
+            && (-Self::ANGLE_MAX..=Self::ANGLE_MAX).contains(&self.angle)
             && [c.left, c.top, c.right, c.bottom]
                 .iter()
                 .all(|&e| e <= Self::CROP_MAX)
@@ -221,6 +221,17 @@ mod tests {
     fn is_valid_matches_the_ranges() {
         let id = Transform::IDENTITY;
         assert!(id.is_valid());
+        // i32::MIN must not overflow `abs()` and must be rejected.
+        assert!(!Transform { x: i32::MIN, ..id }.is_valid());
+        assert!(!Transform { y: i32::MIN, ..id }.is_valid());
+        assert!(
+            !Transform {
+                angle: i32::MIN,
+                ..id
+            }
+            .is_valid()
+        );
+        assert!(!Transform { x: i32::MAX, ..id }.is_valid());
         for (t, ok) in [
             (Transform { zoom: 1_000, ..id }, true),
             (Transform { zoom: 999, ..id }, false),
