@@ -5,16 +5,23 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
-use clipforge_core::{Project, Ticks};
+use clipforge_core::{MediaId, Project, Ticks};
 use clipforge_render::{Frame, RenderQuality, SourceProvider};
 
 struct Shared {
     request: Mutex<Option<(Arc<Project>, Ticks)>>,
-    result: Mutex<Option<Frame>>,
+    result: Mutex<Option<RenderedFrame>>,
     stop: AtomicBool,
     /// The worker's renderer can make HDR frames (a GPU was found).
     hlg: AtomicBool,
     cv: Condvar,
+}
+
+/// A rendered preview frame with the stills this render could not draw.
+pub(crate) struct RenderedFrame {
+    pub(crate) frame: Frame,
+    /// Stills the render could not draw (drawn as the placeholder).
+    pub(crate) missing: Vec<MediaId>,
 }
 
 pub(crate) struct PreviewWorker {
@@ -23,8 +30,12 @@ pub(crate) struct PreviewWorker {
 }
 
 impl PreviewWorker {
-    /// Starts the worker. `sources` must be usable from the worker thread.
-    pub(crate) fn start(sources: Arc<dyn SourceProvider + Send + Sync>) -> PreviewWorker {
+    /// Starts the worker. `sources` must be usable from the worker thread;
+    /// `take_missing` runs on the worker thread right after each render.
+    pub(crate) fn start(
+        sources: Arc<dyn SourceProvider + Send + Sync>,
+        take_missing: Arc<dyn Fn() -> Vec<MediaId> + Send + Sync>,
+    ) -> PreviewWorker {
         let shared = Arc::new(Shared {
             request: Mutex::new(None),
             result: Mutex::new(None),
@@ -60,8 +71,9 @@ impl PreviewWorker {
                     };
                     let frame =
                         compositor.render(&project, t, RenderQuality::Preview, sources.as_ref());
+                    let missing = take_missing();
                     if let Ok(mut r) = worker.result.lock() {
-                        *r = Some(frame);
+                        *r = Some(RenderedFrame { frame, missing });
                     }
                 }
             })
@@ -84,7 +96,17 @@ impl PreviewWorker {
         self.shared.hlg.load(Ordering::SeqCst)
     }
 
-    pub(crate) fn take_frame(&self) -> Option<Frame> {
+    /// Whether a frame is waiting (tests).
+    #[cfg(test)]
+    pub(crate) fn peek_ready(&self) -> Option<()> {
+        self.shared
+            .result
+            .lock()
+            .ok()
+            .and_then(|r| r.as_ref().map(|_| ()))
+    }
+
+    pub(crate) fn take_frame(&self) -> Option<RenderedFrame> {
         self.shared.result.lock().ok().and_then(|mut r| r.take())
     }
 }
@@ -107,7 +129,7 @@ mod tests {
 
     #[test]
     fn renders_requested_frames_and_coalesces() {
-        let worker = PreviewWorker::start(Arc::new(MapProvider::default()));
+        let worker = PreviewWorker::start(Arc::new(MapProvider::default()), Arc::new(Vec::new));
         let project = Arc::new(Project::new());
         for i in 0..50 {
             worker.request(Arc::clone(&project), Ticks::from_millis(i));
@@ -120,8 +142,40 @@ mod tests {
             frame = worker.take_frame();
             std::thread::sleep(Duration::from_millis(5));
         }
-        let frame = frame.expect("a frame arrives");
+        let frame = frame.expect("a frame arrives").frame;
         assert_eq!((frame.width, frame.height), (960, 540));
         assert!(worker.take_frame().is_none(), "frames are taken once");
+    }
+
+    #[test]
+    fn each_frame_carries_the_stills_it_missed() {
+        let a = MediaId::new();
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let c = Arc::clone(&calls);
+        let worker = PreviewWorker::start(
+            Arc::new(MapProvider::default()),
+            Arc::new(move || {
+                if c.fetch_add(1, Ordering::SeqCst) == 0 {
+                    vec![a]
+                } else {
+                    Vec::new()
+                }
+            }),
+        );
+        let project = Arc::new(Project::new());
+        let wait = |worker: &PreviewWorker| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                if let Some(f) = worker.take_frame() {
+                    return f;
+                }
+                assert!(Instant::now() < deadline, "no frame");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        worker.request(Arc::clone(&project), Ticks::from_millis(0));
+        assert_eq!(wait(&worker).missing, vec![a]);
+        worker.request(project, Ticks::from_millis(1));
+        assert!(wait(&worker).missing.is_empty());
     }
 }

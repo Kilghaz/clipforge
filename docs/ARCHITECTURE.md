@@ -233,6 +233,16 @@ caches: stills with mips (LRU, 768 MB), one texture per video (re-upload on new 
 `tests/gpu_matches_cpu.rs` keeps both compositors in step; it skips when
 no adapter is available.
 
+### Preview stills (#24)
+
+Preview pictures of photos are decoded by `"preview still"` jobs
+(`PreviewStills`, a byte-bounded LRU), never on the UI thread. The preview
+worker returns each `RenderedFrame` with the ids its own render missed. The
+editor requests those thumbnails and decodes them by job; while a missing
+photo is still loading the monitor keeps the frame it shows, and when it is
+loaded the preview renders again. Only photos that cannot be loaded (failed
+or unavailable thumbnail) show the grey placeholder.
+
 ## Music and titles (Milestone 5)
 
 ```

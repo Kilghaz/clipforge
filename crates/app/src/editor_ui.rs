@@ -4,7 +4,6 @@
 //! project is mutated only through `History::apply`.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -15,9 +14,9 @@ use clipforge_core::timeline::total_duration;
 use clipforge_core::{Aspect, Command, Fit, History, MediaId, Project, ProjectSettings, Ticks};
 use clipforge_jobs::{Priority, Scheduler};
 use clipforge_library::{Library, ThumbLevel};
-use clipforge_media::{Backends, FfmpegCli, MediaInfo, Prober};
+use clipforge_media::{Backends, FfmpegCli};
 use clipforge_platform::AppDirs;
-use clipforge_render::{Frame, SourceImage, SourceProvider};
+use clipforge_render::{Frame, SourceProvider};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use tracing::{info, warn};
 
@@ -51,6 +50,7 @@ use export::ExportRun;
 use files::adopt_fixes;
 pub(crate) use generate::{API_KEYS_URL, KeyOp};
 use gestures::{TransitionDrag, TrimState};
+use preview::PreviewSources;
 
 const AUTOSAVE_DELAY: Duration = Duration::from_secs(3);
 /// Memory for decoded preview stills (about 250 photos at 960 px).
@@ -66,61 +66,8 @@ pub(crate) struct EditorController {
     _timer: Timer,
 }
 
-/// Preview pixels: stills from the library's 1280 px thumbnails, video
-/// frames from the player's background fetchers. Shared with the preview
-/// worker thread, hence the mutexes.
-struct PreviewSources {
-    /// Decoded preview stills, within `PREVIEW_IMAGE_BUDGET`.
-    images: Mutex<ByteLru<MediaId, SourceImage>>,
-    missing: Mutex<HashSet<MediaId>>,
-    player: Arc<Player>,
-    /// Path and probe info per video, for opening fetchers.
-    videos: Mutex<HashMap<MediaId, (PathBuf, MediaInfo)>>,
-    backends: Backends,
-}
-
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-impl SourceProvider for PreviewSources {
-    fn still(&self, media: MediaId, _max_edge: u32) -> Option<SourceImage> {
-        let hit = lock(&self.images).get(&media);
-        if hit.is_none() {
-            lock(&self.missing).insert(media);
-        }
-        hit
-    }
-
-    fn video_frame(
-        &self,
-        media: MediaId,
-        source_time: Ticks,
-        _max_edge: u32,
-    ) -> Option<SourceImage> {
-        self.player.video_frame(media, source_time, || {
-            let videos = lock(&self.videos);
-            let (path, info) = videos.get(&media)?;
-            Some((path.clone(), info.clone()))
-        })
-    }
-}
-
-impl PreviewSources {
-    /// Makes sure the player can open `media` (probes once).
-    fn register_video(&self, media: MediaId, path: &std::path::Path) {
-        if lock(&self.videos).contains_key(&media) {
-            return;
-        }
-        if let Ok(info) = self.backends.probe(path) {
-            lock(&self.videos).insert(media, (path.to_path_buf(), info));
-        }
-    }
-
-    /// Ids the last render could not draw; cleared for the next render.
-    fn take_missing(&self) -> Vec<MediaId> {
-        lock(&self.missing).drain().collect()
-    }
 }
 
 struct Inner {
@@ -161,6 +108,8 @@ struct Inner {
     strip_thumbs: ByteLru<MediaId, slint::Image>,
     preview_dirty: bool,
     last_preview: Instant,
+    /// A preview frame is on screen (kept while the next photo loads).
+    preview_shown: bool,
     dirty_since: Option<Instant>,
     last_prune: Instant,
     /// When the status message was set; cleared after `STATUS_VISIBLE`.
@@ -304,16 +253,14 @@ impl EditorController {
             }
         }
 
-        let preview: Arc<PreviewSources> = Arc::new(PreviewSources {
-            images: Mutex::new(ByteLru::new(PREVIEW_IMAGE_BUDGET)),
-            missing: Mutex::new(HashSet::new()),
-            player: Arc::new(Player::new(
+        let preview: Arc<PreviewSources> = Arc::new(PreviewSources::new(
+            Arc::new(Player::new(
                 FfmpegCli::discover(),
                 clipforge_render::PREVIEW_LONG_EDGE,
             )),
-            videos: Mutex::new(HashMap::new()),
-            backends: backends.clone(),
-        });
+            backends.clone(),
+        ));
+        let missing_source = Arc::clone(&preview);
         let export_window = ExportWindow::new()
             .inspect_err(|e| warn!(error = %e, "cannot create the export window"))
             .ok();
@@ -347,7 +294,10 @@ impl EditorController {
             last_tick: Instant::now(),
             pps: editor_view::DEFAULT_PIXELS_PER_SECOND,
             preview: Arc::clone(&preview),
-            worker: PreviewWorker::start(preview),
+            worker: PreviewWorker::start(
+                Arc::clone(&preview) as Arc<dyn SourceProvider + Send + Sync>,
+                Arc::new(move || missing_source.take_missing()),
+            ),
             snapshot: Arc::new(Project::new()),
             last_played_frame: -1,
             clips_model,
@@ -356,6 +306,7 @@ impl EditorController {
             strip_thumbs: ByteLru::new(STRIP_THUMB_BUDGET),
             preview_dirty: true,
             last_preview: Instant::now() - PREVIEW_MIN_INTERVAL,
+            preview_shown: false,
             dirty_since: None,
             last_prune: Instant::now(),
             status_since: None,
@@ -889,9 +840,9 @@ impl EditorController {
         self.inner.borrow_mut().snapping_hook = Some(hook);
     }
 
-    pub(crate) fn preview_thumb_handle(&self) -> Rc<dyn Fn(MediaId, PathBuf)> {
+    pub(crate) fn preview_thumb_handle(&self) -> Rc<dyn Fn(MediaId, Option<PathBuf>)> {
         let inner = Rc::clone(&self.inner);
-        Rc::new(move |id, path| run_or_defer(&inner, move |i| i.load_preview_image(id, &path)))
+        Rc::new(move |id, path| run_or_defer(&inner, move |i| i.preview_thumb(id, path)))
     }
 
     /// Opens the project at `path` (command line, "Open with").
@@ -1735,12 +1686,17 @@ impl Inner {
                     .set_status_text(SharedString::default());
             }
         }
-        if let Some(frame) = self.worker.take_frame()
-            && let Some(w) = self.state()
-        {
-            w.global::<EditorState>()
-                .set_preview(frame_to_image(&frame));
+        if let Some(rendered) = self.worker.take_frame() {
+            self.request_stills(&rendered.missing, Priority::Interactive);
+            if self.show_rendered(&rendered.missing)
+                && let Some(w) = self.state()
+            {
+                w.global::<EditorState>()
+                    .set_preview(frame_to_image(&rendered.frame));
+                self.preview_shown = true;
+            }
         }
+        self.pick_up_loaded_stills();
         if now.duration_since(self.last_prune) > Duration::from_secs(2) {
             self.last_prune = now;
             self.preview.player.prune();
@@ -1780,36 +1736,8 @@ impl Inner {
     fn render_preview(&mut self) {
         self.preview_dirty = false;
         self.last_preview = Instant::now();
-        // Stills the previous render lacked: fetch their preview thumbnails.
-        for id in self.preview.take_missing() {
-            if let Some(path) =
-                self.library
-                    .request_thumb(id, ThumbLevel::Preview, Priority::Interactive)
-            {
-                self.load_preview_image(id, &path);
-            }
-        }
         self.worker
             .request(Arc::clone(&self.snapshot), self.playhead);
-    }
-
-    fn load_preview_image(&mut self, id: MediaId, path: &std::path::Path) {
-        let Ok(img) = image::open(path) else { return };
-        let rgba = img.into_rgba8();
-        let (w, h) = rgba.dimensions();
-        let bytes = u64::from(w) * u64::from(h) * 4;
-        lock(&self.preview.images).insert(
-            id,
-            SourceImage {
-                width: w,
-                height: h,
-                rgba: Arc::new(rgba.into_raw()),
-            },
-            bytes,
-        );
-        if self.project.clips.iter().any(|c| c.uses(id)) {
-            self.preview_dirty = true;
-        }
     }
 
     // ----- sync to Slint ----------------------------------------------------

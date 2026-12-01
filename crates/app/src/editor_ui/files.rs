@@ -144,6 +144,7 @@ impl Inner {
     /// just deleted in the browser: saving would bring it back).
     pub(super) fn discard_project(&mut self) {
         self.project = Project::new();
+        self.reset_preview();
         self.history.clear();
         self.selection.clear();
         self.project_path = None;
@@ -196,6 +197,7 @@ impl Inner {
             Ok(mut p) => {
                 adopt_fixes(&mut p, &self.library);
                 self.project = p;
+                self.reset_preview();
                 self.history.clear();
                 self.selection.clear();
                 self.project_path = Some(path);

@@ -69,7 +69,7 @@ struct Inner {
     /// Editor hook: add these library items to the timeline.
     add_to_timeline: Option<Rc<dyn Fn(Vec<MediaId>)>>,
     /// Editor hook: a preview-size thumbnail is ready.
-    preview_ready: Option<Rc<dyn Fn(MediaId, PathBuf)>>,
+    preview_ready: Option<PreviewThumbHook>,
     /// Editor hook: drag hover over the strip (`Some(x)` in strip content px) or leave.
     drop_hover: Option<Rc<dyn Fn(Option<f32>)>>,
     /// Editor hook: drop these items at strip content x.
@@ -126,6 +126,8 @@ pub(crate) type CollageDropHook = Rc<dyn Fn(Vec<MediaId>, Option<(f32, f32)>)>;
 
 /// Callback that inserts library items into the timeline at a strip x.
 type DropInsertHook = Rc<dyn Fn(Vec<MediaId>, f32)>;
+/// Preview thumbnail made (`Some`) or failed (`None`), for the editor.
+type PreviewThumbHook = Rc<dyn Fn(MediaId, Option<PathBuf>)>;
 
 struct Press {
     index: usize,
@@ -421,7 +423,7 @@ impl LibraryController {
     pub(crate) fn connect_editor(
         &self,
         add: Rc<dyn Fn(Vec<MediaId>)>,
-        preview_ready: Rc<dyn Fn(MediaId, PathBuf)>,
+        preview_ready: PreviewThumbHook,
         drop_hover: Rc<dyn Fn(Option<f32>)>,
         drop_insert: DropInsertHook,
     ) {
@@ -995,12 +997,17 @@ impl Inner {
                     ThumbLevel::Preview => {
                         self.focus_preview_ready(id, &path);
                         if let Some(hook) = self.preview_ready.clone() {
-                            hook(id, path);
+                            hook(id, Some(path));
                         }
                     }
                 },
                 LibraryEvent::ThumbFailed { id, level, message } => {
                     debug!(%id, ?level, message, "thumbnail failed");
+                    if level == ThumbLevel::Preview
+                        && let Some(hook) = self.preview_ready.clone()
+                    {
+                        hook(id, None);
+                    }
                     if let Some(&index) = self.index_of.get(&id) {
                         self.update_cell(index, |c| c.pending = false);
                     }

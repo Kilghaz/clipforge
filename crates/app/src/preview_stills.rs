@@ -1,8 +1,6 @@
 //! Decoded preview stills for the preview worker (#24): a byte-bounded LRU
 //! filled by decode jobs off the UI thread, so the editor never decodes a
 //! picture while the user is scrubbing or jumping between photos.
-// ST-17 wires this into the editor; until then only the tests use it.
-#![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
