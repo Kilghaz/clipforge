@@ -601,7 +601,17 @@ Things CI cannot verify. Run before tagging a milestone.
 
 ### Import buttons with the real dialog (#22)
 
-TODO(ST-06)
+Agents cannot run this (the real dialog, and the bug only shows on Windows):
+the user checks it from the pre-release, on Windows and on macOS.
+
+- [ ] Each entry point opens the dialog in front of the app: the header
+  "Import files…" and "Import folder…" buttons, the empty-state actions, and
+  the app menu "Add files to library…" / "Add folder to library…".
+- [ ] Picked files and a picked folder land in the folder that is open in
+  the library (and show up in the grid).
+- [ ] Cancel imports nothing and shows no error.
+- [ ] The dialog is modal to the main window: the app does not react while it
+  is open, and it cannot hide behind the main window.
 
 ### Deleting a library folder (#23)
 

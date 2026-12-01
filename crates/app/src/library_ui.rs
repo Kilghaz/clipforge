@@ -89,6 +89,8 @@ struct Inner {
     width: f32,
     /// Editor hook: the library fixed these items (date, rotation).
     media_fixed: Option<Rc<dyn Fn(Vec<clipforge_core::MediaRef>)>>,
+    /// The file dialogs of the import buttons (replaceable in tests).
+    picker: picker::Picker,
     /// Editor hook: "Add as collage".
     add_collage: Option<Rc<dyn Fn(Vec<MediaId>)>>,
     /// Editor hook: into the selected collage (at a point of its canvas).
@@ -170,6 +172,7 @@ impl LibraryController {
             list_mode: false,
             width: 0.0,
             media_fixed: None,
+            picker: picker::system_picker(window.as_weak()),
             add_collage: None,
             add_to_collage: None,
             collage_hover: None,
@@ -194,24 +197,22 @@ impl LibraryController {
             }};
         }
         // File dialogs run a native modal loop: pick first, without holding
-        // the controller, then import.
-        {
+        // the controller, then import once the dialog is closed.
+        for (kind, set) in [
+            (picker::PickKind::Files, true),
+            (picker::PickKind::Folders, false),
+        ] {
             let inner = Rc::clone(&inner);
-            state.on_add_files(move || {
-                let exts: Vec<&str> = MediaKind::supported_extensions().collect();
-                let picked = rfd::FileDialog::new()
-                    .add_filter("Media", &exts)
-                    .pick_files()
-                    .unwrap_or_default();
-                inner.borrow().start_import(picked);
-            });
-        }
-        {
-            let inner = Rc::clone(&inner);
-            state.on_add_folder(move || {
-                let picked = rfd::FileDialog::new().pick_folders().unwrap_or_default();
-                inner.borrow().start_import(picked);
-            });
+            let handler = move || {
+                let pick = Rc::clone(&inner.borrow().picker);
+                let picked = pick(kind);
+                run_or_defer(&inner, move |i| i.start_import(picked));
+            };
+            if set {
+                state.on_add_files(handler);
+            } else {
+                state.on_add_folder(handler);
+            }
         }
         on!(on_search_changed, |i, text| {
             i.view.search = text.to_string();
@@ -489,6 +490,12 @@ impl LibraryController {
                 i.refresh_inspector();
             });
         })
+    }
+
+    /// Replaces the file dialogs of the import buttons (tests).
+    #[cfg(test)]
+    pub(crate) fn set_picker(&self, picker: picker::Picker) {
+        self.inner.borrow_mut().picker = picker;
     }
 
     /// A cloneable closure that starts an import; for event hooks that
