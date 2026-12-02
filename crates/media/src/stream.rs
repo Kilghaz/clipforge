@@ -81,12 +81,23 @@ fn default_hwaccel() -> Option<&'static str> {
     if HWACCEL_BROKEN.load(Ordering::Relaxed) {
         return None;
     }
-    if cfg!(target_os = "macos") {
+    let platform = if cfg!(target_os = "macos") {
         Some("videotoolbox")
     } else if cfg!(windows) {
         Some("d3d11va")
     } else {
         None
+    };
+    hwaccel_unless_off(platform, std::env::var("CLIPFORGE_HWACCEL").ok().as_deref())
+}
+
+/// `CLIPFORGE_HWACCEL=off` decodes in software. CI sets it: the virtual
+/// Macs of GitHub's runners have a VideoToolbox that fails mid-stream.
+fn hwaccel_unless_off(platform: Option<&'static str>, env: Option<&str>) -> Option<&'static str> {
+    if env.is_some_and(|v| v.trim().eq_ignore_ascii_case("off")) {
+        None
+    } else {
+        platform
     }
 }
 
@@ -480,6 +491,17 @@ mod tests {
         // 2 s at 25 fps minus 0.5 s = 37 or 38 frames depending on rounding.
         assert!((36..=39).contains(&n), "{n}");
         assert!(r.next_frame().unwrap().is_none(), "stays finished");
+    }
+
+    #[test]
+    fn hwaccel_off_switch_turns_hardware_decoding_off() {
+        let vt = Some("videotoolbox");
+        assert_eq!(hwaccel_unless_off(vt, None), vt);
+        assert_eq!(hwaccel_unless_off(vt, Some("")), vt);
+        assert_eq!(hwaccel_unless_off(vt, Some("on")), vt);
+        assert_eq!(hwaccel_unless_off(vt, Some("off")), None);
+        assert_eq!(hwaccel_unless_off(vt, Some(" OFF ")), None);
+        assert_eq!(hwaccel_unless_off(None, None), None);
     }
 
     #[test]

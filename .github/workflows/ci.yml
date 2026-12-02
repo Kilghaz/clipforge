@@ -36,6 +36,9 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
+    env:
+      # GitHub's virtual Macs have a VideoToolbox that fails mid-stream.
+      CLIPFORGE_HWACCEL: ${{ startsWith(matrix.os, 'macos') && 'off' || '' }}
     strategy:
       fail-fast: false
       matrix:
