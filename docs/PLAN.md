@@ -108,7 +108,7 @@ collaboration, mobile.
 | Errors | `thiserror` in libraries, `anyhow` only at the app edge, `tracing` for logs | Typed errors are testable. |
 | Testing | `cargo test`, `proptest`, `insta` snapshots, golden-image tests with tolerance, `criterion` benches | See section 5. |
 | Packaging | `cargo-bundle`/`cargo-packager` producing `.app` + `.dmg` and `.msi`; ffmpeg binary bundled | Double-click install on both platforms. |
-| CI | GitHub Actions, matrix macos-14 (arm64) + windows-latest | Windows never rots. |
+| CI | GitHub Actions, matrix macos-15 (arm64) + windows-latest | Windows never rots. |
 
 Rejected: web technology of any kind (Tauri, Electron, Dioxus web), SwiftUI +
 WinUI dual UI, native Media Foundation encoding, in-process encoding, floats
