@@ -35,6 +35,7 @@ jobs:
     name: check (${{ matrix.os }})
     if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -69,7 +70,7 @@ jobs:
       # Tests first: they need full codegen of every dependency and that
       # build is what the cache keeps. Clippy afterwards only adds rmeta.
       - name: Tests
-        run: cargo nextest run --workspace --cargo-profile ci
+        run: cargo nextest run --workspace --cargo-profile ci --profile ci
       - name: Doc tests
         run: cargo test --workspace --doc --profile ci
       - name: Clippy

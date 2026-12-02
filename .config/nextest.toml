@@ -1,0 +1,5 @@
+# CI profile (`cargo nextest run --profile ci`): a hanging test fails by
+# name after 10 minutes instead of blocking the job until GitHub kills it.
+[profile.ci]
+slow-timeout = { period = "60s", terminate-after = 10 }
+fail-fast = false
