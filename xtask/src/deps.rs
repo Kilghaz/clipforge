@@ -13,6 +13,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("clipforge-platform", &[]),
     ("clipforge-i18n", &[]),
     ("clipforge-online", &["clipforge-jobs"]),
+    ("clipforge-retouch", &["clipforge-jobs"]),
     ("clipforge-media", &["clipforge-core"]),
     (
         "clipforge-library",
@@ -45,6 +46,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "clipforge-i18n",
             "clipforge-media",
             "clipforge-online",
+            "clipforge-retouch",
         ],
     ),
     ("xtask", &[]),

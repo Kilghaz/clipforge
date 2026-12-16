@@ -15,6 +15,7 @@ Redrawn from the code after each milestone. Last update: collages and focus poin
 | `clipforge-platform` | OS glue | `AppDirs`, `cloud_status`, `icloud_stub`, `hydrate`, `hevc_playback`, `open_uri`, `reveal_in_file_manager`, `keychain` (`SecretStore`, `OsKeychain`, `MemoryStore`; ADR-0019) |
 | `clipforge-i18n` | Languages | `Language`, `LanguagePreference` |
 | `clipforge-online` | Network services (ADR-0019): ElevenLabs Music with the user's own key | `Client` (`compose`), `Transport` / `HttpTransport` (blocking ureq + rustls), `MusicError`, `Model`, `track_lengths`, `generate` (job body: tracks in order, cancel + cleanup) |
+| `clipforge-retouch` | Object removal (ADR-0024): padded crop around the mask, model at its own size, feathered blend only inside the mask, so unmasked pixels stay bit-identical. IO-light: only lossless PNG writing | `remove`, `Inpainter`, `Picture`, `Mask`, `RetouchError`, `write_png`, `model_path`, `load_model`, `testing::FlatInpainter` |
 | `clipforge-app` | Slint UI | `MainWindow` (library panel + editor), tool windows (`SettingsWindow`, `ExportWindow`, `GenerateMusicWindow`, `ProjectSettingsWindow`, `ProjectsWindow`, `FocusWindow`, `AboutWindow`), `LibraryState`/`EditorState`/`Shell` (Slint globals), `LibraryController`, `EditorController`, `Player` (frame fetchers + cpal audio), `editor_view`/`library_view`/`generate_view` (pure), `SettingsStore` |
 | `xtask` | Dev tasks | `check-deps`, `fixtures`, `icons` |
 
@@ -45,7 +46,8 @@ window.
 ```
 
 `core`, `jobs`, `platform`, `i18n` have no internal dependencies; `online`
-depends on `jobs` only (lengths are plain milliseconds, not `Ticks`).
+depends on `jobs` only (lengths are plain milliseconds, not `Ticks`);
+`retouch` also depends on `jobs` only.
 
 ## Generated music (#18, ADR-0019)
 

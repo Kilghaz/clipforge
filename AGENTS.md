@@ -13,15 +13,16 @@ media catalogue plus thumbnail/proxy cache. `render` is the wgpu compositor
 ffmpeg sidecar process. `jobs` is the vocabulary for cancellable background
 work. `platform` wraps OS specifics (and the keychain). `i18n` knows the shipped languages.
 `online` talks to network services (ElevenLabs music, ADR-0019).
+`retouch` removes objects from photos at full resolution around an inpainting model (ADR-0024).
 `app` is the only crate that touches Slint. Anything the user sees follows
 `docs/ux/DESIGN.md` (see rule 13). Dependency direction (enforced by
 `cargo xtask check-deps`, which also runs as a unit test):
 
 ```
-app → {core, library, render, export, jobs, platform, i18n, media, online}
+app → {core, library, render, export, jobs, platform, i18n, media, online, retouch}
 export → {core, render, media, jobs}      render → {core, media}
 library → {core, media, jobs, platform}   media → {core}
-online → {jobs}                           platform, jobs, i18n, core → nothing internal
+online → {jobs}   retouch → {jobs}      platform, jobs, i18n, core → nothing internal
 ```
 
 ## Commands
@@ -144,6 +145,7 @@ crates/media     decoder traits + backends         crates/export    planner + ff
 crates/library   SQLite catalogue, cache           crates/platform  OS glue
 crates/jobs      priorities, cancellation          crates/i18n      languages
 crates/online    ElevenLabs client (ADR-0019)
+crates/retouch   object removal (ADR-0024)
 crates/app       Slint UI (ui/*.slint, lang/*.po)  xtask/           dev tasks
 assets/fluent    UI icon subset (generated)        crates/app/ui/theme.slint  design tokens
 docs/PLAN.md     the plan                          docs/adr/        decisions

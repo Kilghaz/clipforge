@@ -944,6 +944,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "clipforge-retouch"
+version = "0.2.0"
+dependencies = [
+ "clipforge-jobs",
+ "image",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tracing",
+]
+
+[[package]]
 name = "clru"
 version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
