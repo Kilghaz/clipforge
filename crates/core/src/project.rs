@@ -6,17 +6,18 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::collage::Collage;
+use crate::crop::CropArea;
 use crate::focus::Focus;
 use crate::ids::MediaId;
 use crate::music::Music;
-use crate::settings::Aspect;
+use crate::settings::{Aspect, Resolution};
 use crate::text::{TextId, TextItem};
 use crate::time::{FrameRate, Ticks};
 use crate::transform::Transform;
@@ -95,9 +96,27 @@ pub struct MediaRef {
     /// when the photo is cropped (collage cells, "Fill frame").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus: Option<Focus>,
+    /// The shown part of a photo (ADR-0022), library-owned like `rotate`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<CropArea>,
+    /// Absolute path of the cleaned copy of a photo (#36, ADR-0024),
+    /// library-owned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleaned: Option<PathBuf>,
 }
 
 impl MediaRef {
+    /// The file whose pixels are shown: `cleaned` for a photo when set,
+    /// else `path`. Existence is NOT checked here; readers fall back to
+    /// `path` when the cleaned file is missing.
+    #[must_use]
+    pub fn picture_path(&self) -> &Path {
+        match (&self.cleaned, self.kind) {
+            (Some(cleaned), RefKind::Photo) => cleaned,
+            _ => &self.path,
+        }
+    }
+
     /// A reference with only the essentials: nothing probed yet (no size,
     /// duration or date), no fixes, and the file name as its name. Callers
     /// fill in what they know with struct update syntax.
@@ -121,6 +140,8 @@ impl MediaRef {
             name,
             rotate: Quarter::None,
             focus: None,
+            crop: None,
+            cleaned: None,
         }
     }
 }
@@ -729,6 +750,11 @@ pub struct Project {
     /// The text track; later items are drawn on top.
     #[serde(default)]
     pub texts: Vec<TextItem>,
+    /// Resolution last chosen in this project's export dialog (#30
+    /// enlargement reference). Not an undo step; set by the app when an
+    /// export starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export_resolution: Option<Resolution>,
 }
 
 impl Default for Project {
@@ -744,6 +770,7 @@ impl Default for Project {
             clips: Vec::new(),
             music: Music::default(),
             texts: Vec::new(),
+            export_resolution: None,
         }
     }
 }
@@ -807,6 +834,25 @@ impl Project {
             .map(|f| f.rotated(rotate))
     }
 
+    /// The crop area of `media` for a picture drawn turned by `rotate`
+    /// (clip/cell turn plus library fix), i.e. `crop.rotated(rotate)`.
+    #[must_use]
+    pub fn crop_for(&self, media: MediaId, rotate: Quarter) -> Option<CropArea> {
+        self.media
+            .get(&media)
+            .and_then(|m| m.crop)
+            .map(|c| c.rotated(rotate))
+    }
+
+    /// Reference size for #30:
+    /// `export_resolution.unwrap_or_default().dimensions(settings.aspect)`.
+    #[must_use]
+    pub fn reference_frame(&self) -> (u32, u32) {
+        self.export_resolution
+            .unwrap_or_default()
+            .dimensions(self.settings.aspect)
+    }
+
     #[must_use]
     pub fn media_ref(&self, id: MediaId) -> Option<&MediaRef> {
         self.media.get(&id)
@@ -856,6 +902,12 @@ impl Project {
             }
             if m.focus.is_some_and(|f| !f.is_valid()) {
                 return Err(format!("media {id} has a focus out of range"));
+            }
+            if m.crop.is_some_and(|c| !c.is_valid()) {
+                return Err(format!("media {id}: crop area out of range"));
+            }
+            if (m.crop.is_some() || m.cleaned.is_some()) && m.kind != RefKind::Photo {
+                return Err(format!("media {id}: crop or cleaned copy on a non-photo"));
             }
         }
         let settings = &self.settings;
@@ -1072,6 +1124,110 @@ mod tests {
         assert_eq!((r.duration, r.pixel_size, r.focus), (None, None, None));
         assert!(!r.hdr && r.rotate == Quarter::None);
         assert_eq!(MediaRef::new(id, RefKind::Photo, "/").name, "");
+    }
+
+    fn photo_ref() -> MediaRef {
+        MediaRef::new(MediaId::new(), RefKind::Photo, "/p/a.jpg")
+    }
+
+    #[test]
+    fn crop_cleaned_and_export_resolution_round_trip() {
+        let mut p = Project::new();
+        let mut m = photo_ref();
+        m.crop = Some(CropArea {
+            x: 100,
+            y: 200,
+            width: 5_000,
+            height: 4_000,
+        });
+        m.cleaned = Some(PathBuf::from("/c/a.png"));
+        let id = m.id;
+        p.media.insert(id, m);
+        p.export_resolution = Some(Resolution::Uhd4k);
+        let back: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(back, p);
+    }
+
+    #[test]
+    fn a_v0_4_file_without_the_new_fields_loads_and_none_is_not_written() {
+        let p = Project::new();
+        let json = serde_json::to_string(&p).unwrap();
+        assert!(!json.contains("export_resolution"));
+        let m = serde_json::to_string(&photo_ref()).unwrap();
+        assert!(!m.contains("crop") && !m.contains("cleaned"));
+        let back: MediaRef = serde_json::from_str(&m).unwrap();
+        assert_eq!((back.crop, back.cleaned), (None, None));
+        let old: Project = serde_json::from_str(&json).unwrap();
+        assert_eq!(old.export_resolution, None);
+    }
+
+    #[test]
+    fn picture_path_prefers_the_cleaned_copy_of_a_photo_only() {
+        let mut m = photo_ref();
+        assert_eq!(m.picture_path(), Path::new("/p/a.jpg"));
+        m.cleaned = Some(PathBuf::from("/c/a.png"));
+        assert_eq!(m.picture_path(), Path::new("/c/a.png"));
+        let mut v = MediaRef::new(MediaId::new(), RefKind::Video, "/p/v.mov");
+        v.cleaned = Some(PathBuf::from("/c/v.png"));
+        assert_eq!(v.picture_path(), Path::new("/p/v.mov"));
+    }
+
+    #[test]
+    fn crop_for_turns_with_the_picture() {
+        let mut p = Project::new();
+        let mut m = photo_ref();
+        let a = CropArea {
+            x: 1_000,
+            y: 2_000,
+            width: 3_000,
+            height: 4_000,
+        };
+        m.crop = Some(a);
+        let id = m.id;
+        p.media.insert(id, m);
+        assert_eq!(p.crop_for(id, Quarter::None), Some(a));
+        assert_eq!(
+            p.crop_for(id, Quarter::Cw90),
+            Some(a.rotated(Quarter::Cw90))
+        );
+        assert_eq!(p.crop_for(MediaId::new(), Quarter::None), None);
+    }
+
+    #[test]
+    fn validate_rejects_a_bad_crop_and_crop_or_cleaned_on_a_video() {
+        let mut p = Project::new();
+        let mut m = photo_ref();
+        m.crop = Some(CropArea {
+            x: 9_000,
+            y: 0,
+            width: 5_000,
+            height: 5_000,
+        });
+        let id = m.id;
+        p.media.insert(id, m);
+        assert!(p.validate().unwrap_err().contains("crop area out of range"));
+        p.media.get_mut(&id).unwrap().crop = Some(CropArea::WHOLE);
+        assert!(p.validate().is_ok());
+        let mut v = MediaRef::new(MediaId::new(), RefKind::Video, "/p/v.mov");
+        v.crop = Some(CropArea::WHOLE);
+        let vid = v.id;
+        let mut q = Project::new();
+        q.media.insert(vid, v);
+        assert!(q.validate().is_err());
+        q.media.get_mut(&vid).unwrap().crop = None;
+        q.media.get_mut(&vid).unwrap().cleaned = Some(PathBuf::from("/c"));
+        assert!(q.validate().is_err());
+    }
+
+    #[test]
+    fn the_reference_frame_follows_aspect_and_export_resolution() {
+        let mut p = Project::new();
+        assert_eq!(p.reference_frame(), (1920, 1080));
+        p.settings.aspect = Aspect::Portrait9x16;
+        assert_eq!(p.reference_frame(), (1080, 1920));
+        p.settings.aspect = Aspect::Landscape16x9;
+        p.export_resolution = Some(Resolution::Uhd4k);
+        assert_eq!(p.reference_frame(), (3840, 2160));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 # ADR-0015: Collage clips and focus points
 
 Date: 2026-09-30
-Status: Accepted; picture count superseded by ADR-0016 (0–6 pictures)
+Status: Accepted; picture count superseded by ADR-0016 (0–6 pictures); focus part superseded by ADR-0022
 
 ## Context
 

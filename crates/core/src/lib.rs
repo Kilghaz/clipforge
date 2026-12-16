@@ -10,6 +10,7 @@
 
 pub mod collage;
 pub mod command;
+pub mod crop;
 pub mod focus;
 pub mod history;
 pub mod ids;
@@ -26,6 +27,7 @@ pub mod transform;
 
 pub use collage::{Collage, CollageLayout, CollageSpacing};
 pub use command::{Command, CommandError, CommandLabel};
+pub use crop::CropArea;
 pub use focus::Focus;
 pub use history::History;
 pub use ids::MediaId;

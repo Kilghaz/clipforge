@@ -47,6 +47,7 @@ impl Project {
             })
             .unwrap_or_default();
         sizes_to_points(&mut value);
+        focus_to_crop(&mut value);
         gaps_to_offsets(&mut value);
         let mut project: Project = serde_json::from_value(value)?;
         if project.version > PROJECT_FORMAT_VERSION {
@@ -137,6 +138,58 @@ fn sizes_to_points(value: &mut serde_json::Value) {
             let points =
                 (size * u64::from(crate::text::TextStyle::REFERENCE_LINES) + 5_000) / 10_000;
             style.insert("points".to_owned(), serde_json::Value::from(points));
+        }
+    }
+}
+
+/// Focus points became crop areas (ADR-0022): the smallest rectangle of the
+/// project's aspect around the old ellipse. A media without a known size
+/// just loses its focus; a media that already has a crop keeps it.
+fn focus_to_crop(value: &mut serde_json::Value) {
+    let ratio = match value.pointer("/settings/aspect").and_then(|a| a.as_str()) {
+        Some("portrait9x16") => crate::settings::Aspect::Portrait9x16.ratio(),
+        _ => crate::settings::Aspect::Landscape16x9.ratio(),
+    };
+    let Some(media) = value.get_mut("media").and_then(|m| m.as_object_mut()) else {
+        return;
+    };
+    for m in media.values_mut() {
+        let Some(obj) = m.as_object_mut() else {
+            continue;
+        };
+        let Some(focus) = obj.remove("focus") else {
+            continue;
+        };
+        if obj.contains_key("crop") {
+            continue;
+        }
+        let field = |v: &serde_json::Value, k: &str| {
+            v.get(k)
+                .and_then(serde_json::Value::as_u64)
+                .map(|n| n.min(u64::from(u16::MAX)) as u16)
+        };
+        let size = obj.get("pixel_size").and_then(|s| {
+            let w = s.get(0)?.as_f64()?;
+            let h = s.get(1)?.as_f64()?;
+            Some((w, h))
+        });
+        let (Some((w, h)), Some(x), Some(y), Some(rx), Some(ry)) = (
+            size,
+            field(&focus, "x"),
+            field(&focus, "y"),
+            field(&focus, "rx"),
+            field(&focus, "ry"),
+        ) else {
+            continue;
+        };
+        let turned = matches!(
+            obj.get("rotate").and_then(|r| r.as_str()),
+            Some("cw90" | "cw270")
+        );
+        let aspect = if turned { 1.0 / ratio } else { ratio };
+        let area = crate::crop::CropArea::around_ellipse(x, y, rx, ry, w, h, aspect);
+        if let Ok(v) = serde_json::to_value(area) {
+            obj.insert("crop".to_owned(), v);
         }
     }
 }
@@ -463,5 +516,85 @@ mod tests {
         let back = Project::from_json(&v.to_string()).unwrap();
         assert_eq!(back.clips[0].offset, None);
         assert_eq!(back.clips[1].offset, Some(Ticks::SECOND));
+    }
+
+    fn project_with_focus(aspect: &str, rotate: Option<&str>, pixel: bool) -> serde_json::Value {
+        let mut p = sample();
+        let id = *p.media.keys().next().unwrap();
+        let m = p.media.get_mut(&id).unwrap();
+        m.kind = crate::project::RefKind::Photo;
+        m.pixel_size = Some((4000, 3000));
+        let mut v: serde_json::Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
+        v["settings"]["aspect"] = aspect.into();
+        let media = v["media"]
+            .as_object_mut()
+            .unwrap()
+            .values_mut()
+            .next()
+            .unwrap();
+        media["focus"] = serde_json::json!({"x": 5000, "y": 5000, "rx": 1500, "ry": 1500});
+        if let Some(r) = rotate {
+            media["rotate"] = r.into();
+        }
+        if !pixel {
+            media.as_object_mut().unwrap().remove("pixel_size");
+        }
+        v
+    }
+
+    fn only_media(p: &Project) -> &crate::project::MediaRef {
+        p.media.values().next().unwrap()
+    }
+
+    #[test]
+    fn a_focus_becomes_a_crop_area_of_the_projects_aspect() {
+        let v = project_with_focus("landscape16x9", None, true);
+        let back = Project::from_json(&v.to_string()).unwrap();
+        let m = only_media(&back);
+        let c = m.crop.unwrap();
+        assert!((c.pixel_aspect(4000.0, 3000.0) - 16.0 / 9.0).abs() < 0.02);
+        assert!(m.focus.is_none());
+        assert!(!back.to_json().unwrap().contains("\"focus\""));
+    }
+
+    #[test]
+    fn a_focus_in_a_portrait_project_becomes_a_portrait_area() {
+        let v = project_with_focus("portrait9x16", None, true);
+        let back = Project::from_json(&v.to_string()).unwrap();
+        let c = only_media(&back).crop.unwrap();
+        assert!((c.pixel_aspect(4000.0, 3000.0) - 9.0 / 16.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn a_turned_photo_gets_the_inverted_aspect() {
+        let v = project_with_focus("landscape16x9", Some("cw90"), true);
+        let back = Project::from_json(&v.to_string()).unwrap();
+        let c = only_media(&back).crop.unwrap();
+        assert!((c.pixel_aspect(4000.0, 3000.0) - 9.0 / 16.0).abs() < 0.02);
+    }
+
+    #[test]
+    fn a_focus_without_a_known_size_is_just_dropped() {
+        let v = project_with_focus("landscape16x9", None, false);
+        let back = Project::from_json(&v.to_string()).unwrap();
+        let m = only_media(&back);
+        assert!(m.crop.is_none() && m.focus.is_none());
+    }
+
+    #[test]
+    fn an_existing_crop_wins_over_a_focus() {
+        let mut v = project_with_focus("landscape16x9", None, true);
+        let whole = serde_json::to_value(crate::crop::CropArea::WHOLE).unwrap();
+        let media = v["media"]
+            .as_object_mut()
+            .unwrap()
+            .values_mut()
+            .next()
+            .unwrap();
+        media["crop"] = whole;
+        let back = Project::from_json(&v.to_string()).unwrap();
+        let m = only_media(&back);
+        assert_eq!(m.crop, Some(crate::crop::CropArea::WHOLE));
+        assert!(m.focus.is_none());
     }
 }

@@ -619,6 +619,8 @@ pub(crate) fn media_ref_for(record: &MediaRecord) -> Option<MediaRef> {
         } else {
             None
         },
+        crop: None,
+        cleaned: None,
         // HLG / PQ video. Gain-map photos show as SDR for now.
         hdr: kind == RefKind::Video
             && matches!(
