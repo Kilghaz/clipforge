@@ -2,17 +2,31 @@
 //! picture, log-mapped to a score 0..=100, with fixed traffic-light
 //! thresholds (#30) and an enlargement penalty.
 //!
-//! Calibration: a synthetic 1024x768 mid-grey scene with 40 random
-//! axis-aligned grey rectangles scores Sharp; the same scene after three
-//! box-blur passes of radius 1 scores SlightlyBlurry and after three passes
-//! of radius 4 TooBlurry. `V_REF`, `GREEN_MIN` and `YELLOW_MIN` are tuned
-//! only against those pinned tests (`V_REF` 100: the scene scores 100, one
-//! radius-1 blur 33, radius 4 about 7).
+//! Calibration (V_REF 15000, GREEN_MIN 55, YELLOW_MIN 30). Measured on four
+//! CC0 Wikimedia Commons photos (not committed) decoded at 1024 px long
+//! edge, grey, Laplacian variance (3-pass box blur of radius r):
+//!
+//! | photo                                          | r0   | r1   | r2  | r3  | r5  |
+//! |------------------------------------------------|------|------|-----|-----|-----|
+//! | Autumn_Forest_Path_with_Tall_Trees.jpg         | 4614 | 21.3 | 3.1 | 1.8 | 1.5 |
+//! | Ehrenbach,_apple_trees_against_forest.jpg      | 6409 | 20.9 | 3.5 | 1.9 | 1.4 |
+//! | 20190202_Nagasaki_skyline-1.jpg                | 4666 | 33.6 | 5.0 | 2.1 | 1.3 |
+//! | Portrait_head_of_a_woman_MET_DP333712.jpg      |  285 |  5.7 | 1.6 | 1.0 | 0.7 |
+//!
+//! (all from commons.wikimedia.org, 1920 px thumbnails, the portrait the
+//! 3000x4000 original). Scores with V_REF 15000: originals 88/91/88/59, r1
+//! 32/32/37/20, r2 and beyond 20 or less. So camera-like sharp photos land
+//! around 90 (not saturated), a mild blur is SlightlyBlurry, a clear blur
+//! TooBlurry. The tests pin this with a deterministic photo-like synthetic
+//! scene (value-noise texture, gradient, an edge) whose variances match
+//! the photos (5100 / 21.5 / 3.7 / 2.1). Strong soft-background portraits
+//! score low by nature of the metric. Variance floors at about 1 from
+//! 8-bit quantisation, so scores flatten for radius >= 3.
 
 /// Long edge (px) of the decode the library score is measured on.
 pub const ANALYSIS_EDGE: u32 = 1024;
 /// Laplacian variance that maps to score 100 (log scale).
-pub const V_REF: f64 = 100.0;
+pub const V_REF: f64 = 15000.0;
 /// Score at or above which a picture is [`Level::Sharp`].
 pub const GREEN_MIN: u8 = 55;
 /// Score at or above which a picture is [`Level::SlightlyBlurry`].
@@ -206,24 +220,6 @@ mod tests {
     }
 
     #[test]
-    fn scene_is_sharp() {
-        let s = score_of(&scene(W, H));
-        assert_eq!(Level::of(s), Level::Sharp, "score {s}");
-    }
-
-    #[test]
-    fn light_blur_is_slightly_blurry() {
-        let s = score_of(&box_blur(&scene(W, H), W, H, 1, 3));
-        assert_eq!(Level::of(s), Level::SlightlyBlurry, "score {s}");
-    }
-
-    #[test]
-    fn heavy_blur_is_too_blurry() {
-        let s = score_of(&box_blur(&scene(W, H), W, H, 4, 3));
-        assert_eq!(Level::of(s), Level::TooBlurry, "score {s}");
-    }
-
-    #[test]
     fn score_decreases_with_blur_radius() {
         // Beyond radius 4 the 8-bit quantisation floor of the Laplacian
         // variance (about 0.4) dominates, so strictness holds for 0..=4 and
@@ -314,5 +310,77 @@ mod tests {
             score_region(&rgba, W, H, (x, y, w, h)),
             score_grey(&sub, w, h)
         );
+    }
+
+    /// Photo-like scene: value-noise octaves (fine texture to broad tone),
+    /// a vertical sky gradient and a few soft-cornered edges.
+    fn photo_scene(w: u32, h: u32) -> Vec<u8> {
+        // (lattice cell px, amplitude); calibrated against real photos.
+        const AMPS: [(u32, f32); 6] = [
+            (1, 26.0),
+            (2, 32.0),
+            (4, 32.0),
+            (8, 16.0),
+            (16, 16.0),
+            (32, 12.0),
+        ];
+        let mut r = Lcg(7);
+        let mut acc = vec![0f32; (w * h) as usize];
+        for &(cell, amp) in &AMPS {
+            let (gw, gh) = (w / cell + 2, h / cell + 2);
+            let lat: Vec<f32> = (0..gw * gh)
+                .map(|_| (r.next() % 2001) as f32 / 1000.0 - 1.0)
+                .collect();
+            for y in 0..h {
+                for x in 0..w {
+                    let (fx, fy) = (
+                        (x % cell) as f32 / cell as f32,
+                        (y % cell) as f32 / cell as f32,
+                    );
+                    let (gx, gy) = ((x / cell) as usize, (y / cell) as usize);
+                    let at = |i: usize, j: usize| lat[j * gw as usize + i];
+                    let top = at(gx, gy) * (1.0 - fx) + at(gx + 1, gy) * fx;
+                    let bot = at(gx, gy + 1) * (1.0 - fx) + at(gx + 1, gy + 1) * fx;
+                    acc[(y * w + x) as usize] += amp * (top * (1.0 - fy) + bot * fy);
+                }
+            }
+        }
+        let mut g = vec![0u8; (w * h) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let base = 90.0 + 80.0 * y as f32 / h as f32;
+                let edge = if x > w / 3 && x < w / 2 && y > h / 4 {
+                    -50.0
+                } else {
+                    0.0
+                };
+                g[(y * w + x) as usize] =
+                    (base + edge + acc[(y * w + x) as usize]).clamp(0.0, 255.0) as u8;
+            }
+        }
+        g
+    }
+
+    fn photo_score(radius: i32) -> u8 {
+        let g = photo_scene(W, H);
+        if radius == 0 {
+            return score_of(&g);
+        }
+        score_of(&box_blur(&g, W, H, radius, 3))
+    }
+
+    #[test]
+    fn photo_like_scene_is_sharp_but_not_saturated() {
+        let s = photo_score(0);
+        assert!((70..=95).contains(&s), "score {s}");
+        assert_eq!(Level::of(s), Level::Sharp);
+    }
+
+    #[test]
+    fn photo_like_scene_levels_follow_blur() {
+        assert_eq!(Level::of(photo_score(1)), Level::SlightlyBlurry);
+        for r in [2, 3, 5] {
+            assert_eq!(Level::of(photo_score(r)), Level::TooBlurry, "radius {r}");
+        }
     }
 }
