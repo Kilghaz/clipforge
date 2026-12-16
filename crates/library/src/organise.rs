@@ -867,4 +867,170 @@ mod tests {
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].organise, crate::record::Organise::default());
     }
+
+    fn v3_database(path: &Path, rows: &[(&str, Option<i32>, Option<(u16, u16, u16, u16)>)]) {
+        let mut conn = rusqlite::Connection::open(path).unwrap();
+        let tx = conn.transaction().unwrap();
+        for m in &crate::schema::MIGRATIONS[..3] {
+            tx.execute_batch(m).unwrap();
+        }
+        for (i, (name, rot_override, focus)) in rows.iter().enumerate() {
+            let (fx, fy, frx, fry) = focus.map_or((None, None, None, None), |f| {
+                (Some(f.0), Some(f.1), Some(f.2), Some(f.3))
+            });
+            tx.execute(
+                "INSERT INTO media (id, path, file_name, folder, fp_hash, size, mtime_ms, kind, added_at_ms,
+                    probe_state, width, height, rotation, rotation_override, focus_x, focus_y, focus_rx, focus_ry)
+                 VALUES (?1, ?2, ?2, '/p', ?3, 2, 3, 'photo', 4, 'done', 4000, 3000, 0, ?4, ?5, ?6, ?7, ?8)",
+                rusqlite::params![
+                    format!("00000000-0000-4000-8000-00000000000{}", i + 1),
+                    name,
+                    i as i64 + 1,
+                    rot_override,
+                    fx,
+                    fy,
+                    frx,
+                    fry
+                ],
+            )
+            .unwrap();
+        }
+        tx.execute_batch("PRAGMA user_version = 3").unwrap();
+        tx.commit().unwrap();
+    }
+
+    #[test]
+    fn a_version_3_catalogue_converts_focus_points_to_crop_areas() {
+        use clipforge_core::CropArea;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v3.sqlite");
+        v3_database(
+            &path,
+            &[
+                ("a.jpg", None, Some((5000, 5000, 2500, 2500))),
+                ("b.jpg", Some(90), Some((5000, 5000, 2500, 2500))),
+                ("c.jpg", None, None),
+            ],
+        );
+        let cat = Catalogue::open(&path).unwrap();
+        assert_eq!(cat.schema_version().unwrap(), 4);
+        let by_name = |n: &str| {
+            cat.find_by_path(Path::new(n)).unwrap().unwrap().organise
+        };
+        let a = by_name("a.jpg");
+        assert_eq!(
+            a.crop,
+            Some(CropArea::around_ellipse(
+                5000, 5000, 2500, 2500, 4000.0, 3000.0, 16.0 / 9.0
+            ))
+        );
+        assert_eq!(a.focus, None);
+        let b = by_name("b.jpg");
+        assert_eq!(
+            b.crop,
+            Some(CropArea::around_ellipse(
+                5000, 5000, 2500, 2500, 4000.0, 3000.0, 9.0 / 16.0
+            ))
+        );
+        assert_ne!(a.crop, b.crop);
+        let c = by_name("c.jpg");
+        assert_eq!((c.crop, c.focus, c.cleaned), (None, None, None));
+    }
+
+    #[test]
+    fn crop_areas_are_stored_per_item_and_can_be_removed() {
+        use clipforge_core::CropArea;
+        let mut cat = Catalogue::open_in_memory().unwrap();
+        let a = add(&mut cat, "a", 1);
+        let b = add(&mut cat, "b", 2);
+        let area = CropArea {
+            x: 1000,
+            y: 2000,
+            width: 4000,
+            height: 3000,
+        };
+        cat.set_crop(&[a], Some(area)).unwrap();
+        assert_eq!(cat.get(a).unwrap().organise.crop, Some(area));
+        assert_eq!(cat.get(b).unwrap().organise.crop, None);
+        cat.set_crop(&[a], None).unwrap();
+        assert_eq!(cat.get(a).unwrap().organise.crop, None);
+    }
+
+    #[test]
+    fn cleaned_photo_replaces_the_picture_path_and_resets_sharpness() {
+        let mut cat = Catalogue::open_in_memory().unwrap();
+        let a = add(&mut cat, "a", 1);
+        let orig = cat.get(a).unwrap();
+        assert_eq!(orig.picture_path(), orig.path.as_path());
+        cat.set_sharpness(a, Some(70)).unwrap();
+        assert_eq!(cat.get(a).unwrap().sharpness, Some(70));
+        let cleaned = Path::new("/cache/cleaned/a.png");
+        cat.set_cleaned(&[a], Some(cleaned)).unwrap();
+        let rec = cat.get(a).unwrap();
+        assert_eq!(rec.organise.cleaned.as_deref(), Some(cleaned));
+        assert_eq!(rec.picture_path(), cleaned);
+        assert_eq!(rec.sharpness, None);
+        assert_eq!(cat.cleaned_paths().unwrap(), vec![cleaned.to_path_buf()]);
+        cat.set_cleaned(&[a], None).unwrap();
+        assert_eq!(cat.get(a).unwrap().organise.cleaned, None);
+        assert!(cat.cleaned_paths().unwrap().is_empty());
+    }
+
+    #[test]
+    fn sharpness_resets_when_the_file_changes() {
+        let mut cat = Catalogue::open_in_memory().unwrap();
+        let a = add(&mut cat, "a", 1);
+        cat.set_sharpness(a, Some(50)).unwrap();
+        cat.set_fingerprint(a, Fingerprint { hash: 9, size: 9 }, 5)
+            .unwrap();
+        assert_eq!(cat.get(a).unwrap().sharpness, None);
+        cat.set_sharpness(a, Some(50)).unwrap();
+        cat.relink(a, Path::new("/elsewhere/a"), 6).unwrap();
+        assert_eq!(cat.get(a).unwrap().sharpness, None);
+        cat.set_sharpness(a, Some(150)).unwrap();
+        assert_eq!(cat.get(a).unwrap().sharpness, None, "out of range reads as none");
+    }
+
+    #[test]
+    fn photos_without_sharpness_lists_only_probed_local_unscored_photos() {
+        use clipforge_media::{ColorTransfer, MediaInfo, Rotation};
+        let mut cat = Catalogue::open_in_memory().unwrap();
+        let mk = |cat: &mut Catalogue, name: &str, hash: u64, kind, cloud| {
+            let mut nm = NewMedia {
+                path: PathBuf::from(format!("/photos/{name}")),
+                fingerprint: Fingerprint { hash, size: 100 + hash },
+                mtime_ms: 1,
+                kind,
+                cloud_state: CloudState::Local,
+            };
+            nm.cloud_state = cloud;
+            cat.add(&nm, 1).unwrap().record().id
+        };
+        let info = |kind| MediaInfo {
+            kind,
+            width: Some(10),
+            height: Some(10),
+            rotation: Rotation::None,
+            duration: None,
+            frame_rate: None,
+            has_audio: false,
+            transfer: ColorTransfer::Sdr,
+            captured_at_ms: None,
+            codec: "x".into(),
+        };
+        let good = mk(&mut cat, "good", 1, MediaKind::Photo, CloudState::Local);
+        let scored = mk(&mut cat, "scored", 2, MediaKind::Photo, CloudState::Local);
+        let video = mk(&mut cat, "v", 3, MediaKind::Video, CloudState::Local);
+        let placeholder = mk(&mut cat, "p", 4, MediaKind::Photo, CloudState::Placeholder);
+        let failed = mk(&mut cat, "f", 5, MediaKind::Photo, CloudState::Local);
+        let pending = mk(&mut cat, "pe", 6, MediaKind::Photo, CloudState::Local);
+        for id in [good, scored, placeholder] {
+            cat.set_info(id, &info(MediaKind::Photo)).unwrap();
+        }
+        cat.set_info(video, &info(MediaKind::Video)).unwrap();
+        cat.set_probe_failed(failed, "bad").unwrap();
+        let _ = pending;
+        cat.set_sharpness(scored, Some(10)).unwrap();
+        assert_eq!(cat.photos_without_sharpness().unwrap(), vec![good]);
+    }
 }

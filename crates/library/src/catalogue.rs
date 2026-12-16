@@ -734,6 +734,7 @@ mod tests {
         let cat = Catalogue::open_in_memory().unwrap();
         assert!(cat.is_empty().unwrap());
         assert_eq!(cat.schema_version().unwrap(), schema::CURRENT_VERSION);
+        assert_eq!(schema::CURRENT_VERSION, 4);
     }
 
     #[test]
@@ -984,6 +985,50 @@ mod tests {
                 "IMG_0001.HEIC"
             ]
         );
+    }
+
+    fn scored() -> (Catalogue, Vec<MediaId>) {
+        let (mut cat, ids) = seeded();
+        // photos 0 and 1, video 2, audio 3; add a fifth unscored photo.
+        let extra = cat
+            .add(&new_media("IMG_0003.jpg", 99, MediaKind::Photo), 9)
+            .unwrap()
+            .record()
+            .id;
+        cat.set_info(extra, &info(MediaKind::Photo, Some(500))).unwrap();
+        cat.set_sharpness(ids[0], Some(80)).unwrap();
+        cat.set_sharpness(ids[1], Some(10)).unwrap();
+        cat.set_sharpness(ids[2], Some(40)).unwrap();
+        let mut all = ids;
+        all.push(extra);
+        (cat, all)
+    }
+
+    #[test]
+    fn sharpness_sort_puts_unscored_last_in_both_directions() {
+        let (cat, ids) = scored();
+        let asc = cat.query_ids(&Query::all().sort(Sort::Sharpness, false)).unwrap();
+        assert_eq!(asc[..3], [ids[1], ids[2], ids[0]]);
+        assert_eq!(asc.len(), 5);
+        let desc = cat.query_ids(&Query::all().sort(Sort::Sharpness, true)).unwrap();
+        assert_eq!(desc[..3], [ids[0], ids[2], ids[1]]);
+        assert!(desc[3..].contains(&ids[3]) && desc[3..].contains(&ids[4]));
+    }
+
+    #[test]
+    fn only_blurry_keeps_scores_below_green_and_combines_with_filters() {
+        let (cat, ids) = scored();
+        let q = Query::all().only_blurry(true);
+        let mut got = cat.query_ids(&q).unwrap();
+        got.sort();
+        let mut want = vec![ids[1], ids[2]];
+        want.sort();
+        assert_eq!(got, want, "80 is sharp, unscored rows are left out");
+        assert_eq!(cat.count(&q).unwrap(), 2);
+        let photos = q.clone().kinds([MediaKind::Photo]);
+        assert_eq!(cat.query_ids(&photos).unwrap(), vec![ids[1]]);
+        let searched = q.text("clip_beach");
+        assert_eq!(cat.query_ids(&searched).unwrap(), vec![ids[2]]);
     }
 
     #[test]
