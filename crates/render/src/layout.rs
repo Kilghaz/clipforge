@@ -1,8 +1,10 @@
 //! Placing a picture into a frame or a collage cell.
 
+use clipforge_core::CropArea;
 use clipforge_core::Fit;
 use clipforge_core::Transform;
 use clipforge_core::collage::CellRect;
+use clipforge_core::crop::crop_window as area_window;
 use clipforge_core::focus::{Focus, crop_window};
 use clipforge_core::transform::{Area, Placement, with_camera};
 
@@ -178,9 +180,32 @@ pub fn cell_rect(src: (u32, u32), cell: CellRect, focus: Option<Focus>) -> RectF
     }
 }
 
+/// No camera movement: zoom 1, no pan.
+pub const NO_CAMERA: (f64, f64, f64) = (1.0, 0.0, 0.0);
+
+#[must_use]
+pub fn frame_placement(
+    src: (u32, u32),
+    target: Area,
+    fit: Fit,
+    area: Option<CropArea>,
+    transform: &Transform,
+    camera: (f64, f64, f64),
+) -> Option<Placement> {
+    let _ = (src, target, fit, area, transform, camera, area_window);
+    None
+}
+
+#[must_use]
+pub fn enlargement(src: (u32, u32), p: &Placement) -> f64 {
+    let _ = (src, p);
+    0.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clipforge_core::Motion;
 
     #[test]
     fn identity_placement_equals_the_picture_rect() {
@@ -360,5 +385,342 @@ mod tests {
             }
         );
         assert_eq!(place(0, 10, 100, 100, Fit::Contain).width, 0);
+    }
+
+    // ---- frame_placement (ADR-0022) ----
+
+    fn ta(x: f64, y: f64, w: f64, h: f64) -> Area {
+        Area {
+            x,
+            y,
+            width: w,
+            height: h,
+        }
+    }
+
+    fn ca(x: u16, y: u16, w: u16, h: u16) -> CropArea {
+        CropArea {
+            x,
+            y,
+            width: w,
+            height: h,
+        }
+    }
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-6
+    }
+
+    fn assert_area(a: Area, e: (f64, f64, f64, f64)) {
+        assert!(
+            close(a.x, e.0) && close(a.y, e.1) && close(a.width, e.2) && close(a.height, e.3),
+            "{a:?} != {e:?}"
+        );
+    }
+
+    const TARGET: Area = Area {
+        x: 0.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1080.0,
+    };
+
+    #[test]
+    fn frame_identity_equals_place_exactly() {
+        let srcs = [
+            (4000, 3000),
+            (3000, 4000),
+            (1920, 1080),
+            (1000, 1000),
+            (100, 300),
+            (7000, 1000),
+        ];
+        for fit in [Fit::Contain, Fit::Cover] {
+            for s in srcs {
+                let p =
+                    frame_placement(s, TARGET, fit, None, &Transform::IDENTITY, NO_CAMERA).unwrap();
+                let r = place(s.0, s.1, 1920, 1080, fit);
+                assert_eq!(
+                    (p.dst.x, p.dst.y, p.dst.width, p.dst.height),
+                    (
+                        r.x as f64,
+                        r.y as f64,
+                        f64::from(r.width),
+                        f64::from(r.height)
+                    )
+                );
+                assert_eq!(
+                    (p.src.x, p.src.y, p.src.width, p.src.height),
+                    (0.0, 0.0, 1.0, 1.0)
+                );
+                assert_eq!(p.rotation, 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn frame_empty_input_is_none() {
+        let id = Transform::IDENTITY;
+        assert!(frame_placement((0, 10), TARGET, Fit::Contain, None, &id, NO_CAMERA).is_none());
+        assert!(frame_placement((10, 0), TARGET, Fit::Cover, None, &id, NO_CAMERA).is_none());
+        let empty = ta(0.0, 0.0, 0.0, 100.0);
+        assert!(frame_placement((10, 10), empty, Fit::Cover, None, &id, NO_CAMERA).is_none());
+    }
+
+    #[test]
+    fn frame_contain_with_area_is_centred_and_fits() {
+        // 4000x3000 picture, area = right half: 2000x3000 px.
+        let area = ca(5000, 0, 5000, 10_000);
+        let p = frame_placement(
+            (4000, 3000),
+            TARGET,
+            Fit::Contain,
+            Some(area),
+            &Transform::IDENTITY,
+            NO_CAMERA,
+        )
+        .unwrap();
+        assert_area(p.src, (0.5, 0.0, 0.5, 1.0));
+        // aspect 2000/3000: height 1080, width 720, centred.
+        assert_area(p.dst, ((1920.0 - 720.0) / 2.0, 0.0, 720.0, 1080.0));
+    }
+
+    #[test]
+    fn frame_cover_with_frame_shaped_area_fills_the_target() {
+        let area = CropArea::largest_of_aspect(4000.0, 3000.0, 16.0 / 9.0);
+        let p = frame_placement(
+            (4000, 3000),
+            TARGET,
+            Fit::Cover,
+            Some(area),
+            &Transform::IDENTITY,
+            NO_CAMERA,
+        )
+        .unwrap();
+        let (ax, ay, aw, ah) = area.in_pixels(4000.0, 3000.0);
+        assert!(close(p.src.x, ax / 4000.0) && close(p.src.y, ay / 3000.0));
+        assert!(close(p.src.width, aw / 4000.0) && close(p.src.height, ah / 3000.0));
+        assert_area(p.dst, (0.0, 0.0, 1920.0, 1080.0));
+    }
+
+    #[test]
+    fn frame_cover_with_narrow_area_contains_it_in_target_aspect() {
+        let area = ca(4000, 3000, 1000, 4000);
+        let p = frame_placement(
+            (4000, 3000),
+            TARGET,
+            Fit::Cover,
+            Some(area),
+            &Transform::IDENTITY,
+            NO_CAMERA,
+        )
+        .unwrap();
+        let aspect = (p.src.width * 4000.0) / (p.src.height * 3000.0);
+        assert!(close(aspect, 16.0 / 9.0), "aspect {aspect}");
+        let (ax, ay, aw, ah) = area.in_pixels(4000.0, 3000.0);
+        assert!(p.src.x * 4000.0 <= ax + 1e-6);
+        assert!(p.src.y * 3000.0 <= ay + 1e-6);
+        assert!((p.src.x + p.src.width) * 4000.0 >= ax + aw - 1e-6);
+        assert!((p.src.y + p.src.height) * 3000.0 >= ay + ah - 1e-6);
+        assert_area(p.dst, (0.0, 0.0, 1920.0, 1080.0));
+    }
+
+    #[test]
+    fn frame_cover_window_past_the_picture_leaves_background() {
+        // A square picture, whole as area, into 16:9: the window is wider than the picture.
+        let p = frame_placement(
+            (1000, 1000),
+            TARGET,
+            Fit::Cover,
+            Some(CropArea::WHOLE),
+            &Transform::IDENTITY,
+            NO_CAMERA,
+        )
+        .unwrap();
+        assert_area(p.src, (0.0, 0.0, 1.0, 1.0));
+        assert_area(p.dst, ((1920.0 - 1080.0) / 2.0, 0.0, 1080.0, 1080.0));
+    }
+
+    #[test]
+    fn frame_zoom_and_crop_compose_with_the_area() {
+        let area = ca(2000, 2000, 4000, 4000);
+        let t = Transform {
+            zoom: 20_000,
+            crop: clipforge_core::transform::Crop {
+                left: 1000,
+                top: 500,
+                right: 2000,
+                bottom: 0,
+            },
+            ..Transform::IDENTITY
+        };
+        let p = frame_placement(
+            (1000, 1000),
+            ta(0.0, 0.0, 800.0, 800.0),
+            Fit::Contain,
+            Some(area),
+            &t,
+            NO_CAMERA,
+        )
+        .unwrap();
+        // The area is 0.2..0.6; the crop takes 0.1 / 0.2 / 0.05 of it.
+        assert_area(
+            p.src,
+            (0.2 + 0.1 * 0.4, 0.2 + 0.05 * 0.4, 0.4 * 0.7, 0.4 * 0.95),
+        );
+    }
+
+    #[test]
+    fn frame_turned_clamp_keeps_the_kept_part_in_place() {
+        let t = Transform {
+            angle: 3000,
+            x: 500,
+            ..Transform::IDENTITY
+        };
+        let p = frame_placement(
+            (1000, 1000),
+            TARGET,
+            Fit::Cover,
+            Some(CropArea::WHOLE),
+            &t,
+            NO_CAMERA,
+        )
+        .unwrap();
+        assert_area(p.src, (0.0, 0.0, 1.0, 1.0));
+        // Unclamped: B = target and W = 1778 x 1000, centred on the picture.
+        let u = t.place(TARGET, (1920.0, 1080.0));
+        let ww = 1000.0 * 16.0 / 9.0;
+        let (f0, f1) = ((ww - 1000.0) / 2.0 / ww, (ww + 1000.0) / 2.0 / ww);
+        let kw = (f1 - f0) * u.dst.width;
+        let kcx = u.dst.x + f0 * u.dst.width + kw / 2.0;
+        let (cx, cy) = u.dst.centre();
+        let (s, c) = u.rotation.sin_cos();
+        let (dx, dy) = (kcx - cx, 0.0);
+        let centre = (cx + dx * c - dy * s, cy + dx * s + dy * c);
+        let expect = Placement {
+            dst: ta(
+                centre.0 - kw / 2.0,
+                centre.1 - u.dst.height / 2.0,
+                kw,
+                u.dst.height,
+            ),
+            src: u.src,
+            rotation: u.rotation,
+        };
+        for (a, b) in p.corners().iter().zip(expect.corners().iter()) {
+            assert!(close(a.0, b.0) && close(a.1, b.1), "{a:?} vs {b:?}");
+        }
+    }
+
+    #[test]
+    fn frame_camera_never_leaves_the_area() {
+        let area = ca(1000, 1000, 5000, 6000);
+        for p in [0.0, 0.5, 1.0] {
+            for m in [Motion::ZoomIn, Motion::PanLeft, Motion::ZoomOut] {
+                let r = frame_placement(
+                    (4000, 3000),
+                    TARGET,
+                    Fit::Contain,
+                    Some(area),
+                    &Transform::IDENTITY,
+                    m.camera(p),
+                )
+                .unwrap();
+                assert_area(r.src, (0.1, 0.1, 0.5, 0.6));
+            }
+        }
+    }
+
+    #[test]
+    fn frame_cell_is_the_origin_placement_translated() {
+        let area = Some(ca(1000, 500, 6000, 7000));
+        for fit in [Fit::Contain, Fit::Cover] {
+            let a = frame_placement(
+                (4000, 3000),
+                ta(0.0, 0.0, 400.0, 300.0),
+                fit,
+                area,
+                &Transform::IDENTITY,
+                NO_CAMERA,
+            )
+            .unwrap();
+            let b = frame_placement(
+                (4000, 3000),
+                ta(100.0, 50.0, 400.0, 300.0),
+                fit,
+                area,
+                &Transform::IDENTITY,
+                NO_CAMERA,
+            )
+            .unwrap();
+            assert_eq!(a.src, b.src);
+            assert_area(
+                b.dst,
+                (a.dst.x + 100.0, a.dst.y + 50.0, a.dst.width, a.dst.height),
+            );
+        }
+    }
+
+    #[test]
+    fn enlargement_of_whole_and_cropped_pictures() {
+        let id = Transform::IDENTITY;
+        let p = frame_placement((1000, 750), TARGET, Fit::Contain, None, &id, NO_CAMERA).unwrap();
+        assert!(close(enlargement((1000, 750), &p), 1.44));
+        // Cover of the whole picture: 1000 px wide into 1920 px.
+        let whole = frame_placement((1000, 750), TARGET, Fit::Cover, None, &id, NO_CAMERA).unwrap();
+        assert!(close(enlargement((1000, 750), &whole), 1.92));
+        // A frame-shaped window of half the picture width: twice as much.
+        let half = frame_placement(
+            (1000, 750),
+            TARGET,
+            Fit::Cover,
+            Some(ca(2500, 2500, 5000, 2813)),
+            &id,
+            NO_CAMERA,
+        )
+        .unwrap();
+        let e = enlargement((1000, 750), &half);
+        assert!((e - 3.84).abs() < 0.01, "{e}");
+    }
+
+    mod prop {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn frame_placement_stays_inside_the_picture(
+                sw in 1u32..8000, sh in 1u32..8000,
+                tx in 0.0f64..500.0, ty in 0.0f64..500.0,
+                tw in 20.0f64..3000.0, th in 20.0f64..3000.0,
+                cover in any::<bool>(),
+                ax in 0u16..10_000, ay in 0u16..10_000,
+                aw in 0u16..=10_000, ah in 0u16..=10_000, has_area in any::<bool>(),
+                zoom in 1_000u32..100_000, x in -20_000i32..20_000, y in -20_000i32..20_000,
+                angle in -18_000i32..18_000,
+                cl in 0u16..4000, ct in 0u16..4000, cr in 0u16..4000, cb in 0u16..4000,
+                cz in 1.0f64..1.5, cx in -0.3f64..0.3, cy in -0.3f64..0.3,
+            ) {
+                let area = has_area.then(|| ca(ax, ay, aw, ah).clamped());
+                let t = Transform {
+                    zoom, x, y, angle,
+                    crop: clipforge_core::transform::Crop {
+                        left: cl, top: ct, right: cr, bottom: cb,
+                    },
+                }.clamped();
+                let fit = if cover { Fit::Cover } else { Fit::Contain };
+                let p = frame_placement((sw, sh), ta(tx, ty, tw, th), fit, area, &t, (cz, cx, cy))
+                    .unwrap();
+                let e = 1e-9;
+                prop_assert!(p.src.x >= -e && p.src.y >= -e);
+                prop_assert!(p.src.x + p.src.width <= 1.0 + e);
+                prop_assert!(p.src.y + p.src.height <= 1.0 + e);
+                prop_assert!(p.src.width >= 0.0 && p.src.height >= 0.0);
+                for v in [p.dst.x, p.dst.y, p.dst.width, p.dst.height, p.rotation,
+                          p.src.x, p.src.y, p.src.width, p.src.height] {
+                    prop_assert!(v.is_finite());
+                }
+            }
+        }
     }
 }
