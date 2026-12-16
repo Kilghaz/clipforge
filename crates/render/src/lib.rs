@@ -93,6 +93,6 @@ pub fn best_renderer() -> Box<dyn FrameRenderer> {
     Box::new(Compositor::new())
 }
 pub use frame::{Frame, Frame16};
-pub use layout::{Rect, place};
+pub use layout::{NO_CAMERA, Rect, enlargement, frame_placement, place};
 pub use quality::{PREVIEW_LONG_EDGE, RenderQuality};
 pub use source::{HlgImage, SourceImage, SourceProvider, hlg_source, sdr_source, sdr_source_with};

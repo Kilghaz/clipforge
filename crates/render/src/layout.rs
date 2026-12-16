@@ -183,6 +183,49 @@ pub fn cell_rect(src: (u32, u32), cell: CellRect, focus: Option<Focus>) -> RectF
 /// No camera movement: zoom 1, no pan.
 pub const NO_CAMERA: (f64, f64, f64) = (1.0, 0.0, 0.0);
 
+/// The fit's rectangle for a `w × h` window in a `tw × th` target, target
+/// local. An integral target uses the integer [`place`] (bit-exact with the
+/// goldens); a fractional one (a collage cell) the same maths in floats.
+fn fit_rect(w: f64, h: f64, tw: f64, th: f64, fit: Fit) -> Area {
+    let integral = tw.fract() == 0.0
+        && th.fract() == 0.0
+        && w.fract() == 0.0
+        && h.fract() == 0.0
+        && [w, h, tw, th].iter().all(|v| *v <= f64::from(u32::MAX));
+    if integral {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let r = place(w as u32, h as u32, tw as u32, th as u32, fit);
+        #[allow(clippy::cast_precision_loss)]
+        return Area {
+            x: r.x as f64,
+            y: r.y as f64,
+            width: f64::from(r.width),
+            height: f64::from(r.height),
+        };
+    }
+    let (sx, sy) = (tw / w, th / h);
+    let scale = match fit {
+        Fit::Contain => sx.min(sy),
+        Fit::Cover => sx.max(sy),
+    };
+    let (width, height) = (w * scale, h * scale);
+    Area {
+        x: (tw - width) / 2.0,
+        y: (th - height) / 2.0,
+        width,
+        height,
+    }
+}
+
+/// Where a picture lands in `target` (the frame, or a collage cell, in
+/// frame px) — ADR-0022. `src` is the picture size as shown (after all quarter
+/// turns); `area` the crop area turned to that orientation; `camera` is
+/// [`clipforge_core::Motion::camera`] ([`NO_CAMERA`] for none, always for
+/// cells). `None` when `src` or `target` is empty.
+///
+/// The result's `src` is the visible part as fractions of the whole picture
+/// (always inside 0..=1); where the window reaches past the picture the
+/// destination is shrunk so that part stays background.
 #[must_use]
 pub fn frame_placement(
     src: (u32, u32),
@@ -192,14 +235,132 @@ pub fn frame_placement(
     transform: &Transform,
     camera: (f64, f64, f64),
 ) -> Option<Placement> {
-    let _ = (src, target, fit, area, transform, camera, area_window);
-    None
+    let (sw, sh) = (f64::from(src.0), f64::from(src.1));
+    let (tw, th) = (target.width, target.height);
+    if src.0 == 0 || src.1 == 0 || !(tw > 0.0 && th > 0.0) {
+        return None;
+    }
+    // 1. The window of the picture that is shown, and 2. where it lands.
+    let (window, base) = match (fit, area) {
+        (_, None) => (
+            Area {
+                x: 0.0,
+                y: 0.0,
+                width: sw,
+                height: sh,
+            },
+            fit_rect(sw, sh, tw, th, fit),
+        ),
+        (Fit::Contain, Some(a)) => {
+            let (x, y, width, height) = a.in_pixels(sw, sh);
+            let window = Area {
+                x,
+                y,
+                width,
+                height,
+            };
+            (window, fit_rect(width, height, tw, th, fit))
+        }
+        (Fit::Cover, Some(a)) => {
+            let w = area_window(sw, sh, tw / th, Some(a));
+            (
+                Area {
+                    x: w.x,
+                    y: w.y,
+                    width: w.width,
+                    height: w.height,
+                },
+                Area {
+                    x: 0.0,
+                    y: 0.0,
+                    width: tw,
+                    height: th,
+                },
+            )
+        }
+    };
+    if !(window.width > 0.0 && window.height > 0.0 && base.width > 0.0 && base.height > 0.0) {
+        return None;
+    }
+    // 3. The free transform, 4. the camera.
+    let mut p = transform.place(base, (tw, th));
+    if camera != NO_CAMERA {
+        p = with_camera(p, camera, base, (tw, th));
+        if fit == Fit::Cover && area.is_some() && transform.is_identity() {
+            if p.dst.width >= tw {
+                p.dst.x = p.dst.x.clamp(tw - p.dst.width, 0.0);
+            }
+            if p.dst.height >= th {
+                p.dst.y = p.dst.y.clamp(th - p.dst.height, 0.0);
+            }
+        }
+    }
+    // 5. `p.src` is relative to the window; make it relative to the picture.
+    let (x0, y0) = (
+        (window.x + p.src.x * window.width) / sw,
+        (window.y + p.src.y * window.height) / sh,
+    );
+    let (w0, h0) = (
+        p.src.width * window.width / sw,
+        p.src.height * window.height / sh,
+    );
+    // 6. Keep inside the picture; the cut-off part of `dst` becomes background.
+    let (cx0, cx1) = (x0.clamp(0.0, 1.0), (x0 + w0).clamp(0.0, 1.0));
+    let (cy0, cy1) = (y0.clamp(0.0, 1.0), (y0 + h0).clamp(0.0, 1.0));
+    let (cx1, cy1) = (cx1.max(cx0), cy1.max(cy0));
+    let cut = |lo: f64, hi: f64, start: f64, len: f64| {
+        if len > 0.0 {
+            ((lo - start) / len, (start + len - hi) / len)
+        } else {
+            (0.0, 0.0)
+        }
+    };
+    let (lx, rx) = cut(cx0, cx1, x0, w0);
+    let (ty, by) = cut(cy0, cy1, y0, h0);
+    let old = p.dst;
+    let kept = Area {
+        x: old.x + lx * old.width,
+        y: old.y + ty * old.height,
+        width: old.width * (1.0 - lx - rx).max(0.0),
+        height: old.height * (1.0 - ty - by).max(0.0),
+    };
+    let (ocx, ocy) = old.centre();
+    let (kcx, kcy) = kept.centre();
+    let (sin, cos) = p.rotation.sin_cos();
+    let (dx, dy) = (kcx - ocx, kcy - ocy);
+    let (ncx, ncy) = if p.rotation == 0.0 {
+        (kcx, kcy)
+    } else {
+        (ocx + dx * cos - dy * sin, ocy + dx * sin + dy * cos)
+    };
+    Some(Placement {
+        dst: Area {
+            x: ncx - kept.width / 2.0 + target.x,
+            y: ncy - kept.height / 2.0 + target.y,
+            width: kept.width,
+            height: kept.height,
+        },
+        src: Area {
+            x: cx0,
+            y: cy0,
+            width: cx1 - cx0,
+            height: cy1 - cy0,
+        },
+        rotation: p.rotation,
+    })
 }
 
+/// Output pixels per source pixel of the visible part (the larger of both
+/// axes); above 1 the picture is enlarged.
 #[must_use]
 pub fn enlargement(src: (u32, u32), p: &Placement) -> f64 {
-    let _ = (src, p);
-    0.0
+    let (vw, vh) = (
+        p.src.width * f64::from(src.0),
+        p.src.height * f64::from(src.1),
+    );
+    let ex = if vw > 0.0 { p.dst.width / vw } else { 0.0 };
+    let ey = if vh > 0.0 { p.dst.height / vh } else { 0.0 };
+    ex.max(ey)
 }
 
 #[cfg(test)]
