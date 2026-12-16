@@ -22,7 +22,8 @@ work. `platform` wraps OS specifics (and the keychain). `i18n` knows the shipped
 app → {core, library, render, export, jobs, platform, i18n, media, online, retouch}
 export → {core, render, media, jobs}      render → {core, media}
 library → {core, media, jobs, platform}   media → {core}
-online → {jobs}   retouch → {jobs}      platform, jobs, i18n, core → nothing internal
+online → {jobs}                           retouch → {jobs}
+platform, jobs, i18n, core → nothing internal
 ```
 
 ## Commands

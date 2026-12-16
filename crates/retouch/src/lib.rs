@@ -55,37 +55,66 @@ pub trait Inpainter: Send + Sync {
     /// Side length the model runs at (MI-GAN: 512).
     fn size(&self) -> u32;
     /// `image` and `mask` are `size()`x`size()`; returns the filled picture of the same size.
+    /// Only the RGB of the result is used; the alpha channel is ignored.
     fn inpaint(&self, image: &Picture, mask: &Mask) -> Result<Picture, RetouchError>;
 }
 
 /// Width of the inward feather at crop scale, in pixels.
 const FEATHER: f32 = 4.0;
 /// Smallest padding around the mask's bounding box, in pixels.
-const MIN_PAD: u32 = 32;
-
-fn to_image(p: &Picture) -> Option<RgbaImage> {
-    RgbaImage::from_raw(p.width, p.height, p.rgba.clone())
-}
-
-fn from_image(i: RgbaImage) -> Picture {
-    Picture {
-        width: i.width(),
-        height: i.height(),
-        rgba: i.into_raw(),
-    }
-}
+const MIN_PAD: usize = 32;
 
 fn valid(p: &Picture) -> bool {
     u64::from(p.width) * u64::from(p.height) * 4 == p.rgba.len() as u64
 }
 
-/// Removes the masked area at full resolution: padded crop around the
-/// mask's bounding box (padding = 50 % of the box's long side, at least
-/// 32 px, clipped to the picture), scaled to `model.size()` (down or up),
-/// inpainted, scaled back, blended with an inward feather of 4 px (at crop
-/// scale) ONLY where mask > 0. Every pixel where mask == 0 is bit-identical
-/// to `image`. Calls `ctx.check()` between steps and reports
-/// `Progress::of(step, 4, "")`.
+/// Index into a mirrored extension of `0..n` (edge pixel not repeated).
+fn reflect(i: usize, n: usize) -> usize {
+    if n <= 1 {
+        return 0;
+    }
+    let period = 2 * (n - 1);
+    let m = i % period;
+    if m >= n { period - m } else { m }
+}
+
+/// Grows every set pixel by `r` in both directions (square kernel).
+fn dilate(data: &mut [u8], w: usize, h: usize, r: usize) {
+    let mut tmp = vec![0u8; data.len()];
+    for y in 0..h {
+        for x in 0..w {
+            if data[y * w + x] > 0 {
+                for xx in x.saturating_sub(r)..=(x + r).min(w - 1) {
+                    tmp[y * w + xx] = 255;
+                }
+            }
+        }
+    }
+    data.fill(0);
+    for y in 0..h {
+        for x in 0..w {
+            if tmp[y * w + x] > 0 {
+                for yy in y.saturating_sub(r)..=(y + r).min(h - 1) {
+                    data[yy * w + x] = 255;
+                }
+            }
+        }
+    }
+}
+
+/// Removes the masked area at full resolution. The crop is a square around
+/// the mask's bounding box (side = bounding box plus a padding of 50 % of
+/// its long side, at least 32 px, clipped to the picture, then grown to a
+/// square and shifted to stay inside the picture; if the picture is too
+/// small for a square the crop keeps its aspect ratio and is padded with
+/// reflected pixels, mask 0, up to the model size). It is scaled to
+/// `model.size()` (down or up), the mask is scaled by coverage (a model pixel
+/// is masked if any source pixel under it is) and dilated by 2 model pixels,
+/// the model fills it, the result is scaled back and blended with an inward
+/// feather of 4 px (at crop scale) ONLY where mask > 0. Only the RGB of the
+/// model output is used; the source alpha is kept. Every pixel where
+/// mask == 0 is bit-identical to `image`. Calls `ctx.check()` between steps
+/// and reports `Progress::of(step, 4, "")`.
 pub fn remove(
     image: &Picture,
     mask: &Mask,
@@ -100,13 +129,13 @@ pub fn remove(
     {
         return Err(RetouchError::SizeMismatch);
     }
-    let (w, h) = (image.width, image.height);
+    let (w, h) = (image.width as usize, image.height as usize);
 
     // Bounding box of the marked pixels (x1, y1 exclusive).
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
     for (i, &m) in mask.data.iter().enumerate() {
         if m > 0 {
-            let (x, y) = (i as u32 % w, i as u32 / w);
+            let (x, y) = (i % w, i / w);
             x0 = x0.min(x);
             y0 = y0.min(y);
             x1 = x1.max(x + 1);
@@ -116,60 +145,105 @@ pub fn remove(
     if x1 == 0 {
         return Err(RetouchError::EmptyMask);
     }
+    let size = model.size() as usize;
+    if size == 0 {
+        return Err(RetouchError::Model("model size is zero".into()));
+    }
     let pad = ((x1 - x0).max(y1 - y0) / 2).max(MIN_PAD);
-    let cx0 = x0.saturating_sub(pad);
-    let cy0 = y0.saturating_sub(pad);
-    let cx1 = x1.saturating_add(pad).min(w);
-    let cy1 = y1.saturating_add(pad).min(h);
-    let (cw, ch) = (cx1 - cx0, cy1 - cy0);
-    let size = model.size();
+    let padded_w = (x1 + pad).min(w) - x0.saturating_sub(pad);
+    let padded_h = (y1 + pad).min(h) - y0.saturating_sub(pad);
+    let side = padded_w.max(padded_h);
+    let (rw, rh) = (side.min(w), side.min(h));
+    let rx0 = ((x0 + x1) / 2).saturating_sub(rw / 2).min(w - rw);
+    let ry0 = ((y0 + y1) / 2).saturating_sub(rh / 2).min(h - rh);
 
-    // Step 1: crop and scale to the model size.
-    let full = to_image(image).ok_or(RetouchError::SizeMismatch)?;
-    let crop = imageops::crop_imm(&full, cx0, cy0, cw, ch).to_image();
-    let mut crop_mask = image::GrayImage::new(cw, ch);
-    for y in 0..ch {
-        for x in 0..cw {
-            let m = mask.data[((cy0 + y) * w + cx0 + x) as usize];
-            crop_mask.put_pixel(x, y, image::Luma([m]));
+    // Step 1: copy the crop, scale it (aspect kept) and pad it to size x size.
+    let mut crop = Vec::with_capacity(rw * rh * 4);
+    let mut crop_mask = Vec::with_capacity(rw * rh);
+    for y in ry0..ry0 + rh {
+        let o = y * w + rx0;
+        crop.extend_from_slice(&image.rgba[o * 4..(o + rw) * 4]);
+        crop_mask.extend_from_slice(&mask.data[o..o + rw]);
+    }
+    let long = rw.max(rh);
+    let sw = ((rw * size + long / 2) / long).clamp(1, size);
+    let sh = ((rh * size + long / 2) / long).clamp(1, size);
+    let crop_img =
+        RgbaImage::from_raw(rw as u32, rh as u32, crop).ok_or(RetouchError::SizeMismatch)?;
+    let scaled = imageops::resize(&crop_img, sw as u32, sh as u32, FilterType::Triangle);
+    drop(crop_img);
+    let mut canvas = vec![0u8; size * size * 4];
+    for y in 0..size {
+        let sy = reflect(y, sh);
+        for x in 0..size {
+            let sx = reflect(x, sw);
+            let from = (sy * sw + sx) * 4;
+            let to = (y * size + x) * 4;
+            canvas[to..to + 4].copy_from_slice(&scaled.as_raw()[from..from + 4]);
         }
     }
-    let small = from_image(imageops::resize(&crop, size, size, FilterType::Triangle));
+    let mut region = vec![0u8; sw * sh];
+    for y in 0..rh {
+        let (my0, my1) = (y * sh / rh, ((y + 1) * sh).div_ceil(rh).min(sh));
+        for x in 0..rw {
+            if crop_mask[y * rw + x] == 0 {
+                continue;
+            }
+            let (mx0, mx1) = (x * sw / rw, ((x + 1) * sw).div_ceil(rw).min(sw));
+            for my in my0..my1 {
+                region[my * sw + mx0..my * sw + mx1].fill(255);
+            }
+        }
+    }
+    // Dilate inside the picture part only; the padding stays unmasked.
+    dilate(&mut region, sw, sh, 2);
+    let mut small_mask = vec![0u8; size * size];
+    for y in 0..sh {
+        small_mask[y * size..y * size + sw].copy_from_slice(&region[y * sw..(y + 1) * sw]);
+    }
+    let small = Picture {
+        width: size as u32,
+        height: size as u32,
+        rgba: canvas,
+    };
     let small_mask = Mask {
-        width: size,
-        height: size,
-        data: imageops::resize(&crop_mask, size, size, FilterType::Nearest).into_raw(),
+        width: size as u32,
+        height: size as u32,
+        data: small_mask,
     };
     ctx.progress(Progress::of(1, 4, ""));
     ctx.check()?;
 
     // Step 2: the model.
     let filled = model.inpaint(&small, &small_mask)?;
-    if filled.width != size || filled.height != size || !valid(&filled) {
+    if filled.width as usize != size || filled.height as usize != size || !valid(&filled) {
         return Err(RetouchError::Model("wrong output size".into()));
     }
     ctx.progress(Progress::of(2, 4, ""));
     ctx.check()?;
 
-    // Step 3: back to crop size.
-    let filled = to_image(&filled).ok_or(RetouchError::SizeMismatch)?;
-    let back = imageops::resize(&filled, cw, ch, FilterType::Triangle);
+    // Step 3: cut the padding off and scale back to crop size.
+    let filled = RgbaImage::from_raw(size as u32, size as u32, filled.rgba)
+        .ok_or(RetouchError::SizeMismatch)?;
+    let cut = imageops::crop_imm(&filled, 0, 0, sw as u32, sh as u32).to_image();
+    drop(filled);
+    let back = imageops::resize(&cut, rw as u32, rh as u32, FilterType::Triangle);
     ctx.progress(Progress::of(3, 4, ""));
     ctx.check()?;
 
-    // Step 4: blend inside the mask with an inward feather.
-    let dist = distance_to_unmasked(&crop_mask);
+    // Step 4: blend RGB inside the mask with an inward feather.
+    let dist = distance_to_unmasked(&crop_mask, rw, rh);
     let mut out = image.clone();
-    for y in 0..ch {
-        for x in 0..cw {
-            let i = (y * cw + x) as usize;
-            if crop_mask.as_raw()[i] == 0 {
+    for y in 0..rh {
+        for x in 0..rw {
+            let i = y * rw + x;
+            if crop_mask[i] == 0 {
                 continue;
             }
             let alpha = (dist[i] / FEATHER).clamp(0.0, 1.0);
-            let o = (((cy0 + y) * w + cx0 + x) * 4) as usize;
-            let fill = back.get_pixel(x, y).0;
-            for (dst, &f) in out.rgba[o..o + 4].iter_mut().zip(&fill) {
+            let o = ((ry0 + y) * w + rx0 + x) * 4;
+            let fill = back.as_raw()[i * 4..i * 4 + 3].iter();
+            for (dst, &f) in out.rgba[o..o + 3].iter_mut().zip(fill) {
                 let src = f32::from(*dst);
                 *dst = (src + (f32::from(f) - src) * alpha)
                     .round()
@@ -183,9 +257,7 @@ pub fn remove(
 
 /// Chamfer distance of every pixel to the nearest pixel with mask 0
 /// (0 for unmasked pixels). Without any unmasked pixel it is infinite.
-fn distance_to_unmasked(mask: &image::GrayImage) -> Vec<f32> {
-    let (w, h) = (mask.width() as usize, mask.height() as usize);
-    let raw = mask.as_raw();
+fn distance_to_unmasked(raw: &[u8], w: usize, h: usize) -> Vec<f32> {
     let mut d: Vec<f32> = raw
         .iter()
         .map(|&m| if m == 0 { 0.0 } else { f32::INFINITY })
@@ -233,10 +305,13 @@ fn distance_to_unmasked(mask: &image::GrayImage) -> Vec<f32> {
 }
 
 /// Writes a lossless 8-bit PNG into `dir` (created if missing) under a new
-/// unique name `<16 hex>.png`, via `<name>.tmp-<pid>` + rename; nothing is
-/// left behind on error. Returns the final path.
+/// unique name `<16 hex>.png`, via `<name>.tmp-<pid>` (flushed and synced to
+/// disk) + rename; nothing is left behind on error. Returns the final path.
 pub fn write_png(picture: &Picture, dir: &Path) -> Result<PathBuf, RetouchError> {
+    use image::ImageEncoder;
+    use image::codecs::png::{CompressionType, FilterType as PngFilter, PngEncoder};
     use std::hash::{BuildHasher, Hasher};
+    use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -245,7 +320,9 @@ pub fn write_png(picture: &Picture, dir: &Path) -> Result<PathBuf, RetouchError>
         message: e.to_string(),
     };
     std::fs::create_dir_all(dir).map_err(|e| werr(dir, &e))?;
-    let img = to_image(picture).ok_or_else(|| werr(dir, &"picture buffer has the wrong length"))?;
+    if !valid(picture) {
+        return Err(werr(dir, &"picture buffer has the wrong length"));
+    }
 
     let pid = std::process::id();
     for _ in 0..8 {
@@ -261,13 +338,24 @@ pub fn write_png(picture: &Picture, dir: &Path) -> Result<PathBuf, RetouchError>
             continue;
         }
         let tmp = dir.join(format!("{name}.tmp-{pid}"));
-        let result = img
-            .save_with_format(&tmp, image::ImageFormat::Png)
-            .map_err(|e| werr(&path, &e))
-            .and_then(|()| std::fs::rename(&tmp, &path).map_err(|e| werr(&path, &e)));
-        if let Err(e) = result {
+        let write = || -> Result<(), String> {
+            let file = std::fs::File::create_new(&tmp).map_err(|e| e.to_string())?;
+            let mut writer = std::io::BufWriter::new(file);
+            PngEncoder::new_with_quality(&mut writer, CompressionType::Fast, PngFilter::Adaptive)
+                .write_image(
+                    &picture.rgba,
+                    picture.width,
+                    picture.height,
+                    image::ExtendedColorType::Rgba8,
+                )
+                .map_err(|e| e.to_string())?;
+            writer.flush().map_err(|e| e.to_string())?;
+            writer.get_ref().sync_all().map_err(|e| e.to_string())?;
+            std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+        };
+        if let Err(message) = write() {
             let _ = std::fs::remove_file(&tmp);
-            return Err(e);
+            return Err(RetouchError::Write { path, message });
         }
         return Ok(path);
     }
@@ -503,6 +591,162 @@ mod tests {
         let done: Vec<u64> = progress.iter().map(|p| p.done).collect();
         assert_eq!(done, [1, 2, 3, 4]);
         assert!(progress.iter().all(|p| p.total == Some(4)));
+    }
+
+    /// Records what the model receives, then behaves like `FlatInpainter`.
+    struct Recorder(Mutex<Vec<(Picture, Mask)>>);
+
+    impl Inpainter for Recorder {
+        fn size(&self) -> u32 {
+            64
+        }
+        fn inpaint(&self, image: &Picture, mask: &Mask) -> Result<Picture, RetouchError> {
+            self.0.lock().unwrap().push((image.clone(), mask.clone()));
+            FlatInpainter.inpaint(image, mask)
+        }
+    }
+
+    /// Cancels the job from inside the model.
+    struct Canceller(clipforge_jobs::CancellationToken);
+
+    impl Inpainter for Canceller {
+        fn size(&self) -> u32 {
+            64
+        }
+        fn inpaint(&self, image: &Picture, _: &Mask) -> Result<Picture, RetouchError> {
+            self.0.cancel();
+            Ok(image.clone())
+        }
+    }
+
+    fn pixel(p: &Picture, x: usize, y: usize) -> [u8; 4] {
+        let o = (y * p.width as usize + x) * 4;
+        [p.rgba[o], p.rgba[o + 1], p.rgba[o + 2], p.rgba[o + 3]]
+    }
+
+    #[test]
+    fn model_gets_an_undistorted_square() {
+        // Thin mask: the padded box is 2:1, the model crop must still be square.
+        let pic = gradient(1000, 800);
+        let mask = rect_mask(1000, 800, 400, 400, 200, 2);
+        let rec = Arc::new(Recorder(Mutex::new(Vec::new())));
+        let r2 = Arc::clone(&rec);
+        let (out, _) = in_job(false, move |ctx| remove(&pic, &mask, &*r2, ctx));
+        out.unwrap();
+        let calls = rec.0.lock().unwrap();
+        let (img, _) = &calls[0];
+        // 400x400 source pixels -> 64: 6.25 source px per model px on both axes.
+        let step = |c: usize, a: (usize, usize), b: (usize, usize)| {
+            f64::from(pixel(img, b.0, b.1)[c]) - f64::from(pixel(img, a.0, a.1)[c])
+        };
+        let per_px_x = step(0, (10, 32), (50, 32)) / 40.0 / (255.0 / 1000.0);
+        let per_px_y = step(1, (32, 10), (32, 50)) / 40.0 / (255.0 / 800.0);
+        assert!((per_px_x - 6.25).abs() < 0.4, "x scale {per_px_x}");
+        assert!((per_px_y - 6.25).abs() < 0.4, "y scale {per_px_y}");
+    }
+
+    #[test]
+    fn small_picture_is_padded_not_stretched() {
+        // 300x40: the square does not fit, so the crop is 84x40 padded to 64x64.
+        let pic = gradient(300, 40);
+        let mask = rect_mask(300, 40, 140, 15, 20, 10);
+        let rec = Arc::new(Recorder(Mutex::new(Vec::new())));
+        let (p2, m2, r2) = (pic.clone(), mask.clone(), Arc::clone(&rec));
+        let (out, _) = in_job(false, move |ctx| remove(&p2, &m2, &*r2, ctx));
+        let out = out.unwrap();
+        let (changed, _) = check(&pic, &out, &mask);
+        assert!(changed > 0);
+        let calls = rec.0.lock().unwrap();
+        let (_, small_mask) = &calls[0];
+        // The crop is 84x40, so 40/84*64 = 30 rows of picture; the padding rows carry no mask.
+        assert!(small_mask.data[..64 * 30].iter().any(|&m| m > 0));
+        assert!(small_mask.data[64 * 30..].iter().all(|&m| m == 0));
+    }
+
+    #[test]
+    fn thin_line_survives_the_downscale() {
+        let (w, h) = (1000, 800);
+        let mut pic = Picture {
+            width: w,
+            height: h,
+            rgba: vec![0; (w * h * 4) as usize],
+        };
+        for px in pic.rgba.as_chunks_mut::<4>().0.iter_mut() {
+            px[3] = 255;
+        }
+        for x in 100..900usize {
+            let o = (400 * w as usize + x) * 4;
+            pic.rgba[o..o + 3].fill(255);
+        }
+        let mask = rect_mask(w, h, 100, 400, 800, 1);
+        let rec = Arc::new(Recorder(Mutex::new(Vec::new())));
+        let (p2, m2, r2) = (pic.clone(), mask.clone(), Arc::clone(&rec));
+        let (out, _) = in_job(false, move |ctx| remove(&p2, &m2, &*r2, ctx));
+        let out = out.unwrap();
+        let (changed, masked) = check(&pic, &out, &mask);
+        assert_eq!(changed, masked);
+        assert!(rec.0.lock().unwrap()[0].1.data.iter().any(|&m| m > 0));
+    }
+
+    #[test]
+    fn fill_values_and_alpha() {
+        let (w, h) = (120u32, 90u32);
+        let mut pic = Picture {
+            width: w,
+            height: h,
+            rgba: vec![0; (w * h * 4) as usize],
+        };
+        for px in pic.rgba.as_chunks_mut::<4>().0.iter_mut() {
+            px.copy_from_slice(&[200, 100, 50, 128]);
+        }
+        let mask = rect_mask(w, h, 40, 30, 40, 30);
+        let out = run(&pic, &mask).unwrap();
+        // Well inside the mask the fill (mean of the unmasked pixels) is complete.
+        assert_eq!(pixel(&out, 60, 45), [200, 100, 50, 128]);
+        // Different background: interior gets the mean colour, alpha stays.
+        for (i, px) in pic.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            if mask.data[i] > 0 {
+                px.copy_from_slice(&[0, 0, 0, 77]);
+            }
+        }
+        let out = run(&pic, &mask).unwrap();
+        let p = pixel(&out, 60, 45);
+        assert!(
+            p[0].abs_diff(200) <= 1 && p[1].abs_diff(100) <= 1 && p[2].abs_diff(50) <= 1,
+            "{p:?}"
+        );
+        assert_eq!(p[3], 77);
+    }
+
+    #[test]
+    fn flat_inpainter_fills_with_the_mean() {
+        let image = Picture {
+            width: 2,
+            height: 2,
+            rgba: vec![
+                10, 20, 30, 255, 30, 40, 50, 255, 0, 0, 0, 255, 99, 99, 99, 255,
+            ],
+        };
+        let mask = Mask {
+            width: 2,
+            height: 2,
+            data: vec![0, 0, 255, 255],
+        };
+        let out = FlatInpainter.inpaint(&image, &mask).unwrap();
+        assert_eq!(&out.rgba[..8], &image.rgba[..8]);
+        assert_eq!(&out.rgba[8..12], &[20, 30, 40, 255]);
+        assert_eq!(&out.rgba[12..], &[20, 30, 40, 255]);
+    }
+
+    #[test]
+    fn cancelling_inside_the_model_cancels() {
+        let pic = gradient(100, 100);
+        let mask = rect_mask(100, 100, 40, 40, 10, 10);
+        let (r, progress) = in_job(false, move |ctx| {
+            remove(&pic, &mask, &Canceller(ctx.token.clone()), ctx)
+        });
+        assert!(matches!(r, Err(RetouchError::Cancelled)));
+        assert_eq!(progress.len(), 2);
     }
 
     #[test]
