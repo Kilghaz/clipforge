@@ -22,10 +22,15 @@ is the area.
   `MediaRef.crop` when media is added to a project. On project open the
   library's value wins, as for every library fix. `MediaRef.cleaned` (the
   cleaned copy of a photo) lives next to it and belongs to ADR-0024.
-- Conversion of focus points (#32): the library converts at 16:9 (ST-05);
+- Conversion of focus points (#32): the library converts at 16:9 when its catalogue migrates;
   project files convert on load at their own aspect (inverted for a photo
   turned by 90° or 270°): the smallest rectangle of that aspect around the
-  ellipse box, scaled down and slid inside when it does not fit.
+  ellipse box, scaled down and slid inside when it does not fit. Only the
+  library turn counts, not a clip's own quarter turn, so such clips may show
+  an area that is not frame-shaped. A focus on a media that is not a photo
+  or has no known size is just dropped.
+- A cleaned copy of a photo (ADR-0024) is upright and has the same size as
+  the original, so the crop area applies to it unchanged.
 - `Project.export_resolution` remembers the resolution last exported; it is
   the reference frame for the enlargement hint (#30).
 

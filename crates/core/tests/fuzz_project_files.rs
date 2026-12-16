@@ -9,8 +9,8 @@ use clipforge_core::music::{MusicEnvelope, song_spans, sound_intervals};
 use clipforge_core::project::TitleBackground;
 use clipforge_core::timeline::{frame_at, opening_overlap, placements, total_duration};
 use clipforge_core::{
-    Clip, Command, Crop, MediaId, MediaRef, Motion, Music, Project, RefKind, Song, TextItem, Ticks,
-    Transform, Transition, TransitionKind,
+    Clip, Command, Crop, CropArea, Focus, MediaId, MediaRef, Motion, Music, Project, RefKind,
+    Resolution, Song, TextItem, Ticks, Transform, Transition, TransitionKind,
 };
 use proptest::prelude::*;
 use serde_json::Value;
@@ -30,7 +30,21 @@ fn media(kind: RefKind, duration: Option<Ticks>) -> MediaRef {
 /// transitions, a trimmed video, a colour card, texts and music.
 fn rich_project() -> Project {
     let mut p = Project::new();
-    let photo = media(RefKind::Photo, None);
+    let mut photo = media(RefKind::Photo, None);
+    photo.focus = Some(Focus {
+        x: 5_000,
+        y: 5_000,
+        rx: 1_500,
+        ry: 1_500,
+    });
+    photo.cleaned = Some("/m/file.cleaned.png".into());
+    let mut cropped = media(RefKind::Photo, None);
+    cropped.crop = Some(CropArea {
+        x: 1_000,
+        y: 1_000,
+        width: 5_000,
+        height: 5_000,
+    });
     let video = media(RefKind::Video, Some(Ticks::from_seconds(10)));
     let song = media(RefKind::Audio, Some(Ticks::from_seconds(30)));
     let mut p1 = Clip::photo(photo.id, Ticks::from_seconds(3));
@@ -52,6 +66,7 @@ fn rich_project() -> Project {
             bottom: 400,
         },
     };
+    let p4 = Clip::photo(cropped.id, Ticks::from_seconds(2));
     let mut p3 = Clip::photo(photo.id, Ticks::from_seconds(2));
     p3.transform = Transform {
         zoom: Transform::ZOOM_MAX,
@@ -80,11 +95,13 @@ fn rich_project() -> Project {
             (2, v),
             (3, p2),
             (4, p3),
+            (5, p4),
         ],
-        media: vec![photo, video],
+        media: vec![photo, video, cropped],
     }
     .apply(&mut p)
     .unwrap();
+    p.export_resolution = Some(Resolution::Uhd4k);
     Command::SetMusic {
         music: Music {
             songs: vec![Song::new(song.id)],

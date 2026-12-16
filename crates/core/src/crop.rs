@@ -327,10 +327,9 @@ mod tests {
         assert!((i32::from(a.x) * 2 + i32::from(a.width) - 10_000).abs() <= 2);
         assert!((i32::from(a.y) * 2 + i32::from(a.height) - 10_000).abs() <= 2);
         // Near the right edge: slid inside, still contains the box.
-        let e = CropArea::around_ellipse(9_800, 5_000, 1_500, 1_500, w, h, asp);
-        assert!(e.is_valid() && e.x + e.width <= CROP_ONE);
-        assert!(e.x + e.width >= CROP_ONE - 1, "{e:?}");
-        assert!(contains(e, 3920.0, 1500.0, 450.0, 450.0, w, h) || e.x + e.width >= CROP_ONE - 1);
+        let e = CropArea::around_ellipse(8_500, 5_000, 1_500, 1_500, w, h, asp);
+        assert!(contains(e, 3400.0, 1500.0, 450.0, 450.0, w, h), "{e:?}");
+        assert_eq!(e.x + e.width, CROP_ONE, "{e:?}");
         // Huge: the largest 16:9 inside the picture.
         let big = CropArea::around_ellipse(5_000, 5_000, 15_000, 15_000, w, h, asp);
         let largest = CropArea::largest_of_aspect(w, h, asp);
