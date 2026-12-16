@@ -114,6 +114,15 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     ALTER TABLE media ADD COLUMN focus_rx INTEGER;
     ALTER TABLE media ADD COLUMN focus_ry INTEGER;
     ",
+    // v4: crop area (ADR-0022), sharpness (#30), cleaned photo (ADR-0024)
+    r"
+    ALTER TABLE media ADD COLUMN crop_x INTEGER;
+    ALTER TABLE media ADD COLUMN crop_y INTEGER;
+    ALTER TABLE media ADD COLUMN crop_w INTEGER;
+    ALTER TABLE media ADD COLUMN crop_h INTEGER;
+    ALTER TABLE media ADD COLUMN sharpness INTEGER;
+    ALTER TABLE media ADD COLUMN cleaned_path TEXT;
+    ",
 ];
 
 pub(crate) const CURRENT_VERSION: u32 = MIGRATIONS.len() as u32;
@@ -129,9 +138,67 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
     for (idx, sql) in MIGRATIONS.iter().enumerate().skip(found as usize) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
+        if idx == 3 {
+            focus_to_crop(&tx)?;
+        }
         // user_version cannot be bound as a parameter.
         tx.execute_batch(&format!("PRAGMA user_version = {}", idx + 1))?;
         tx.commit()?;
+    }
+    Ok(())
+}
+
+/// v4 step: every stored focus point becomes the 16:9 crop area around its
+/// ellipse; the focus columns are cleared.
+fn focus_to_crop(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    use clipforge_core::CropArea;
+    type Row = (i64, [i64; 4], u32, u32, i32, Option<i32>);
+    let rows: Vec<Row> = {
+        let mut stmt = tx.prepare(
+            "SELECT seq, focus_x, focus_y, focus_rx, focus_ry, width, height, rotation, rotation_override
+             FROM media
+             WHERE focus_x IS NOT NULL AND focus_y IS NOT NULL AND focus_rx IS NOT NULL
+               AND focus_ry IS NOT NULL AND width IS NOT NULL AND height IS NOT NULL",
+        )?;
+        let mapped = stmt.query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                [r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?],
+                r.get(5)?,
+                r.get(6)?,
+                r.get::<_, Option<i32>>(7)?.unwrap_or(0),
+                r.get(8)?,
+            ))
+        })?;
+        mapped.collect::<std::result::Result<_, _>>()?
+    };
+    let u = |v: i64| u16::try_from(v.clamp(0, i64::from(u16::MAX))).unwrap_or(0);
+    for (seq, f, w, h, file_rot, over) in rows {
+        // Size as the file shows it (file orientation, no override).
+        let (w, h) = if file_rot.rem_euclid(180) == 90 {
+            (h, w)
+        } else {
+            (w, h)
+        };
+        let aspect = if over.is_some_and(|o| o.rem_euclid(180) == 90) {
+            9.0 / 16.0
+        } else {
+            16.0 / 9.0
+        };
+        let c = CropArea::around_ellipse(
+            u(f[0]),
+            u(f[1]),
+            u(f[2]),
+            u(f[3]),
+            f64::from(w),
+            f64::from(h),
+            aspect,
+        );
+        tx.execute(
+            "UPDATE media SET crop_x = ?2, crop_y = ?3, crop_w = ?4, crop_h = ?5,
+             focus_x = NULL, focus_y = NULL, focus_rx = NULL, focus_ry = NULL WHERE seq = ?1",
+            rusqlite::params![seq, c.x, c.y, c.width, c.height],
+        )?;
     }
     Ok(())
 }

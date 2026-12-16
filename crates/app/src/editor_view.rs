@@ -984,6 +984,7 @@ mod tests {
             }),
             added_at_ms: 0,
             organise: Default::default(),
+            sharpness: None,
         }
     }
 

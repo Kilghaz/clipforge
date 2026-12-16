@@ -27,6 +27,8 @@ pub enum Sort {
     AddedAt,
     Duration,
     FileSize,
+    /// Sharpness score; unscored items come last in both directions.
+    Sharpness,
 }
 
 /// A catalogue query. `Default` returns everything, newest capture first.
@@ -41,6 +43,8 @@ pub struct Query {
     pub only_hdr: bool,
     pub only_failed: bool,
     pub only_placeholders: bool,
+    /// Only items whose sharpness score is below the green threshold.
+    pub only_blurry: bool,
     pub folder: FolderScope,
     /// Items must carry every one of these tags.
     pub tags_all: Vec<TagId>,
@@ -61,6 +65,7 @@ impl Default for Query {
             only_hdr: false,
             only_failed: false,
             only_placeholders: false,
+            only_blurry: false,
             folder: FolderScope::Everywhere,
             tags_all: Vec::new(),
             exclude: Vec::new(),
@@ -99,6 +104,12 @@ impl Query {
     pub fn sort(mut self, sort: Sort, descending: bool) -> Self {
         self.sort = sort;
         self.descending = descending;
+        self
+    }
+
+    #[must_use]
+    pub fn only_blurry(mut self, on: bool) -> Self {
+        self.only_blurry = on;
         self
     }
 

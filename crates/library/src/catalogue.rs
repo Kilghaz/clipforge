@@ -216,7 +216,7 @@ impl Catalogue {
     /// same file is already in the library under another row.
     pub fn set_fingerprint(&mut self, id: MediaId, fp: Fingerprint, mtime_ms: i64) -> Result<()> {
         let changed = self.conn.execute(
-            "UPDATE media SET fp_hash = ?2, size = ?3, mtime_ms = ?4 WHERE id = ?1",
+            "UPDATE media SET fp_hash = ?2, size = ?3, mtime_ms = ?4, sharpness = NULL WHERE id = ?1",
             params![
                 id.to_string(),
                 hash_to_db(fp.hash),
@@ -235,7 +235,7 @@ impl Catalogue {
     pub fn relink(&mut self, id: MediaId, new_path: &Path, mtime_ms: i64) -> Result<()> {
         let (file_name, folder) = split_path(new_path);
         let changed = self.conn.execute(
-            "UPDATE media SET path = ?2, file_name = ?3, folder = ?4, mtime_ms = ?5 WHERE id = ?1",
+            "UPDATE media SET path = ?2, file_name = ?3, folder = ?4, mtime_ms = ?5, sharpness = NULL WHERE id = ?1",
             params![
                 id.to_string(),
                 path_to_db(new_path),
@@ -402,7 +402,8 @@ const COLUMNS: &str = "id, path, fp_hash, size, mtime_ms, kind, cloud_state, pro
                        rotation, duration, fps_num, fps_den, has_audio, transfer, captured_at_ms, codec, added_at_ms, \
                        folder_id, captured_override_ms, rotation_override, missing, \
                        (SELECT group_concat(tag_id) FROM media_tag WHERE media_seq = media.seq), \
-                       focus_x, focus_y, focus_rx, focus_ry";
+                       focus_x, focus_y, focus_rx, focus_ry, \
+                       crop_x, crop_y, crop_w, crop_h, sharpness, cleaned_path";
 
 fn row_to_record(r: &Row<'_>) -> rusqlite::Result<MediaRecord> {
     let id: String = r.get(0)?;
@@ -440,9 +441,33 @@ fn row_to_record(r: &Row<'_>) -> rusqlite::Result<MediaRecord> {
     } else {
         None
     };
+    let crop = {
+        let field = |i: usize| -> rusqlite::Result<Option<u16>> {
+            Ok(r.get::<_, Option<i64>>(i)?
+                .map(|v| u16::try_from(v.clamp(0, i64::from(u16::MAX))).unwrap_or(0)))
+        };
+        match (field(29)?, field(30)?, field(31)?, field(32)?) {
+            (Some(x), Some(y), Some(width), Some(height)) => Some(
+                clipforge_core::CropArea {
+                    x,
+                    y,
+                    width,
+                    height,
+                }
+                .clamped(),
+            ),
+            _ => None,
+        }
+    };
+    let sharpness = r
+        .get::<_, Option<i64>>(33)?
+        .and_then(|v| u8::try_from(v).ok())
+        .filter(|v| *v <= 100);
+    let cleaned = r.get::<_, Option<String>>(34)?.map(db_to_path);
     Ok(MediaRecord {
         id,
         path,
+        sharpness,
         fingerprint,
         mtime_ms,
         kind,
@@ -451,6 +476,8 @@ fn row_to_record(r: &Row<'_>) -> rusqlite::Result<MediaRecord> {
         info,
         added_at_ms: r.get(19)?,
         organise: crate::record::Organise {
+            crop,
+            cleaned,
             folder: r.get::<_, Option<i64>>(20)?.map(crate::record::FolderId),
             captured_override_ms: r.get(21)?,
             rotation_override: r.get::<_, Option<i32>>(22)?.map(Rotation::from_degrees),
@@ -535,6 +562,12 @@ fn build_where(q: &Query) -> (String, Vec<rusqlite::types::Value>) {
     if q.only_placeholders {
         clauses.push("cloud_state = 'placeholder'".into());
     }
+    if q.only_blurry {
+        clauses.push(format!(
+            "sharpness IS NOT NULL AND sharpness < {}",
+            clipforge_media::sharpness::GREEN_MIN
+        ));
+    }
     match q.folder {
         crate::query::FolderScope::Everywhere | crate::query::FolderScope::Within(None) => {}
         crate::query::FolderScope::In(None) => clauses.push("folder_id IS NULL".into()),
@@ -585,6 +618,10 @@ fn order_sql(sort: Sort, descending: bool) -> String {
         Sort::AddedAt => "added_at_ms",
         Sort::Duration => "COALESCE(duration, 0)",
         Sort::FileSize => "size",
+        Sort::Sharpness => {
+            // Unscored items after all scores, in both directions.
+            return format!("sharpness IS NULL, sharpness {dir}, seq {dir}");
+        }
     };
     // seq as tie-breaker keeps paging stable.
     format!("{primary} {dir}, seq {dir}")
@@ -995,7 +1032,8 @@ mod tests {
             .unwrap()
             .record()
             .id;
-        cat.set_info(extra, &info(MediaKind::Photo, Some(500))).unwrap();
+        cat.set_info(extra, &info(MediaKind::Photo, Some(500)))
+            .unwrap();
         cat.set_sharpness(ids[0], Some(80)).unwrap();
         cat.set_sharpness(ids[1], Some(10)).unwrap();
         cat.set_sharpness(ids[2], Some(40)).unwrap();
@@ -1007,10 +1045,14 @@ mod tests {
     #[test]
     fn sharpness_sort_puts_unscored_last_in_both_directions() {
         let (cat, ids) = scored();
-        let asc = cat.query_ids(&Query::all().sort(Sort::Sharpness, false)).unwrap();
+        let asc = cat
+            .query_ids(&Query::all().sort(Sort::Sharpness, false))
+            .unwrap();
         assert_eq!(asc[..3], [ids[1], ids[2], ids[0]]);
         assert_eq!(asc.len(), 5);
-        let desc = cat.query_ids(&Query::all().sort(Sort::Sharpness, true)).unwrap();
+        let desc = cat
+            .query_ids(&Query::all().sort(Sort::Sharpness, true))
+            .unwrap();
         assert_eq!(desc[..3], [ids[0], ids[2], ids[1]]);
         assert!(desc[3..].contains(&ids[3]) && desc[3..].contains(&ids[4]));
     }

@@ -405,6 +405,82 @@ impl Catalogue {
         Ok(())
     }
 
+    /// Sets (or with `None` removes) the crop area of items.
+    pub fn set_crop(
+        &mut self,
+        ids: &[MediaId],
+        crop: Option<clipforge_core::CropArea>,
+    ) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        let c = crop.map(clipforge_core::CropArea::clamped);
+        for id in ids {
+            tx.execute(
+                "UPDATE media SET crop_x = ?2, crop_y = ?3, crop_w = ?4, crop_h = ?5 WHERE id = ?1",
+                params![
+                    id.to_string(),
+                    c.map(|c| c.x),
+                    c.map(|c| c.y),
+                    c.map(|c| c.width),
+                    c.map(|c| c.height)
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Sets (or with `None` removes) the cleaned photo of items. The
+    /// sharpness score belongs to the old picture, so it is cleared.
+    pub fn set_cleaned(&mut self, ids: &[MediaId], path: Option<&Path>) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        let p = path.map(|p| p.to_string_lossy().into_owned());
+        for id in ids {
+            tx.execute(
+                "UPDATE media SET cleaned_path = ?2, sharpness = NULL WHERE id = ?1",
+                params![id.to_string(), p],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Stores the sharpness score (0..=100) of an item; `None` clears it.
+    pub fn set_sharpness(&mut self, id: MediaId, score: Option<u8>) -> Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE media SET sharpness = ?2 WHERE id = ?1",
+            params![id.to_string(), score.map(i64::from)],
+        )?;
+        if changed == 0 {
+            Err(LibraryError::NotFound(id))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Every cleaned photo file the catalogue refers to.
+    pub fn cleaned_paths(&self) -> Result<Vec<PathBuf>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT cleaned_path FROM media WHERE cleaned_path IS NOT NULL ORDER BY seq",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows
+            .collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(PathBuf::from)
+            .collect())
+    }
+
+    /// Photos whose metadata is read, that are on disk and have no score yet.
+    pub fn photos_without_sharpness(&self) -> Result<Vec<MediaId>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM media WHERE kind = 'photo' AND probe_state = 'done'
+             AND cloud_state <> 'placeholder' AND sharpness IS NULL ORDER BY seq",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|r| r.map_err(LibraryError::from).and_then(|s| parse_id(&s)))
+            .collect()
+    }
+
     // ----- watched roots and missing files --------------------------------
 
     /// Reads the item's metadata again (its file changed).
@@ -868,7 +944,9 @@ mod tests {
         assert_eq!(all[0].organise, crate::record::Organise::default());
     }
 
-    fn v3_database(path: &Path, rows: &[(&str, Option<i32>, Option<(u16, u16, u16, u16)>)]) {
+    type V3Row<'a> = (&'a str, Option<i32>, Option<(u16, u16, u16, u16)>);
+
+    fn v3_database(path: &Path, rows: &[V3Row<'_>]) {
         let mut conn = rusqlite::Connection::open(path).unwrap();
         let tx = conn.transaction().unwrap();
         for m in &crate::schema::MIGRATIONS[..3] {
@@ -914,14 +992,18 @@ mod tests {
         );
         let cat = Catalogue::open(&path).unwrap();
         assert_eq!(cat.schema_version().unwrap(), 4);
-        let by_name = |n: &str| {
-            cat.find_by_path(Path::new(n)).unwrap().unwrap().organise
-        };
+        let by_name = |n: &str| cat.find_by_path(Path::new(n)).unwrap().unwrap().organise;
         let a = by_name("a.jpg");
         assert_eq!(
             a.crop,
             Some(CropArea::around_ellipse(
-                5000, 5000, 2500, 2500, 4000.0, 3000.0, 16.0 / 9.0
+                5000,
+                5000,
+                2500,
+                2500,
+                4000.0,
+                3000.0,
+                16.0 / 9.0
             ))
         );
         assert_eq!(a.focus, None);
@@ -929,7 +1011,13 @@ mod tests {
         assert_eq!(
             b.crop,
             Some(CropArea::around_ellipse(
-                5000, 5000, 2500, 2500, 4000.0, 3000.0, 9.0 / 16.0
+                5000,
+                5000,
+                2500,
+                2500,
+                4000.0,
+                3000.0,
+                9.0 / 16.0
             ))
         );
         assert_ne!(a.crop, b.crop);
@@ -988,7 +1076,11 @@ mod tests {
         cat.relink(a, Path::new("/elsewhere/a"), 6).unwrap();
         assert_eq!(cat.get(a).unwrap().sharpness, None);
         cat.set_sharpness(a, Some(150)).unwrap();
-        assert_eq!(cat.get(a).unwrap().sharpness, None, "out of range reads as none");
+        assert_eq!(
+            cat.get(a).unwrap().sharpness,
+            None,
+            "out of range reads as none"
+        );
     }
 
     #[test]
@@ -998,7 +1090,10 @@ mod tests {
         let mk = |cat: &mut Catalogue, name: &str, hash: u64, kind, cloud| {
             let mut nm = NewMedia {
                 path: PathBuf::from(format!("/photos/{name}")),
-                fingerprint: Fingerprint { hash, size: 100 + hash },
+                fingerprint: Fingerprint {
+                    hash,
+                    size: 100 + hash,
+                },
                 mtime_ms: 1,
                 kind,
                 cloud_state: CloudState::Local,

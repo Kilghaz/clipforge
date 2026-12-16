@@ -147,6 +147,11 @@ pub struct Organise {
     /// The important part of the photo (ADR-0015), in the file's own
     /// orientation.
     pub focus: Option<clipforge_core::Focus>,
+    /// The part of the photo that is shown (ADR-0022), in the file's own
+    /// orientation.
+    pub crop: Option<clipforge_core::CropArea>,
+    /// The photo with objects removed (ADR-0024); `None`: the original.
+    pub cleaned: Option<PathBuf>,
 }
 
 /// A library item.
@@ -163,9 +168,18 @@ pub struct MediaRecord {
     pub info: Option<MediaInfo>,
     pub added_at_ms: i64,
     pub organise: Organise,
+    /// Sharpness score 0..=100; `None`: not checked yet.
+    pub sharpness: Option<u8>,
 }
 
 impl MediaRecord {
+    /// The file to show and export: the cleaned photo when there is one,
+    /// else the original.
+    #[must_use]
+    pub fn picture_path(&self) -> &std::path::Path {
+        self.organise.cleaned.as_deref().unwrap_or(&self.path)
+    }
+
     /// File name for display.
     #[must_use]
     pub fn file_name(&self) -> String {
