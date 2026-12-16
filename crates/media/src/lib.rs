@@ -20,6 +20,7 @@ pub mod info;
 pub mod kind;
 pub mod probe;
 mod process;
+pub mod sharpness;
 pub mod spawn;
 pub mod stream;
 
