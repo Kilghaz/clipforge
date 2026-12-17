@@ -3,8 +3,10 @@
 //! `editor_ui`; works on the same `Inner` state.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::Path;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use clipforge_core::{MediaId, MediaRef};
 use clipforge_jobs::Priority;
@@ -19,7 +21,7 @@ impl Inner {
     /// closed and reopened (and show in the library). Rotation and date fixes
     /// are not written back. The library's "fixed" hook does not fire (no new
     /// edit appears); `fixes_restored` tells the library view instead.
-    pub(super) fn write_fixes_back(&self, before: &BTreeMap<MediaId, MediaRef>) {
+    pub(super) fn write_fixes_back(&mut self, before: &BTreeMap<MediaId, MediaRef>) {
         let changes = editor_view::fix_changes(before, &self.project.media);
         if changes.is_empty() {
             return;
@@ -36,6 +38,12 @@ impl Inner {
                 warn!(id = %c.id, error = %e, "could not write the restored cleaned copy to the library");
             }
         }
+        // A restored cleaned copy changes the picture itself: the editor's
+        // decoded still and strip thumbnail show the old one.
+        for c in changes.iter().filter(|c| c.cleaned.is_some()) {
+            self.strip_thumbs.remove(&c.id);
+            self.preview.stills.remove(&self.scheduler, c.id);
+        }
         if let Some(hook) = &self.fixes_restored {
             hook(changes.into_iter().map(|c| c.id).collect());
         }
@@ -43,32 +51,44 @@ impl Inner {
 
     /// Start-up: delete cleaned pictures nothing refers to (a removal that
     /// was never kept, a deleted project). Off the UI thread, idle. Kept: the
-    /// library's, every saved project's, the open project's. If a saved
-    /// project cannot be read, nothing is deleted.
+    /// library's, every saved project's and the autosave's, the open project's
+    /// (as of now), and every file written after this call (undo, redo and a
+    /// save whose library entry is still on its way). If a project cannot be
+    /// read, or the library cannot be asked, nothing is deleted.
     pub(super) fn sweep_cleaned(&self) {
+        let started = SystemTime::now();
         let dir = self.dirs.data.join(crate::retouch_run::CLEANED_FOLDER);
-        let projects = self.dirs.data.join("projects");
+        let projects = self.store.new_path().parent().map(Path::to_path_buf);
+        let Some(projects) = projects else {
+            return;
+        };
+        let autosave = self.dirs.data.join(crate::session::SESSION_FILE);
         let library = Arc::clone(&self.library);
-        let mut known: HashSet<PathBuf> = self
+        let mut known: HashSet<OsString> = self
             .project
             .media
             .values()
-            .filter_map(|m| m.cleaned.clone())
+            .filter_map(|m| m.cleaned.as_deref()?.file_name().map(OsString::from))
             .collect();
         self.scheduler
             .submit(Priority::Idle, "cleaned-sweep", move |_| {
-                let Some(saved) = crate::sweep::cleaned_in_projects(&projects) else {
+                let Some(saved) = crate::sweep::cleaned_names_in_projects(&projects, &autosave)
+                else {
                     return Ok(());
                 };
                 known.extend(saved);
                 match library.catalogue().cleaned_paths() {
-                    Ok(paths) => known.extend(paths),
+                    Ok(paths) => known.extend(
+                        paths
+                            .iter()
+                            .filter_map(|p| p.file_name().map(OsString::from)),
+                    ),
                     Err(e) => {
                         warn!(error = %e, "cannot list the cleaned pictures; keeping them all");
                         return Ok(());
                     }
                 }
-                crate::sweep::sweep_cleaned_folder(&dir, &known);
+                crate::sweep::sweep_cleaned_folder(&dir, &known, started);
                 Ok(())
             });
     }
@@ -271,5 +291,121 @@ mod tests {
         assert!(stills.get(id).is_some());
         set_cleaned(&e, &c, id, Some(&cleaned_file(&e)));
         assert!(stills.get(id).is_none());
+    }
+
+    #[test]
+    fn undo_and_redo_evict_the_still_and_the_strip_thumbnail() {
+        let e = env();
+        let (c, id, _) = setup(&e);
+        set_cleaned(&e, &c, id, Some(&cleaned_file(&e)));
+        let stills = c.inner.borrow().preview.stills.clone();
+        let reload = |c: &EditorController| {
+            let path = crate::test_support::fixture("photo_landscape.jpg");
+            stills.load(&e.scheduler, id, path, Priority::Interactive);
+            e.run_jobs();
+            c.inner
+                .borrow_mut()
+                .strip_thumbs
+                .insert(id, slint::Image::default(), 1);
+            assert!(stills.get(id).is_some());
+        };
+        reload(&c);
+        c.inner.borrow_mut().undo();
+        assert!(stills.get(id).is_none(), "undo");
+        assert!(!c.inner.borrow().strip_thumbs.contains(&id), "undo");
+        reload(&c);
+        c.inner.borrow_mut().redo();
+        assert!(stills.get(id).is_none(), "redo");
+        assert!(!c.inner.borrow().strip_thumbs.contains(&id), "redo");
+    }
+
+    fn old_png(dir: &Path, name: &str) -> std::path::PathBuf {
+        let p = dir.join(name);
+        let f = std::fs::File::create(&p).unwrap();
+        f.set_modified(SystemTime::now() - std::time::Duration::from_secs(3_600))
+            .unwrap();
+        p
+    }
+
+    /// The editor, a cleaned folder with one old file per name, and the
+    /// projects folder of the store.
+    fn sweep_setup(
+        e: &TestEnv,
+        names: &[&str],
+    ) -> (EditorController, MediaId, std::path::PathBuf, std::path::PathBuf) {
+        let (c, id, _) = setup(e);
+        let dir = e.dirs.data.join(crate::retouch_run::CLEANED_FOLDER);
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in names {
+            old_png(&dir, n);
+        }
+        let projects = c.inner.borrow().store.new_path().parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(&projects).unwrap();
+        (c, id, dir, projects)
+    }
+
+    fn present(dir: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|f| f.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    fn project_json(cleaned: &Path, id: MediaId) -> String {
+        let mut p = clipforge_core::Project::new();
+        let mut r = clipforge_core::MediaRef::new(id, clipforge_core::RefKind::Photo, "/a.jpg");
+        r.cleaned = Some(cleaned.to_path_buf());
+        p.media.insert(id, r);
+        p.clips.push(clipforge_core::Clip::photo(id, p.settings.default_photo_duration));
+        p.to_json().unwrap()
+    }
+
+    #[test]
+    fn the_sweep_keeps_what_the_library_projects_autosave_and_editor_name() {
+        let e = env();
+        let (c, id, dir, projects) = sweep_setup(
+            &e,
+            &["lib.png", "proj.png", "auto.png", "open.png", "stale.png", "x.txt"],
+        );
+        e.library.set_cleaned(&[id], Some(&dir.join("lib.png"))).unwrap();
+        std::fs::write(
+            projects.join("p.clipforge.json"),
+            project_json(&dir.join("proj.png"), id),
+        )
+        .unwrap();
+        std::fs::write(
+            e.dirs.data.join(crate::session::SESSION_FILE),
+            project_json(&dir.join("auto.png"), id),
+        )
+        .unwrap();
+        c.inner.borrow_mut().project.media.get_mut(&id).unwrap().cleaned = Some(dir.join("open.png"));
+        c.inner.borrow().sweep_cleaned();
+        e.run_jobs();
+        assert_eq!(
+            present(&dir),
+            ["auto.png", "lib.png", "open.png", "proj.png", "x.txt"]
+        );
+    }
+
+    #[test]
+    fn the_sweep_deletes_nothing_when_a_project_is_unreadable() {
+        let e = env();
+        let (c, _, dir, projects) = sweep_setup(&e, &["a.png", "b.png"]);
+        std::fs::write(projects.join("bad.clipforge.json"), "{").unwrap();
+        c.inner.borrow().sweep_cleaned();
+        e.run_jobs();
+        assert_eq!(present(&dir), ["a.png", "b.png"]);
+    }
+
+    #[test]
+    fn the_sweep_never_deletes_a_file_written_after_it_was_queued() {
+        let e = env();
+        let (c, _, dir, _) = sweep_setup(&e, &["old.png"]);
+        c.inner.borrow().sweep_cleaned();
+        std::fs::write(dir.join("new.png"), b"x").unwrap();
+        e.run_jobs();
+        assert_eq!(present(&dir), ["new.png"]);
     }
 }

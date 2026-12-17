@@ -48,20 +48,48 @@ impl std::error::Error for JobError {}
 pub type JobOutcome = Result<(), JobError>;
 
 /// What a job body receives.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct JobContext {
     pub id: JobId,
     pub token: CancellationToken,
     events: Sender<JobEvent>,
+    tap: Option<ProgressTap>,
+}
+
+/// Sees every progress report of a job (on the job's thread).
+pub type ProgressTap = Arc<dyn Fn(&Progress) + Send + Sync>;
+
+impl fmt::Debug for JobContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JobContext")
+            .field("id", &self.id)
+            .field("token", &self.token)
+            .field("tap", &self.tap.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl JobContext {
     /// Reports progress to whoever drains [`Scheduler::events`].
     pub fn progress(&self, progress: Progress) {
+        if let Some(tap) = &self.tap {
+            tap(&progress);
+        }
         let _ = self.events.send(JobEvent::Progress {
             id: self.id,
             progress,
         });
+    }
+
+    /// The same context (id, token, events) that also hands every progress
+    /// report to `tap`, so a caller can forward the steps of a library call
+    /// that only knows `JobContext`.
+    #[must_use]
+    pub fn with_progress_tap(&self, tap: ProgressTap) -> JobContext {
+        JobContext {
+            tap: Some(tap),
+            ..self.clone()
+        }
     }
 
     /// Shorthand for `self.token.check()`.
@@ -357,6 +385,7 @@ fn run_next(shared: &Arc<Shared>) -> bool {
         id,
         token: job.token.clone(),
         events: shared.events.clone(),
+        tap: None,
     };
     let _ = shared.events.send(JobEvent::Started { id });
     let span = tracing::debug_span!("job", label = job.label, id = id.0);
@@ -395,6 +424,27 @@ mod tests {
 
     fn drain(s: &Scheduler) -> Vec<JobEvent> {
         s.events().try_iter().collect()
+    }
+
+    #[test]
+    fn a_progress_tap_sees_reports_and_the_events_still_flow() {
+        let s = Scheduler::new(0);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&seen);
+        s.submit(Priority::Interactive, "tapped", move |ctx| {
+            let tapped = ctx.with_progress_tap(Arc::new(move |p| lock(&sink).push(p.done)));
+            tapped.progress(Progress::of(1, 4, ""));
+            tapped.progress(Progress::of(2, 4, ""));
+            assert_eq!(tapped.id, ctx.id);
+            Ok(())
+        });
+        while s.run_one() {}
+        assert_eq!(*lock(&seen), [1, 2]);
+        let reports = drain(&s)
+            .into_iter()
+            .filter(|e| matches!(e, JobEvent::Progress { .. }))
+            .count();
+        assert_eq!(reports, 2);
     }
 
     #[test]

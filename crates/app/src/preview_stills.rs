@@ -27,6 +27,8 @@ struct State {
     loading: HashMap<MediaId, JobId>,
     failed: HashSet<MediaId>,
     loaded: Vec<MediaId>,
+    /// Bumped by `remove`: a decode that started earlier is stale.
+    epochs: HashMap<MediaId, u64>,
 }
 
 struct Shared {
@@ -55,6 +57,7 @@ impl PreviewStills {
                     loading: HashMap::new(),
                     failed: HashSet::new(),
                     loaded: Vec::new(),
+                    epochs: HashMap::new(),
                 }),
                 generation: AtomicU64::new(0),
                 budget,
@@ -100,10 +103,12 @@ impl PreviewStills {
         }
         st.failed.remove(&id);
         let generation = self.shared.generation.load(Ordering::SeqCst);
+        let epoch = st.epochs.get(&id).copied().unwrap_or(0);
         let guard = JobGuard {
             shared: Arc::clone(&self.shared),
             id,
             generation,
+            epoch,
             done: false,
         };
         // The lock is held across `submit` so the job cannot finish (and
@@ -124,7 +129,9 @@ impl PreviewStills {
             });
             ctx.check()?;
             let mut st = lock(&shared.state);
-            if shared.generation.load(Ordering::SeqCst) != generation {
+            if shared.generation.load(Ordering::SeqCst) != generation
+                || st.epochs.get(&id).copied().unwrap_or(0) != epoch
+            {
                 return Err(JobError::Cancelled);
             }
             guard.done = true;
@@ -145,12 +152,20 @@ impl PreviewStills {
         st.loading.insert(id, handle.id);
     }
 
-    /// Drops the decoded picture and a failure mark of `id` (its pixels
-    /// changed); the next request decodes it again.
-    pub(crate) fn remove(&self, id: MediaId) {
-        let mut st = lock(&self.shared.state);
-        st.images.remove(&id);
-        st.failed.remove(&id);
+    /// Forgets everything about `id` because its pixels changed: the decoded
+    /// picture, a failure mark and a decode that is queued or running (its
+    /// result is dropped). The next request decodes it again.
+    pub(crate) fn remove(&self, scheduler: &Scheduler, id: MediaId) {
+        let job = {
+            let mut st = lock(&self.shared.state);
+            *st.epochs.entry(id).or_insert(0) += 1;
+            st.images.remove(&id);
+            st.failed.remove(&id);
+            st.loading.remove(&id)
+        };
+        if let Some(job) = job {
+            scheduler.cancel(job);
+        }
     }
 
     /// The still cannot be loaded (thumbnail failed or unavailable).
@@ -185,6 +200,7 @@ struct JobGuard {
     shared: Arc<Shared>,
     id: MediaId,
     generation: u64,
+    epoch: u64,
     done: bool,
 }
 
@@ -194,7 +210,9 @@ impl Drop for JobGuard {
             return;
         }
         let mut st = lock(&self.shared.state);
-        if self.shared.generation.load(Ordering::SeqCst) == self.generation {
+        if self.shared.generation.load(Ordering::SeqCst) == self.generation
+            && st.epochs.get(&self.id).copied().unwrap_or(0) == self.epoch
+        {
             st.loading.remove(&self.id);
             if st.failed.insert(self.id) {
                 st.loaded.push(self.id);
@@ -365,6 +383,7 @@ mod tests {
             shared: Arc::clone(&stills.shared),
             id,
             generation: 0,
+            epoch: 0,
             done: false,
         };
         let handle = scheduler.submit(Priority::Interactive, "preview still", move |_| {
@@ -376,5 +395,21 @@ mod tests {
         assert_eq!(stills.state(id), StillState::Failed);
         assert_eq!(stills.take_loaded(), vec![id]);
         assert!(stills.take_loaded().is_empty());
+    }
+
+    #[test]
+    fn remove_drops_the_picture_and_a_decode_still_in_flight() {
+        let scheduler = Scheduler::new(0);
+        let stills = PreviewStills::new(100_000_000);
+        let id = MediaId::new();
+        stills.load(&scheduler, id, fixture("photo_landscape.jpg"), Priority::Interactive);
+        stills.remove(&scheduler, id);
+        run_all(&scheduler);
+        assert_eq!(stills.state(id), StillState::Unknown, "stale decode dropped");
+        stills.load(&scheduler, id, fixture("photo_landscape.jpg"), Priority::Interactive);
+        run_all(&scheduler);
+        assert_eq!(stills.state(id), StillState::Ready);
+        stills.remove(&scheduler, id);
+        assert_eq!(stills.state(id), StillState::Unknown);
     }
 }

@@ -1048,7 +1048,7 @@ impl Inner {
                 .is_some_and(|old| old.cleaned != r.cleaned)
             {
                 self.strip_thumbs.remove(&r.id);
-                self.preview.stills.remove(r.id);
+                self.preview.stills.remove(&self.scheduler, r.id);
             }
         }
         if !refs.is_empty() {

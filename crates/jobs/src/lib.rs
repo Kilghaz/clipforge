@@ -15,7 +15,7 @@ mod scheduler;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub use scheduler::{JobContext, JobError, JobEvent, JobHandle, JobId, JobOutcome, Scheduler};
+pub use scheduler::{JobContext, JobError, JobEvent, JobHandle, JobId, JobOutcome, ProgressTap, Scheduler};
 
 /// Scheduling priority. Lower variants run first.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

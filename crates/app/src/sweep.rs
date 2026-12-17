@@ -1,7 +1,9 @@
 //! Start-up sweeps of app-owned folders: files nothing refers to any more.
 
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use tracing::{info, warn};
 
@@ -22,42 +24,92 @@ pub(crate) fn sweep_unknown(dir: &Path, known: &dyn Fn(&Path) -> bool) {
     }
 }
 
-/// Every cleaned file the project files in `projects` refer to. `None` when
-/// a project file cannot be read or parsed: then nothing may be deleted.
-pub(crate) fn cleaned_in_projects(projects: &Path) -> Option<HashSet<PathBuf>> {
+/// The file names of every cleaned picture the project files in `projects`
+/// and the autosave refer to. Only "does not exist" means "none"; any other
+/// read or parse failure is `None` and nothing may be deleted then.
+pub(crate) fn cleaned_names_in_projects(
+    projects: &Path,
+    autosave: &Path,
+) -> Option<HashSet<OsString>> {
     let mut found = HashSet::new();
-    let Ok(entries) = std::fs::read_dir(projects) else {
-        return Some(found);
+    let mut add = |p: &clipforge_core::project::Project| {
+        found.extend(
+            p.media
+                .values()
+                .filter_map(|m| m.cleaned.as_deref()?.file_name().map(OsString::from)),
+        );
     };
-    for path in entries.filter_map(Result::ok).map(|e| e.path()) {
-        let is_project = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.ends_with(".clipforge.json"));
-        if !is_project {
-            continue;
+    match std::fs::read_dir(projects) {
+        Ok(entries) => {
+            for entry in entries {
+                let path = match entry {
+                    Ok(e) => e.path(),
+                    Err(e) => {
+                        warn!(error = %e, "cannot list the projects; keeping every cleaned file");
+                        return None;
+                    }
+                };
+                let is_project = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.ends_with(".clipforge.json"));
+                if !is_project {
+                    continue;
+                }
+                let project = std::fs::read_to_string(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|t| {
+                        clipforge_core::project::Project::from_json(&t).map_err(|e| e.to_string())
+                    });
+                match project {
+                    Ok(p) => add(&p),
+                    Err(e) => {
+                        warn!(file = %path.display(), error = %e, "cannot read a project; keeping every cleaned file");
+                        return None;
+                    }
+                }
+            }
         }
-        let project = std::fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|t| {
-                clipforge_core::project::Project::from_json(&t).map_err(|e| e.to_string())
-            });
-        match project {
-            Ok(p) => found.extend(p.media.values().filter_map(|m| m.cleaned.clone())),
-            Err(e) => {
-                warn!(file = %path.display(), error = %e, "cannot read a project; keeping every cleaned file");
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            warn!(error = %e, "cannot read the projects folder; keeping every cleaned file");
+            return None;
+        }
+    }
+    match std::fs::read_to_string(autosave) {
+        Ok(text) => match crate::session::Session::decode(&text) {
+            Some((_, p)) => add(&p),
+            None => {
+                warn!("cannot read the autosave; keeping every cleaned file");
                 return None;
             }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            warn!(error = %e, "cannot read the autosave; keeping every cleaned file");
+            return None;
         }
     }
     Some(found)
 }
 
-/// Deletes the `*.png` files in `dir` that `known` does not name. Other
+/// Deletes the `*.png` files in `dir` that `known` (file names) does not
+/// name and that are older than `started`: nothing written during this
+/// session (a save whose library entry is not there yet, a copy only undo
+/// refers to) is touched. A file without a modification time stays. Other
 /// files are not ours and stay.
-pub(crate) fn sweep_cleaned_folder(dir: &Path, known: &HashSet<PathBuf>) {
+pub(crate) fn sweep_cleaned_folder(dir: &Path, known: &HashSet<OsString>, started: SystemTime) {
     sweep_unknown(dir, &|p| {
-        p.extension().and_then(|e| e.to_str()) != Some("png") || known.contains(p)
+        if p.extension().and_then(|e| e.to_str()) != Some("png") {
+            return true;
+        }
+        if p.file_name().is_some_and(|n| known.contains(n)) {
+            return true;
+        }
+        let older = std::fs::metadata(p)
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t < started);
+        !older
     });
 }
 
@@ -87,37 +139,78 @@ mod tests {
         sweep_unknown(&dir.path().join("missing"), &|_| false);
     }
 
+    fn future() -> SystemTime {
+        SystemTime::now() + std::time::Duration::from_secs(60)
+    }
+
+    fn names(list: &[&str]) -> HashSet<OsString> {
+        list.iter().map(OsString::from).collect()
+    }
+
     #[test]
-    fn cleaned_sweep_considers_only_unreferenced_pngs() {
+    fn cleaned_sweep_considers_only_unreferenced_old_pngs() {
         let dir = tempfile::tempdir().unwrap();
         let kept = track(dir.path(), "a.png");
         let stale = track(dir.path(), "b.png");
         let other = track(dir.path(), "notes.txt");
-        let known: HashSet<PathBuf> = [kept.clone()].into();
-        sweep_cleaned_folder(dir.path(), &known);
+        sweep_cleaned_folder(dir.path(), &names(&["a.png"]), future());
         assert!(kept.exists());
         assert!(!stale.exists());
         assert!(other.exists());
     }
 
     #[test]
-    fn project_files_name_their_cleaned_files() {
+    fn cleaned_sweep_keeps_files_written_since_it_started() {
         let dir = tempfile::tempdir().unwrap();
+        let started = SystemTime::now() - std::time::Duration::from_secs(60);
+        let fresh = track(dir.path(), "new.png");
+        sweep_cleaned_folder(dir.path(), &names(&[]), started);
+        assert!(fresh.exists());
+    }
+
+    fn project_with(cleaned: &str) -> String {
         let mut p = clipforge_core::project::Project::new();
         let id = clipforge_core::MediaId::new();
         let mut r =
             clipforge_core::MediaRef::new(id, clipforge_core::project::RefKind::Photo, "/a.jpg");
-        r.cleaned = Some("/data/cleaned/x.png".into());
+        r.cleaned = Some(cleaned.into());
         p.media.insert(id, r);
         p.clips.push(clipforge_core::project::Clip::photo(
             id,
             p.settings.default_photo_duration,
         ));
-        std::fs::write(dir.path().join("t.clipforge.json"), p.to_json().unwrap()).unwrap();
-        std::fs::write(dir.path().join("index.json"), "not a project").unwrap();
-        let found = cleaned_in_projects(dir.path()).unwrap();
-        assert!(found.contains(Path::new("/data/cleaned/x.png")));
-        std::fs::write(dir.path().join("bad.clipforge.json"), "{").unwrap();
-        assert!(cleaned_in_projects(dir.path()).is_none());
+        p.to_json().unwrap()
+    }
+
+    #[test]
+    fn project_files_and_the_autosave_name_their_cleaned_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let projects = dir.path().join("projects");
+        std::fs::create_dir(&projects).unwrap();
+        let autosave = dir.path().join("autosave.clipforge.json");
+        std::fs::write(projects.join("t.clipforge.json"), project_with("/d/cleaned/x.png"))
+            .unwrap();
+        std::fs::write(projects.join("index.json"), "not a project").unwrap();
+        std::fs::write(&autosave, project_with("/d/cleaned/y.png")).unwrap();
+        let found = cleaned_names_in_projects(&projects, &autosave).unwrap();
+        assert_eq!(found, names(&["x.png", "y.png"]));
+        // Nothing saved yet is fine.
+        let none = cleaned_names_in_projects(&dir.path().join("gone"), &dir.path().join("none"));
+        assert_eq!(none, Some(HashSet::new()));
+    }
+
+    #[test]
+    fn an_unreadable_project_or_autosave_keeps_everything() {
+        let dir = tempfile::tempdir().unwrap();
+        let projects = dir.path().join("projects");
+        std::fs::create_dir(&projects).unwrap();
+        let autosave = dir.path().join("autosave.clipforge.json");
+        std::fs::write(projects.join("bad.clipforge.json"), "{").unwrap();
+        assert!(cleaned_names_in_projects(&projects, &autosave).is_none());
+        std::fs::remove_file(projects.join("bad.clipforge.json")).unwrap();
+        std::fs::write(&autosave, "{").unwrap();
+        assert!(cleaned_names_in_projects(&projects, &autosave).is_none());
+        // A path that is a file, not a folder: not "missing", so keep all.
+        assert!(cleaned_names_in_projects(&autosave, &dir.path().join("x")).is_none());
     }
 }
