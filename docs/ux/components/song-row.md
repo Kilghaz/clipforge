@@ -1,8 +1,8 @@
 # SongRow (spec card)
 
-Status: draft 2026-09-25
+Status: draft 2026-09-25, touched 2026-12-17 (#37: no reorder buttons, rows in timeline order)
 Implementation: `crates/app/ui/components.slint` → `SongRow` (Music inspector)
-Gallery rows: "SongRow: first, middle, last (up/down disabled at the ends), long name; …"
+Gallery rows: "SongRow: rows in timeline order with Remove, trimmed length, long name; …"
 
 ## References (read, not remembered)
 
@@ -18,16 +18,15 @@ Gallery rows: "SongRow: first, middle, last (up/down disabled at the ends), long
 |---|---|---|---|---|
 | leading icon | list item: optional | music note 16 px, `Theme.audio` | ✅ | gallery |
 | primary text | list item title | song file name, 14 px, elided | ✅ | gallery |
-| secondary text | optional second line | length `m:ss`, 11 px, secondary colour | ✅ | gallery |
-| item actions | beside the item | quiet `IconButton`s: move up, move down, remove | ✅ | gallery |
-| drag handle / drag reorder | Fluent: drag reorder supported | — up/down buttons instead (keyboard-accessible, playlists are short) | ➖ | |
+| secondary text | optional second line | played (trimmed) length `m:ss`, 11 px, secondary colour | ✅ | gallery |
+| item actions | beside the item | quiet `IconButton`: remove | ✅ | gallery |
+| reorder | Fluent: drag reorder supported | — the order is time: songs move on the music lane (#37) | ➖ | |
 
 ## States
 
 | State | Reference says | Ours | Status | Evidence |
 |---|---|---|---|---|
 | default | | | ✅ | gallery |
-| first / last | actions that cannot apply are disabled | up disabled on the first row, down on the last; quiet disabled buttons stay borderless | ✅ | gallery rows 1 and 3 |
 | hover / pressed / focus | from `IconButton` | `IconButton` states | ✅ | gallery "IconButton" |
 | selected | list selection | — rows are not selectable (actions only) | ➖ | |
 
@@ -42,7 +41,7 @@ Gallery rows: "SongRow: first, middle, last (up/down disabled at the ends), long
 
 | Rule | Reference | Ours | Status | Evidence |
 |---|---|---|---|---|
-| each action one undo step | DESIGN §3 | `song_move` / `song_remove` → `SetMusic` | ✅ | manual-checks M5 |
+| each action one undo step | DESIGN §3 | `song_remove` (row → song in timeline order) → `SetMusic` | ✅ | manual-checks M5 |
 | Tab reaches every action; Enter/Space activates | Fluent button | `IconButton` | ✅ | |
 
 ## Accessibility
@@ -50,12 +49,11 @@ Gallery rows: "SongRow: first, middle, last (up/down disabled at the ends), long
 | Rule | Reference | Ours | Status |
 |---|---|---|---|
 | role | list item | `accessible-role: list-item`, label "name, length" | ✅ |
-| icon buttons named | tooltip + label | "Move up", "Move down", "Remove song" | ✅ |
+| icon buttons named | tooltip + label | "Remove song" | ✅ |
 
 ## Wording
 
-"Move up" / "Nach oben", "Move down" / "Nach unten", "Remove song" /
-"Musikstück entfernen".
+"Remove song" / "Musikstück entfernen".
 
 ## Gaps
 

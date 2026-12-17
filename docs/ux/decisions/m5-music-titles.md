@@ -48,6 +48,11 @@ gallery rows before they appear in a screen; DESIGN §4 table rows.
 
 ## Behaviour
 
+> Superseded in parts by #37 (`song-editing.md`, ADR-0025): songs sit at
+> their own times, are selected one by one, move, trim, split and
+> crossfade; the up/down buttons are gone and Delete removes the selected
+> songs only. The rest of this record still holds.
+
 - **Selecting the music:** clicking the music lane (or Tab to it and
   Enter/Space) selects the music: the clip selection clears, the lane shows
   the selection ring and the inspector shows only the Music section.

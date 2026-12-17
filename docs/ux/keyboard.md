@@ -46,7 +46,8 @@ first, so they edit text in a text field and clips on the timeline.
 | Cmd/Ctrl+D | Duplicate the selected clips after the last of them (one undo step) | M8 |
 | Cmd/Ctrl+G | Make a collage of the 2–6 selected photo and video clips (one undo step) | Collage |
 | Shift+Cmd/Ctrl+G | Split the selected collage into one clip per picture | Collage |
-| Delete / Backspace | Remove the selected clips (or texts, or all songs when the music is selected) | M2 |
+| Delete / Backspace | Remove the selected clips (or the selected texts or songs) | M2 |
+| Cmd/Ctrl+B | Split at playhead: cut the selected songs under the playhead (else every song there) into two (one undo step; also Edit menu and a song's context menu) | #37 |
 | Cmd/Ctrl+Z | Undo (also while the library has the focus) | M2 |
 | Shift+Cmd/Ctrl+Z, Ctrl+Y | Redo (also while the library has the focus) | M2 |
 | Esc | Clear the selection; cancel a trim or drag in progress | M3 |
@@ -82,7 +83,9 @@ While the monitor shows the transform handles (one photo clip selected, Transfor
 
 | Key | Action | Since |
 |---|---|---|
-| Tab to the music lane, Enter / Space | Select the music (the inspector shows the playlist) | M5 |
+| Tab to the music lane, Enter / Space | Select every song (the inspector shows the music) | M5, #37 |
+| Click / Shift+click / Cmd/Ctrl+click on a song | Select it / the range in time order / add or remove it | #37 |
+| Drag a song, or its edges | Move it (with the selected songs) / trim its start or end; Cmd/Ctrl while dragging flips snapping; Esc cancels | #37 |
 | Tab to the text lane, ← / → | Move the focus between texts in time order (the playhead follows) | M5 |
 | ↑ / ↓ (text lane) | Previous / next text, selected, playhead to its start; Shift extends the selection, Cmd/Ctrl moves the focus only (as for clips) | Audit |
 | Alt/Option + ← / → (texts selected, text lane) | Move the selected texts one frame earlier / later; with Shift ten frames (one undo step) | Audit |

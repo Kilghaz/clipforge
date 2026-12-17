@@ -849,15 +849,12 @@ export component SwatchGroup inherits HorizontalLayout {
     }
 }
 
-/// One song of the music playlist (Fluent list view item with item
-/// actions): name, length, move up / down and remove.
+/// One song of the music track (Fluent list view item with an item
+/// action): name, length as it plays, remove. Rows follow the timeline;
+/// songs move on the music lane (#37).
 export component SongRow inherits Rectangle {
     in property <string> title;
     in property <string> duration-text;
-    in property <bool> first;
-    in property <bool> last;
-    callback move-up;
-    callback move-down;
     callback remove;
     height: Theme.bar-height;
     accessible-role: list-item;
@@ -874,8 +871,6 @@ export component SongRow inherits Rectangle {
             Text { text: root.title; color: Theme.text; font-size: Theme.font-body; overflow: elide; }
             Text { text: root.duration-text; color: Theme.text-secondary; font-size: Theme.font-caption; }
         }
-        IconButton { icon: Icons.arrow-up; tooltip: @tr("Move up"); quiet: true; enabled: !root.first; clicked => { root.move-up(); } }
-        IconButton { icon: Icons.arrow-down; tooltip: @tr("Move down"); quiet: true; enabled: !root.last; clicked => { root.move-down(); } }
         IconButton { icon: Icons.dismiss; tooltip: @tr("Remove song"); quiet: true; clicked => { root.remove(); } }
     }
 }

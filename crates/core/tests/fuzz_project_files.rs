@@ -5,7 +5,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use clipforge_core::music::{MusicEnvelope, song_spans, sound_intervals};
+use clipforge_core::music::{MusicEnvelope, music_end, placed_spans, song_spans, sound_intervals};
 use clipforge_core::project::TitleBackground;
 use clipforge_core::timeline::{frame_at, opening_overlap, placements, total_duration};
 use clipforge_core::{
@@ -96,9 +96,14 @@ fn rich_project() -> Project {
     .apply(&mut p)
     .unwrap();
     p.export_resolution = Some(Resolution::Uhd4k);
+    // Two placed songs: a trimmed one, then one that overlaps it.
+    let mut first = Song::at(song.id, Ticks::SECOND);
+    first.source_in = Ticks::from_seconds(2);
+    first.source_out = Some(Ticks::from_seconds(12));
+    let second = Song::at(song.id, Ticks::from_seconds(9));
     Command::SetMusic {
         music: Music {
-            songs: vec![Song::new(song.id)],
+            songs: vec![first, second],
             ..Music::default()
         },
         media: vec![song],
@@ -124,7 +129,13 @@ fn exercise(p: &Project) {
     let spans = song_spans(p, end);
     for s in &spans {
         assert!(s.end() >= s.start, "song span runs backwards");
+        for at in [s.start, s.start + s.length / 2, s.end()] {
+            let g = s.crossfade_at(at.as_seconds_f64());
+            assert!(g.is_finite() && (0.0..=1.0).contains(&g), "crossfade {g}");
+        }
     }
+    let _ = placed_spans(p, &p.music);
+    let _ = music_end(p);
     let _ = sound_intervals(p);
     let env = MusicEnvelope::new(p, end);
     let step = (end.flicks() / 50).max(1);

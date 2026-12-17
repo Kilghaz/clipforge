@@ -634,6 +634,21 @@ impl Command {
                 for r in refs {
                     project.media.insert(r.id, r);
                 }
+                // A file that got longer can make untrimmed songs stack
+                // three deep (or shorter, cut a trim): the music follows in
+                // the same step, so later music edits still validate.
+                let music = project.music.clone();
+                if crate::music::repair(project) {
+                    return Ok(Command::Batch {
+                        commands: vec![
+                            Command::UpdateMedia { refs: before },
+                            Command::SetMusic {
+                                music,
+                                media: Vec::new(),
+                            },
+                        ],
+                    });
+                }
                 Ok(Command::UpdateMedia { refs: before })
             }
             Command::UpdateClips { entries } => {

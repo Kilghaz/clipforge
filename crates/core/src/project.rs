@@ -1086,6 +1086,27 @@ impl Project {
         if !music.fade_in.in_span() || !music.fade_out.in_span() {
             return Err("music fade out of range".to_owned());
         }
+        for (i, song) in music.songs.iter().enumerate() {
+            if !song.start.in_span()
+                || !song.source_in.in_span()
+                || !song.source_out.is_none_or(Ticks::in_span)
+            {
+                return Err(format!("song {i} time out of range"));
+            }
+            if song.source_out.is_some_and(|o| o <= song.source_in) {
+                return Err(format!("song {i} ends before it starts"));
+            }
+            let duration = self.media_ref(song.media).and_then(|m| m.duration);
+            if let Some(d) = duration
+                && ((song.source_in > Ticks::ZERO && song.source_in >= d)
+                    || song.source_out.is_some_and(|o| o > d))
+            {
+                return Err(format!("song {i} is trimmed beyond its file"));
+            }
+        }
+        if crate::music::too_many_at_once(self, music) {
+            return Err("three songs play at once".to_owned());
+        }
         Ok(())
     }
 }

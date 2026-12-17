@@ -27,6 +27,10 @@ export struct StripRect {
     /// from the text gallery find the lane under the pointer).
     text-top: float,
     text-row-height: float,
+    /// Top and height of the music lane, in strip px (songs dropped there
+    /// start where they are dropped).
+    music-top: float,
+    music-height: float,
 }
 
 export struct TimelineClip {
@@ -90,11 +94,22 @@ export struct PreviewText {
 
 /// One song block on the music lane (strip x scale).
 export struct SongBlockView {
+    /// Index into the project's songs; -1 for a repeat.
+    index: int,
     x: float,
     width: float,
     title: string,
-    /// Second or later pass of a looped playlist.
+    /// A repeat of the looped arrangement (dimmed, not selectable).
     repeat: bool,
+    selected: bool,
+    /// Width of the crossfade at the block's start (the title starts after it).
+    lead: float,
+}
+
+/// Where two songs overlap and crossfade on the music lane (strip x).
+export struct CrossfadeView {
+    x: float,
+    width: float,
 }
 
 /// One entry of the playlist in the inspector.
@@ -232,9 +247,20 @@ export global EditorState {
 
     // Music.
     in-out property <[SongBlockView]> song-blocks;
+    in-out property <[CrossfadeView]> music-crossfades;
     in-out property <float> music-fade-x;
     in-out property <float> music-end-x;
+    /// End of the show and of the last song (songs may sit past the show).
+    in-out property <float> music-show-end-x;
+    in-out property <float> music-songs-end-x;
+    /// Where songs dragged from the library would start (strip x), -1 when
+    /// not over the music lane.
+    in-out property <float> music-drop-x: -1;
+    /// Songs are selected (the inspector shows the music) and how many.
     in-out property <bool> music-selected;
+    in-out property <int> music-selected-count;
+    /// Cmd/Ctrl+B would cut a song at the playhead.
+    in-out property <bool> can-split-songs;
     in-out property <[SongItem]> songs;
     in-out property <float> music-volume: 100;
     in-out property <float> music-fade-in: 0;
@@ -429,8 +455,17 @@ export global EditorState {
     /// "Generate music…" (#18): opens the Generate music window.
     callback generate-music();
     callback remove-all-songs();
-    callback song-move(int, bool);
     callback song-remove(int);
+    /// Press on a song block: song index, Shift, Cmd/Ctrl, 0 body / 1 start
+    /// edge / 2 end edge, strip x.
+    callback song-pressed(int, bool, bool, int, float);
+    /// Pointer move during a song drag: strip x, Cmd/Ctrl (flips snapping).
+    callback song-dragged(float, bool);
+    callback song-released();
+    /// Right-click on a song block (before its menu shows).
+    callback song-context(int);
+    /// Cmd/Ctrl+B, "Split at playhead".
+    callback split-songs();
     callback music-volume-changed(float);
     callback music-fades-changed(float, float);
     callback music-loop-changed(bool);
@@ -1150,30 +1185,58 @@ export component TextOverlay inherits Rectangle {
 }
 
 /// Music lane under the clips (Premiere / Clipchamp audio track): one
-/// block per song on the strip's time scale, repeats of a looped playlist
-/// dimmed, the fade-out as a darkening ramp. Clicking selects the music.
+/// block per song on the strip's time scale, where it sits (also past the
+/// end of the show, shaded). Drag a song to move it, its edges to trim;
+/// overlaps show a crossfade mark; repeats of a looped arrangement are
+/// dimmed; the fade-out darkens the lane. Enter or Space selects every song.
 export component MusicLane inherits Rectangle {
     in property <[SongBlockView]> blocks;
+    in property <[CrossfadeView]> crossfades;
     in property <float> fade-x;
     in property <float> end-x;
-    in property <bool> selected;
+    /// End of the show: songs past it are silent (shaded).
+    in property <float> show-end-x: 1000000;
+    in property <float> songs-end-x;
+    /// Where dropped songs would start; -1 hides the marker.
+    in property <float> drop-x: -1;
+    in property <int> selected-count;
+    in property <bool> can-split;
     in property <int> song-count;
     /// Visible width of the strip, so the empty state stays in view.
     in property <length> viewport-width;
     in property <bool> show-focus;
-    callback pressed;
+    /// A press on a song block (the lane takes the keyboard).
+    callback pressed-any;
     callback add-music;
     callback generate-music;
-    background: root.selected ? Theme.selection-tint : Theme.surface-pane;
+    background: Theme.surface-pane;
     border-radius: Theme.radius-m;
-    border-width: root.selected ? 2px : 1px;
-    border-color: root.selected ? Theme.selection : Theme.border;
-    accessible-role: button;
+    border-width: 1px;
+    border-color: Theme.border;
+    accessible-role: list;
     accessible-label: root.song-count == 0 ? @tr("Music: no songs") : @tr("Music: {} songs", root.song-count);
-    accessible-action-default => { root.pressed(); }
-    touch := TouchArea {
+    accessible-action-default => { EditorState.music-lane-pressed(); }
+    // Opened by the song blocks (they see the right click first).
+    song-menu := ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: @tr("Split at playhead");
+                enabled: root.can-split;
+                activated => { EditorState.split-songs(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: root.selected-count > 1 ? @tr("Remove {} songs", root.selected-count) : @tr("Remove song");
+                activated => { EditorState.delete-selected(); }
+            }
+        }
+    }
+    // Empty space: a press moves the playhead (and leaves the songs).
+    TouchArea {
         pointer-event(e) => {
-            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.pressed(); }
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                EditorState.scrub(self.mouse-x / 1px);
+            }
         }
     }
     for b in root.blocks : Rectangle {
@@ -1182,15 +1245,92 @@ export component MusicLane inherits Rectangle {
         width: max(b.width * 1px - 2px, 1px);
         height: parent.height - 2 * Theme.space-xs;
         border-radius: Theme.radius-s;
-        background: Theme.audio.with-alpha(b.repeat ? 0.22 : 0.45);
+        background: Theme.audio.with-alpha(b.repeat ? 0.22 : (b.selected ? 0.85 : (body.has-hover ? 0.6 : 0.45)));
+        border-width: b.selected ? 2px : 0;
+        border-color: Theme.selection;
         clip: true;
+        accessible-role: list-item;
+        accessible-label: b.title;
+        accessible-item-selectable: !b.repeat;
+        accessible-item-selected: b.selected;
         HorizontalLayout {
-            padding-left: Theme.space-s;
+            padding-left: Theme.space-s + b.lead * 1px;
             padding-right: Theme.space-s;
             spacing: Theme.space-xs;
             Icon { source: Icons.music-note; size: Theme.icon-s; color: Theme.text; y: (parent.height - self.height) / 2; }
             Text { text: b.title; color: Theme.text; font-size: Theme.font-caption; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; min-width: 0; }
         }
+        body := TouchArea {
+            enabled: !b.repeat;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                    EditorState.song-context(b.index);
+                    song-menu.show({ x: b.x * 1px + self.mouse-x, y: Theme.space-xs + self.mouse-y });
+                } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.pressed-any();
+                    EditorState.song-pressed(b.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta, 0, b.x + self.mouse-x / 1px);
+                } else if e.kind == PointerEventKind.move && self.pressed {
+                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.song-dragged(b.x + self.mouse-x / 1px, e.modifiers.control || e.modifiers.meta);
+                } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                    EditorState.drag-pointer-active = false; EditorState.song-released();
+                }
+            }
+        }
+        for edge[i] in [0, 1] : TouchArea {
+            x: edge == 0 ? 0 : parent.width - 8px;
+            width: 8px;
+            enabled: !b.repeat;
+            mouse-cursor: b.repeat ? MouseCursor.default : MouseCursor.col-resize;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.pressed-any();
+                    EditorState.song-pressed(b.index, false, false, edge + 1, b.x + self.x / 1px + self.mouse-x / 1px);
+                } else if e.kind == PointerEventKind.move && self.pressed {
+                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.song-dragged(b.x + self.x / 1px + self.mouse-x / 1px, e.modifiers.control || e.modifiers.meta);
+                } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                    EditorState.drag-pointer-active = false; EditorState.song-released();
+                }
+            }
+            if !b.repeat && (b.selected || body.has-hover) : Rectangle {
+                x: edge == 0 ? 0 : parent.width - 3px;
+                width: 3px;
+                background: Theme.text;
+                opacity: 0.6;
+            }
+        }
+    }
+    // Crossfades: an X across each overlap of two songs (Premiere's
+    // crossfade mark); takes no input.
+    for c in root.crossfades : Path {
+        x: c.x * 1px;
+        y: Theme.space-xs;
+        width: c.width * 1px;
+        height: root.height - 2 * Theme.space-xs;
+        viewbox-width: c.width;
+        viewbox-height: (root.height - 2 * Theme.space-xs) / 1px;
+        stroke: Theme.text;
+        stroke-width: 1px;
+        opacity: 0.7;
+        MoveTo { x: 0; y: 0; }
+        LineTo { x: c.width; y: (root.height - 2 * Theme.space-xs) / 1px; }
+        MoveTo { x: 0; y: (root.height - 2 * Theme.space-xs) / 1px; }
+        LineTo { x: c.width; y: 0; }
+    }
+    // Songs past the end of the show stay in the project but are silent.
+    if root.songs-end-x > root.show-end-x : Rectangle {
+        x: root.show-end-x * 1px;
+        y: Theme.space-xs;
+        width: (root.songs-end-x - root.show-end-x) * 1px;
+        height: parent.height - 2 * Theme.space-xs;
+        background: Theme.surface-window.with-alpha(0.6);
+    }
+    // Where songs dragged from the library would start.
+    if root.drop-x >= 0 : Rectangle {
+        x: root.drop-x * 1px - 1px;
+        y: 0;
+        width: 3px;
+        height: parent.height;
+        background: Theme.accent;
     }
     // Fade-out: the lane darkens towards the end of the music.
     if root.end-x > root.fade-x : Rectangle {
@@ -1257,6 +1397,8 @@ export component TimelineStrip inherits Rectangle {
         scroll: -flick.content-x / 1px,
         text-top: root.text-top / 1px,
         text-row-height: root.text-row-height / 1px,
+        music-top: root.lane-top / 1px,
+        music-height: root.lane-height / 1px,
     };
     property <length> ruler-height: 24px;
     property <length> text-row-height: 28px;
@@ -1400,7 +1542,7 @@ export component TimelineStrip inherits Rectangle {
             return reject;
         }
         flick := Flickable {
-            content-width: max(EditorState.strip-width * 1px + 200px, self.width);
+            content-width: max(max(EditorState.strip-width, EditorState.music-songs-end-x) * 1px + 200px, self.width);
             content-height: self.height;
             // Drags belong to clips, texts, trims and scrubbing; the strip
             // scrolls with the wheel or trackpad only.
@@ -1639,7 +1781,7 @@ export component TimelineStrip inherits Rectangle {
             lane-focus := FocusScope {
                 x: 0;
                 y: root.lane-top;
-                width: max(EditorState.strip-width * 1px, flick.width - Theme.space-s);
+                width: max(max(EditorState.strip-width, EditorState.music-songs-end-x + 8) * 1px, flick.width - Theme.space-s);
                 height: root.lane-height;
                 key-pressed(event) => {
                     if event.text == Key.Return || event.text == Key.Space {
@@ -1654,16 +1796,20 @@ export component TimelineStrip inherits Rectangle {
                 }
                 MusicLane {
                     blocks: EditorState.song-blocks;
+                    crossfades: EditorState.music-crossfades;
                     fade-x: EditorState.music-fade-x;
                     end-x: EditorState.music-end-x;
-                    selected: EditorState.music-selected;
+                    show-end-x: EditorState.music-show-end-x;
+                    songs-end-x: EditorState.music-songs-end-x;
+                    drop-x: EditorState.music-drop-x;
+                    selected-count: EditorState.music-selected-count;
+                    can-split: EditorState.can-split-songs;
                     song-count: EditorState.songs.length;
                     viewport-width: flick.width;
                     show-focus: lane-focus.has-focus && EditorState.focus-visible;
-                    pressed => {
+                    pressed-any => {
                         EditorState.focus-visible = false;
                         lane-focus.focus();
-                        EditorState.music-lane-pressed();
                     }
                     add-music => { EditorState.add-music(); }
                     generate-music => { EditorState.generate-music(); }
@@ -2624,7 +2770,7 @@ component Inspector inherits Rectangle {
                 spacing: Theme.space-xs;
                 padding-bottom: Theme.space-m;
                 Title { text: @tr("Music"); }
-                Caption { text: @tr("Plays under the whole slideshow"); wrap: word-wrap; overflow: clip; }
+                Caption { text: @tr("Songs play where they sit on the music lane"); wrap: word-wrap; overflow: clip; }
             }
             AccordionSection {
                 expanded <=> InspectorSections.songs;
@@ -2634,10 +2780,6 @@ component Inspector inherits Rectangle {
                 for song[i] in EditorState.songs : SongRow {
                     title: song.title;
                     duration-text: song.duration-text;
-                    first: i == 0;
-                    last: i == EditorState.songs.length - 1;
-                    move-up => { EditorState.song-move(i, true); }
-                    move-down => { EditorState.song-move(i, false); }
                     remove => { EditorState.song-remove(i); }
                 }
                 ActionButton { text: @tr("Add music…"); icon: Icons.add; clicked => { EditorState.add-music(); } }

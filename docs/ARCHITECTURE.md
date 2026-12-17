@@ -6,7 +6,7 @@ Redrawn from the code after each milestone. Last update: crop areas replace focu
 
 | Crate | Purpose | Key types today |
 |---|---|---|
-| `clipforge-core` | Model, commands, undo, time | `Project`, `Clip` (photo / video / colour card / collage), `Collage` (`CollageLayout`, `CollageSpacing`, `CellFraming`, `arrange`), `CropArea` (`crop_window`), `TextItem` (text track), `text_preset` (gallery blocks), `TransitionKind`, `Motion`, `Music` (`Song`, `song_spans`, `MusicEnvelope`), `Command`, `History` (with merge groups), `shuffle`, `timeline::{placements, frame_at, opening_overlap, entry_overlap}`, `Ticks`, `FrameRate` |
+| `clipforge-core` | Model, commands, undo, time | `Project`, `Clip` (photo / video / colour card / collage), `Collage` (`CollageLayout`, `CollageSpacing`, `CellFraming`, `arrange`), `CropArea` (`crop_window`), `TextItem` (text track), `text_preset` (gallery blocks), `TransitionKind`, `Motion`, `Music` (`Song` with start and trim, `song_spans`, `MusicEnvelope`, `move_songs` / `trim_song` / `split_songs` / `add_songs`), `Command`, `History` (with merge groups), `shuffle`, `timeline::{placements, frame_at, opening_overlap, entry_overlap}`, `Ticks`, `FrameRate` |
 | `clipforge-media` | Probing, stills, streaming decode | `MediaInfo`, `Prober`, `StillDecoder`, `ImageBackend`, `FfmpegCli` (+`frame_at`), `VideoReader`, `AudioReader`, `Backends` |
 | `clipforge-library` | Catalogue, cache, import jobs | `Catalogue`, `Query`, `MediaRecord`, `ThumbCache`, `Library`, `LibraryEvent` |
 | `clipforge-render` | GPU compositor (wgpu) with CPU fallback (ADR-0010), caption text | `FrameRenderer` (`render`, `render_hlg`), `best_renderer`, `GpuCompositor`, `colour` (transfer functions, tone map), `Frame16`, `Compositor`, `text::TextRenderer`, `text_motion::{text_draw, TextDraw}`, `draw::draw`, `transition::apply`, `Frame`, `SourceProvider`, `layout::{place, picture_rect, cell_rect}`, `RenderQuality` |
@@ -27,10 +27,11 @@ window.
 
 | Controller | Parts |
 |---|---|
-| `editor_ui` | the controller, commands and sync; `gestures` (trim, transition drag, clip press / drag), `texts`, `gallery` (text block gallery: tile pictures, add, drag, apply), `music_titles`, `collage`, `files` (projects, autosave, project settings window), `export` (export window and job), `generate` (Generate music window, ElevenLabs job, preview, Add / Discard) |
+| `editor_ui` | the controller, commands and sync; `gestures` (trim, transition drag, clip press / drag), `texts`, `gallery` (text block gallery: tile pictures, add, drag, apply), `music_titles`, `songs` (select, move, trim, split songs on the music lane), `collage`, `files` (projects, autosave, project settings window), `export` (export window and job), `generate` (Generate music window, ElevenLabs job, preview, Add / Discard) |
 | `editor_view` | timeline geometry, selection, media references; `collage` (make, fill, split, cell geometry) |
 | `library_ui` | the controller, grid sync and library events; `selection` (keyboard, marquee, drag and drop), `organise` (folders, tags, fixes), `crop` (crop area window) |
 | `library_view` | grid geometry, navigation, crop area geometry |
+| `song_view` | music lane blocks and crossfade marks, song drag / trim with snapping, split targets (#37) |
 | `text_gallery` | pure gallery logic (block → text, drop target, restyle targets, preview loop); `tiles` (tile pictures on a worker thread) |
 
 ## Dependency graph
@@ -288,11 +289,14 @@ or unavailable thumbnail) show the grey placeholder.
 ## Music and titles (Milestone 5)
 
 ```
-Project.music: Music { songs: [Song { id, media }], volume, fade_in, fade_out, looped, duck }
-   music::song_spans(project, show_end)  songs back to back from 0, looped, cut at the end
-   music::MusicEnvelope                  volume × fades × ducking under video sound
+Project.music: Music { songs: [Song { id, media, start, source_in, source_out }], volume, fade_in, fade_out, looped, duck }
+   music::song_spans(project, show_end)  songs where they sit (ADR-0025): gaps silent, equal-power
+                                         crossfades per overlap (at most two at once), the whole
+                                         arrangement looped from the last song's end, cut at the end
+   music::MusicEnvelope                  volume × fades (from the first song) × ducking under video sound
+   music::{move_songs, trim_song, split_songs, add_songs}  pure edits within the rules → SetMusic
 export::audio::Mixer(project, sources, from)
-   voices = video clips (transition cross-fades) + song spans (envelope), opened lazily
+   voices = video clips (transition cross-fades) + song spans (envelope × own crossfade), opened lazily
    ├─ export: write_mix → WAV (streamed, cancellable) → ffmpeg
    └─ preview: player feed thread → cpal ring buffer
 ClipSource::Title { duration, background }   colour card on the video track

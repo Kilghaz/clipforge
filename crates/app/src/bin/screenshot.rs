@@ -708,12 +708,20 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
     let mut sx = 0.0f32;
     let blocks: Vec<SongBlockView> = songs
         .iter()
-        .map(|(t, w, repeat)| {
+        .enumerate()
+        .map(|(i, (t, w, repeat))| {
             let b = SongBlockView {
+                index: if *repeat {
+                    -1
+                } else {
+                    i32::try_from(i).unwrap_or(0)
+                },
                 x: sx,
                 width: *w,
                 title: (*t).into(),
                 repeat: *repeat,
+                selected: false,
+                lead: 0.0,
             };
             sx += w;
             b
@@ -722,6 +730,8 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
     editor.set_song_blocks(ModelRc::new(VecModel::from(blocks)));
     editor.set_music_end_x(sx);
     editor.set_music_fade_x(sx - 120.0);
+    editor.set_music_show_end_x(sx);
+    editor.set_music_songs_end_x(610.0);
     editor.set_songs(ModelRc::new(VecModel::from(vec![
         SongItem {
             title: "Sunny road.mp3".into(),
@@ -1022,10 +1032,52 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                 },
             ])));
         }
+        // #37: a song with a gap before it, two songs crossfading (the
+        // second trimmed and selected), a song after a gap, and the looped
+        // repeat of the arrangement up to the end of the show.
         "music" => {
-            editor.set_music_selected(true);
             deselect_clips(&editor);
+            editor.set_music_selected(true);
+            editor.set_music_selected_count(1);
+            editor.set_can_split_songs(true);
             editor.set_music_fade_out(3.0);
+            let end = editor.get_music_show_end_x();
+            let block =
+                |index: i32, x: f32, width: f32, title: &str, selected: bool| SongBlockView {
+                    index,
+                    x,
+                    width,
+                    title: title.into(),
+                    repeat: index < 0,
+                    selected,
+                    lead: if index == 1 { 60.0 } else { 0.0 },
+                };
+            editor.set_song_blocks(ModelRc::new(VecModel::from(vec![
+                block(0, 40.0, 300.0, "Sunny road.mp3", false),
+                block(1, 280.0, 200.0, "Evening.m4a", true),
+                block(2, 560.0, 180.0, "Waves.flac", false),
+                block(-1, 740.0, (end - 740.0).max(1.0), "Sunny road.mp3", false),
+            ])));
+            editor.set_music_crossfades(ModelRc::new(VecModel::from(vec![ui::CrossfadeView {
+                x: 280.0,
+                width: 60.0,
+            }])));
+            editor.set_music_songs_end_x(740.0);
+            editor.set_songs(ModelRc::new(VecModel::from(vec![
+                SongItem {
+                    title: "Sunny road.mp3".into(),
+                    duration_text: "0:07".into(),
+                },
+                SongItem {
+                    title: "Evening.m4a".into(),
+                    duration_text: "0:05".into(),
+                },
+                SongItem {
+                    title: "Waves.flac".into(),
+                    duration_text: "0:04".into(),
+                },
+            ])));
+            editor.set_music_length_text("0:18".into());
         }
         // #27: one photo selected, Framing open, transform mode on with a
         // non-identity transform (zoom 130 %, angle 8°, right crop 10 %).

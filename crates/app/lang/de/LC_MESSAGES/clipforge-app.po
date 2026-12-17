@@ -634,12 +634,6 @@ msgstr "Länge"
 msgid "Lower under video sound"
 msgstr "Unter Videoton leiser"
 
-msgid "Move down"
-msgstr "Nach unten"
-
-msgid "Move up"
-msgstr "Nach oben"
-
 msgid "Music"
 msgstr "Musik"
 
@@ -661,8 +655,8 @@ msgstr "Meine Diashow"
 msgid "No songs yet. Add music or drop audio files from the library."
 msgstr "Noch keine Musik. Füge Musik hinzu oder ziehe Audiodateien aus der Mediathek hierher."
 
-msgid "Plays under the whole slideshow"
-msgstr "Läuft unter der ganzen Diashow"
+msgid "Songs play where they sit on the music lane"
+msgstr "Musikstücke spielen dort, wo sie in der Musikspur liegen"
 
 msgid "Red"
 msgstr "Rot"
@@ -670,6 +664,12 @@ msgstr "Rot"
 
 msgid "Remove song"
 msgstr "Musikstück entfernen"
+
+msgid "Remove {} songs"
+msgstr "{} Musikstücke entfernen"
+
+msgid "Split at playhead"
+msgstr "Am Abspielkopf teilen"
 
 msgid "Songs"
 msgstr "Musikstücke"
