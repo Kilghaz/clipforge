@@ -608,6 +608,7 @@ impl Inner {
     }
 
     /// "Restore original": the cleaned file goes away from these photos.
+    #[allow(dead_code)] // Reached through the controller (ST-31).
     pub(super) fn restore_original(&mut self, ids: &[MediaId]) {
         if let Err(e) = self.library.set_cleaned(ids, None) {
             warn!(error = %e, "cannot restore the original photos");

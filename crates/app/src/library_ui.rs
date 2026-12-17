@@ -496,12 +496,14 @@ impl LibraryController {
     }
 
     /// Takes the cleaned file away from these photos (one undo step).
+    #[allow(dead_code)] // The "Restore original" entry (ST-31) calls it.
     pub(crate) fn restore_original(&self, ids: &[MediaId]) {
         let ids = ids.to_vec();
         run_or_defer(&self.inner, move |i| i.restore_original(&ids));
     }
 
     /// Whether the remove objects window can open for this photo.
+    #[allow(dead_code)] // The menu and inspector flags (ST-31) call it.
     pub(crate) fn can_retouch(record: &clipforge_library::MediaRecord) -> bool {
         retouch::can_retouch(record)
     }

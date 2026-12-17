@@ -276,6 +276,7 @@ pub(crate) fn set_test_model(model: Arc<dyn Inpainter>) {
 }
 
 /// Upright size of the picture (file orientation applied) without decoding it.
+#[allow(dead_code)] // Part of the contract; the job reads the size itself.
 pub(crate) fn picture_size(backends: &Backends, source: &Path) -> Result<(u32, u32), FailKind> {
     use clipforge_media::Prober as _;
     let info = backends.probe(source).map_err(|e| {
