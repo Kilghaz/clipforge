@@ -1266,10 +1266,10 @@ mod tests {
 
         assert_eq!(
             events.first(),
-            Some(&LibraryEvent::ImportStarted { total: 11 })
+            Some(&LibraryEvent::ImportStarted { total: 12 })
         );
         assert!(events.contains(&LibraryEvent::ImportFinished {
-            added: 11,
+            added: 12,
             existing: 0,
             failed: 0
         }));
