@@ -1334,6 +1334,7 @@ fn render_collage(fixtures: &Path, cell_transform: bool) -> Result<slint::Image>
         spacing: CollageSpacing::Thin,
         // The landscape picture turned a quarter; with `cell_transform` also
         // zoomed 130 % and tilted 8 degrees (what the cell overlay shows).
+        // Trailing plain cells are left out (the model wants it trimmed).
         framing: vec![
             clipforge_core::CellFraming::PLAIN,
             clipforge_core::CellFraming {
@@ -1348,7 +1349,6 @@ fn render_collage(fixtures: &Path, cell_transform: bool) -> Result<slint::Image>
                     clipforge_core::Transform::IDENTITY
                 },
             },
-            clipforge_core::CellFraming::PLAIN,
         ],
     };
     let mut project = Project::new();
