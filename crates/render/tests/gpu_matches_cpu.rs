@@ -957,6 +957,84 @@ fn collages_match_in_every_layout_with_areas_rotation_and_video() {
     }
 }
 
+#[test]
+fn framed_collage_cells_match() {
+    use clipforge_core::collage::CellFraming;
+    use clipforge_core::{Collage, CollageLayout, CollageSpacing, CropArea, Transform};
+    let (a, b, v) = (MediaId::new(), MediaId::new(), MediaId::new());
+    let mut map = MapProvider::default();
+    map.images.insert(a, gradient(800, 600, 40));
+    map.images.insert(b, gradient(600, 800, 200));
+    let sources = CollageSources { map, video: v };
+    let mut ma = media(a, RefKind::Photo);
+    ma.crop = Some(CropArea {
+        x: 5_000,
+        y: 1_000,
+        width: 4_000,
+        height: 4_000,
+    });
+    let mut mb = media(b, RefKind::Photo);
+    mb.rotate = Quarter::Cw90;
+    let mv = media(v, RefKind::Video);
+    let framings = [
+        // Turned photo with a library turn on top (cell a, cropped).
+        CellFraming {
+            turn: Quarter::Cw90,
+            ..CellFraming::PLAIN
+        },
+        // Transformed photo: zoomed in, moved, tilted, and turned.
+        CellFraming {
+            turn: Quarter::Cw180,
+            transform: Transform {
+                zoom: 16_000,
+                x: 1_200,
+                y: -900,
+                angle: 2_000,
+                ..Transform::IDENTITY
+            },
+        },
+        // Zoomed out: the background shows around the video, turned.
+        CellFraming {
+            turn: Quarter::Cw270,
+            ..CellFraming::PLAIN
+        },
+    ];
+    for layout in [CollageLayout::TwoSideBySide, CollageLayout::ThreeColumns] {
+        let slots: Vec<MediaId> = [a, b, v]
+            .iter()
+            .copied()
+            .cycle()
+            .take(layout.slot_count())
+            .collect();
+        let mut collage = Collage {
+            layout,
+            slots,
+            background: clipforge_core::project::TitleBackground::Blue,
+            spacing: CollageSpacing::Wide,
+            framing: Vec::new(),
+        };
+        for (i, f) in framings.iter().take(collage.slots.len()).enumerate() {
+            collage.set_framing(i, *f);
+        }
+        let mut p = Project::new();
+        Command::InsertClips {
+            entries: vec![(0, Clip::collage(collage, Ticks::from_seconds(4)))],
+            media: vec![ma.clone(), mb.clone(), mv.clone()],
+        }
+        .apply(&mut p)
+        .unwrap();
+        for ms in [500, 2_000] {
+            assert_same(
+                &format!("framed {layout:?} at {ms} ms"),
+                &p,
+                Ticks::from_millis(ms),
+                RenderQuality::Preview,
+                &sources,
+            );
+        }
+    }
+}
+
 /// More draws in one frame than the GPU's uniform ring holds (1024): the
 /// ring is flushed and reused, so the texts drawn last (on top) still show.
 #[test]

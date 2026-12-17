@@ -1286,18 +1286,20 @@ impl GpuCompositor {
                 // Every cell: its picture, scissored to the cell, on the
                 // collage background.
                 let mut cells = Vec::with_capacity(collage.slots.len());
-                for (id, cell) in collage
+                for (index, (id, cell)) in collage
                     .slots
                     .iter()
                     .zip(collage.rects(f64::from(w), f64::from(h)))
+                    .enumerate()
                 {
                     let media = project.media_ref(*id);
+                    let framing = collage.framing_of(index);
                     let want = match media.map(|m| m.kind) {
                         Some(clipforge_core::RefKind::Video) => Want::Video(local),
                         Some(clipforge_core::RefKind::Photo) => Want::Still(want_edge),
                         _ => continue,
                     };
-                    let rotate = media.map_or(Quarter::None, |m| m.rotate);
+                    let rotate = media.map_or(Quarter::None, |m| m.rotate).plus(framing.turn);
                     let cell_f = RectF {
                         x: cell.x,
                         y: cell.y,
@@ -1320,7 +1322,7 @@ impl GpuCompositor {
                                 },
                                 Fit::Cover,
                                 project.crop_for(*id, rotate),
-                                &clipforge_core::Transform::IDENTITY,
+                                &framing.transform,
                                 crate::layout::NO_CAMERA,
                             )
                             .map(|(dst, uv, rotation)| (bg, dst, uv, rotation, sdr));

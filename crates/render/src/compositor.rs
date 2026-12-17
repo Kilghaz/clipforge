@@ -208,10 +208,11 @@ impl Compositor {
         let want_edge = quality
             .source_edge(clipforge_core::Aspect::Landscape16x9)
             .max(w.max(h));
-        for (id, cell) in collage
+        for (index, (id, cell)) in collage
             .slots
             .iter()
             .zip(collage.rects(f64::from(w), f64::from(h)))
+            .enumerate()
         {
             let clip_rect = RectF {
                 x: cell.x,
@@ -229,7 +230,8 @@ impl Compositor {
                 fill(&mut frame, clip_rect, PLACEHOLDER_RGB);
                 continue;
             };
-            let rotate = media.map_or(Quarter::None, |m| m.rotate);
+            let framing = collage.framing_of(index);
+            let rotate = media.map_or(Quarter::None, |m| m.rotate).plus(framing.turn);
             let rotated = rotate_frame(&src, rotate);
             let area = project.crop_for(*id, rotate);
             let cell_area = Area {
@@ -243,7 +245,7 @@ impl Compositor {
                 cell_area,
                 Fit::Cover,
                 area,
-                &Transform::IDENTITY,
+                &framing.transform,
                 NO_CAMERA,
             ) {
                 draw_placed_clipped(&mut frame, &rotated, p, clip_rect, filter);
