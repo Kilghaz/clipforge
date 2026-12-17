@@ -102,7 +102,7 @@ const TEXT_TEXTURES: usize = 16;
 
 struct State {
     text_textures: Vec<(Arc<TextImage>, Sampled)>,
-    stills: HashMap<(MediaId, u32, u32), CachedStill>,
+    stills: HashMap<(MediaId, u64, u32, u32), CachedStill>,
     videos: HashMap<MediaId, CachedVideo>,
     still_bytes: u64,
     video_bytes: u64,
@@ -777,6 +777,7 @@ impl GpuCompositor {
         &self,
         state: &'s mut State,
         clip: &Clip,
+        picture: u64,
         local: Ticks,
         want_edge: u32,
         sources: &dyn SourceProvider,
@@ -795,7 +796,7 @@ impl GpuCompositor {
             ClipSource::Video { in_point, .. } => Want::Video(in_point + local),
             ClipSource::Title { .. } | ClipSource::Collage { .. } => return None,
         };
-        self.source_media(state, clip.media, want, want_edge, sources, hdr)
+        self.source_media(state, clip.media, picture, want, want_edge, sources, hdr)
     }
 
     /// Texture of a photo (`Want::Still`) or of a video frame at a source
@@ -804,6 +805,7 @@ impl GpuCompositor {
         &self,
         state: &'s mut State,
         media: MediaId,
+        picture: u64,
         want: Want,
         want_edge: u32,
         sources: &dyn SourceProvider,
@@ -812,7 +814,7 @@ impl GpuCompositor {
         match want {
             Want::Still(edge) => {
                 let img = sources.still(media, edge)?;
-                let key = (media, img.width, img.height);
+                let key = (media, picture, img.width, img.height);
                 state.clock += 1;
                 let clock = state.clock;
                 if !state.stills.contains_key(&key) {
@@ -1103,7 +1105,7 @@ fn insert_video(state: &mut State, media: MediaId, video: CachedVideo) {
     }
 }
 
-fn evict_stills(state: &mut State, keep: (MediaId, u32, u32)) {
+fn evict_stills(state: &mut State, keep: (MediaId, u64, u32, u32)) {
     while state.still_bytes > STILL_BUDGET && state.stills.len() > 1 {
         let Some(oldest) = state
             .stills
@@ -1307,7 +1309,15 @@ impl GpuCompositor {
                         height: cell.height,
                     };
                     match self
-                        .source_media(state, *id, want, want_edge, sources, hdr)
+                        .source_media(
+                            state,
+                            *id,
+                            crate::picture_stamp(project, *id),
+                            want,
+                            want_edge,
+                            sources,
+                            hdr,
+                        )
                         .map(|s| (s.size, s.bind_group.clone(), !s.hlg))
                     {
                         Some((size, bg, sdr)) => {
@@ -1366,7 +1376,15 @@ impl GpuCompositor {
                 return;
             }
             let source = self
-                .source(state, clip, local, want_edge, sources, hdr)
+                .source(
+                    state,
+                    clip,
+                    crate::picture_stamp(project, clip.media),
+                    local,
+                    want_edge,
+                    sources,
+                    hdr,
+                )
                 .map(|s| (s.size, s.bind_group.clone(), !s.hlg));
             let Some((_, targets)) = state.targets.as_ref() else {
                 return;

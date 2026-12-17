@@ -1181,3 +1181,26 @@ fn crop_areas_match_for_single_stills() {
         }
     }
 }
+
+/// A cleaned copy has the size of the original: a long-lived compositor must
+/// still show its pixels once `cleaned` is set (and the originals when it is
+/// cleared again).
+#[test]
+fn a_cleaned_copy_shows_on_the_same_gpu_compositor() {
+    let Some(_) = gpu() else { return };
+    let (mut p, mut provider) = scene(TransitionKind::Cut);
+    let id = p.clips[0].media;
+    let g = GpuCompositor::new().unwrap();
+    let t = Ticks::SECOND;
+    let before = g.render(&p, t, RenderQuality::Preview, &provider);
+    let original = provider.images[&id].clone();
+    provider.images.insert(id, gradient(800, 600, 220));
+    let stale = g.render(&p, t, RenderQuality::Preview, &provider);
+    assert_eq!(before, stale, "same picture path: served from the cache");
+    p.media.get_mut(&id).unwrap().cleaned = Some("/cleaned.png".into());
+    let after = g.render(&p, t, RenderQuality::Preview, &provider);
+    assert_ne!(before, after, "the cleaned pixels show");
+    p.media.get_mut(&id).unwrap().cleaned = None;
+    provider.images.insert(id, original);
+    assert_eq!(before, g.render(&p, t, RenderQuality::Preview, &provider));
+}

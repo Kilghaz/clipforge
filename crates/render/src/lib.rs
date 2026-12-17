@@ -27,7 +27,19 @@ pub mod transition;
 pub use compositor::Compositor;
 pub use gpu::GpuCompositor;
 
-use clipforge_core::{Project, Ticks};
+use clipforge_core::{MediaId, Project, Ticks};
+
+/// Identity of the file whose pixels a media shows (the cleaned copy or the
+/// original, #36). Part of the still caches' keys: a cleaned copy has the
+/// same size as the original, so size alone cannot tell them apart.
+pub(crate) fn picture_stamp(project: &Project, media: MediaId) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    if let Some(m) = project.media_ref(media) {
+        m.picture_path().hash(&mut h);
+    }
+    h.finish()
+}
 
 /// Colour drawn where a source is not available (yet).
 pub const PLACEHOLDER_RGB: [u8; 3] = [40, 42, 48];

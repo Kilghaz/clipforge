@@ -24,6 +24,8 @@ const CACHE_ENTRIES: usize = 48;
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct CacheKey {
     media: MediaId,
+    /// Identity of the picture file (cleaned copy or original, #36).
+    picture: u64,
     /// Source frame index for video, `None` for stills.
     time_key: Option<i64>,
     src_size: (u32, u32),
@@ -182,7 +184,10 @@ impl Compositor {
             ClipSource::Collage { collage, .. } => {
                 self.render_collage(project, collage, local, w, h, quality, sources)
             }
-            _ => self.render_picture(clip, rotate, crop, local, w, h, quality, sources),
+            _ => {
+                let picture = crate::picture_stamp(project, clip.media);
+                self.render_picture(clip, picture, rotate, crop, local, w, h, quality, sources)
+            }
         }
     }
 
@@ -259,6 +264,7 @@ impl Compositor {
     fn render_picture(
         &self,
         clip: &Clip,
+        picture: u64,
         rotate: Quarter,
         crop: Option<CropArea>,
         local: Ticks,
@@ -321,6 +327,7 @@ impl Compositor {
         }
         let key = CacheKey {
             media: clip.media,
+            picture,
             time_key,
             src_size: (src.width, src.height),
             frame: (w, h),
@@ -1312,6 +1319,21 @@ mod tests {
             "different source times are not served from the still cache"
         );
         assert_eq!(rgb(&f1, 480, 270), [30, 0, 0]);
+    }
+
+    #[test]
+    fn a_cleaned_copy_shows_on_the_same_compositor() {
+        let (mut p, mut provider, red, _) = scene();
+        let c = Compositor::new();
+        let before = c.render(&p, Ticks::SECOND, RenderQuality::Preview, &provider);
+        provider
+            .images
+            .insert(red, SourceImage::solid(400, 300, [0, 255, 0]));
+        p.media.get_mut(&red).unwrap().cleaned = Some("/cleaned.png".into());
+        let after = c.render(&p, Ticks::SECOND, RenderQuality::Preview, &provider);
+        assert_ne!(before, after);
+        let (w, h) = (after.width / 2, after.height / 2);
+        assert_eq!(rgb(&after, w, h), [0, 255, 0]);
     }
 
     #[test]
