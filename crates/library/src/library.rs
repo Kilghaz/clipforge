@@ -5,7 +5,7 @@
 //! arrive as [`LibraryEvent`]s on a channel the UI drains on its thread.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -378,6 +378,34 @@ impl Library {
                 lock(&self.shared.failed_thumbs).remove(&(id, level));
             }
         }
+        Ok(())
+    }
+
+    /// Sets (or with `None` clears) the cleaned file of `ids`. Every cached
+    /// thumbnail level (Small, Medium, Preview) and its row goes, failed
+    /// thumbnails are forgotten, pending thumbnail jobs are cancelled, and
+    /// the sharpness is measured again on the new picture.
+    pub fn set_cleaned(&self, ids: &[MediaId], path: Option<&Path>) -> LibResult<()> {
+        self.cancel_thumb_jobs(ids);
+        let mut stale = Vec::with_capacity(ids.len());
+        {
+            let mut cat = lock(&self.shared.catalogue);
+            cat.set_cleaned(ids, path)?;
+            for id in ids {
+                if let Ok(rec) = cat.get(*id) {
+                    stale.push(rec.fingerprint);
+                }
+                cat.conn.execute(
+                    "DELETE FROM thumb WHERE media_seq = (SELECT seq FROM media WHERE id = ?1)",
+                    rusqlite::params![id.to_string()],
+                )?;
+            }
+        }
+        for fingerprint in stale {
+            let _ = self.shared.cache.remove(fingerprint);
+        }
+        lock(&self.shared.failed_thumbs).retain(|(m, _)| !ids.contains(m));
+        self.rescore(ids);
         Ok(())
     }
 
@@ -908,10 +936,14 @@ fn make_thumb(
         });
         return Ok(());
     }
-    let image = match shared
-        .backends
-        .decode_scaled(&record.path, level.long_edge())
-    {
+    // A cleaned photo is shown instead of the original while its file exists.
+    let cleaned = record.picture_path();
+    let picture = if cleaned.is_file() {
+        cleaned
+    } else {
+        record.path.as_path()
+    };
+    let image = match shared.backends.decode_scaled(picture, level.long_edge()) {
         Ok(img) => img,
         Err(e) => return fail(e.to_string()),
     };
@@ -992,6 +1024,136 @@ mod tests {
 
     fn drain(lib: &Library) -> Vec<LibraryEvent> {
         lib.events().try_iter().collect()
+    }
+
+    /// A solid magenta picture as large as `photo_landscape.jpg`.
+    fn magenta_copy(dir: &std::path::Path) -> PathBuf {
+        let (w, h) = (64u32, 48u32);
+        let rgba = [255u8, 0, 255, 255].repeat((w * h) as usize);
+        let bytes = clipforge_media::DecodedImage {
+            width: w,
+            height: h,
+            rgba,
+        }
+        .to_jpeg(95)
+        .unwrap();
+        let path = dir.join("cleaned.jpg");
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn centre_is_magenta(path: &std::path::Path) -> bool {
+        let img = Backends::discover().decode_scaled(path, 4096).unwrap();
+        let i = ((img.height / 2 * img.width + img.width / 2) * 4) as usize;
+        let p = &img.rgba[i..i + 3];
+        p[0] > 200 && p[1] < 60 && p[2] > 200
+    }
+
+    fn thumb_levels() -> [ThumbLevel; 3] {
+        [ThumbLevel::Small, ThumbLevel::Medium, ThumbLevel::Preview]
+    }
+
+    fn import_landscape(lib: &Library) -> crate::record::MediaRecord {
+        lib.import(vec![fixtures().join("photo_landscape.jpg")]);
+        run_all(lib);
+        drain(lib);
+        lib.catalogue().query(&Query::all()).unwrap().remove(0)
+    }
+
+    #[test]
+    fn set_cleaned_switches_every_thumbnail_level_between_cleaned_and_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library(dir.path());
+        let rec = import_landscape(&lib);
+        let id = rec.id;
+        let cleaned = magenta_copy(dir.path());
+        for level in thumb_levels() {
+            lib.request_thumb(id, level, Priority::Interactive);
+        }
+        run_all(&lib);
+        drain(&lib);
+        for level in thumb_levels() {
+            let p = lib.cache().path_for(rec.fingerprint, level);
+            assert!(p.is_file(), "{level:?} before");
+            assert!(!centre_is_magenta(&p));
+        }
+        lib.set_cleaned(&[id], Some(&cleaned)).unwrap();
+        for level in thumb_levels() {
+            assert!(
+                !lib.cache().exists(rec.fingerprint, level),
+                "{level:?} gone"
+            );
+            assert!(lib.catalogue().thumb(id, level).unwrap().is_none());
+        }
+        assert_eq!(lib.catalogue().get(id).unwrap().picture_path(), cleaned);
+        for level in thumb_levels() {
+            lib.request_thumb(id, level, Priority::Interactive);
+        }
+        run_all(&lib);
+        drain(&lib);
+        for level in thumb_levels() {
+            let p = lib.cache().path_for(rec.fingerprint, level);
+            assert!(centre_is_magenta(&p), "{level:?} cleaned");
+        }
+        lib.set_cleaned(&[id], None).unwrap();
+        for level in thumb_levels() {
+            assert!(!lib.cache().exists(rec.fingerprint, level));
+            lib.request_thumb(id, level, Priority::Interactive);
+        }
+        run_all(&lib);
+        drain(&lib);
+        for level in thumb_levels() {
+            let p = lib.cache().path_for(rec.fingerprint, level);
+            assert!(p.is_file() && !centre_is_magenta(&p), "{level:?} original");
+        }
+    }
+
+    #[test]
+    fn set_cleaned_clears_failures_cancels_pending_jobs_and_rescores() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library(dir.path());
+        let rec = import_landscape(&lib);
+        let id = rec.id;
+        lock(&lib.shared.failed_thumbs).insert((id, ThumbLevel::Medium));
+        lib.catalogue().set_sharpness(id, Some(70)).unwrap();
+        // A pending job that the switch must cancel.
+        assert!(
+            lib.request_thumb(id, ThumbLevel::Preview, Priority::Interactive)
+                .is_none()
+        );
+        assert!(!lock(&lib.shared.thumb_jobs).is_empty());
+        let cleaned = magenta_copy(dir.path());
+        lib.set_cleaned(&[id], Some(&cleaned)).unwrap();
+        assert!(lock(&lib.shared.thumb_jobs).is_empty());
+        assert!(lock(&lib.shared.failed_thumbs).is_empty());
+        assert_eq!(lib.catalogue().get(id).unwrap().sharpness, None);
+        // The idle job measures the new picture.
+        run_all(&lib);
+        assert!(lib.catalogue().get(id).unwrap().sharpness.is_some());
+    }
+
+    #[test]
+    fn a_missing_cleaned_file_falls_back_to_the_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = library(dir.path());
+        let rec = import_landscape(&lib);
+        lib.set_cleaned(&[rec.id], Some(&dir.path().join("gone.png")))
+            .unwrap();
+        lib.request_thumb(rec.id, ThumbLevel::Small, Priority::Interactive);
+        run_all(&lib);
+        let events = drain(&lib);
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, LibraryEvent::ThumbReady { .. }))
+        );
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, LibraryEvent::ThumbFailed { .. }))
+        );
+        let p = lib.cache().path_for(rec.fingerprint, ThumbLevel::Small);
+        assert!(p.is_file() && !centre_is_magenta(&p));
     }
 
     /// A local copy registered, then marked as a placeholder, stands in for a
