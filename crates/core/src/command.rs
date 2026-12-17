@@ -712,6 +712,21 @@ pub(crate) fn check_collage(project: &Project, collage: &Collage) -> Result<(), 
             None => return Err(CommandError::UnknownMedia),
         }
     }
+    if collage.framing.len() > collage.slots.len() {
+        return Err(CommandError::InvalidCollage("more framing than cells"));
+    }
+    for (f, id) in collage.framing.iter().zip(&collage.slots) {
+        if !f.transform.is_valid() {
+            return Err(CommandError::InvalidCollage("invalid cell transform"));
+        }
+        let is_video =
+            project.media.get(id).map(|m| m.kind) == Some(crate::project::RefKind::Video);
+        if is_video && !f.transform.is_identity() {
+            return Err(CommandError::InvalidCollage(
+                "a video cell can only be turned",
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -1294,6 +1309,7 @@ mod tests {
             slots: vec![photos[0].id, photos[1].id],
             background: TitleBackground::Black,
             spacing: Default::default(),
+            framing: Vec::new(),
         };
         Command::InsertClips {
             entries: vec![
@@ -1596,6 +1612,7 @@ mod tests {
             slots,
             background: TitleBackground::Black,
             spacing: CollageSpacing::Thin,
+            framing: Vec::new(),
         }
     }
 
@@ -1734,6 +1751,61 @@ mod tests {
             .apply(&mut p)
             .is_err()
         );
+    }
+
+    #[test]
+    fn cell_framing_is_checked_and_set_collage_undoes_it() {
+        use crate::collage::CellFraming;
+        let mut p = Project::new();
+        let (a, b, v) = collage_media(&mut p);
+        Command::InsertClips {
+            entries: vec![(
+                0,
+                Clip::collage(collage_of(vec![a, v]), Ticks::from_seconds(2)),
+            )],
+            media: vec![],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let before = p.clone();
+        let set = |p: &mut Project, c: Collage| {
+            Command::SetCollage {
+                index: 0,
+                collage: c,
+            }
+            .apply(p)
+        };
+        let zoom = |z: u32| CellFraming {
+            turn: Quarter::Cw270,
+            transform: Transform {
+                zoom: z,
+                ..Transform::IDENTITY
+            },
+        };
+        let mut c = collage_of(vec![a, v]);
+        c.framing = vec![CellFraming::PLAIN; 3];
+        assert!(set(&mut p, c).is_err());
+        let mut c = collage_of(vec![a, v]);
+        c.set_framing(0, zoom(1));
+        assert!(set(&mut p, c).is_err(), "zoom out of range");
+        let mut c = collage_of(vec![a, v]);
+        c.set_framing(1, zoom(20_000));
+        assert!(set(&mut p, c).is_err(), "transform on a video");
+        assert_eq!(p, before);
+        let mut c = collage_of(vec![a, v]);
+        c.set_framing(0, zoom(20_000));
+        c.set_framing(
+            1,
+            CellFraming {
+                turn: Quarter::Cw180,
+                ..CellFraming::PLAIN
+            },
+        );
+        let inv = set(&mut p, c.clone()).unwrap();
+        assert_eq!(p.clips[0].as_collage(), Some(&c));
+        inv.apply(&mut p).unwrap();
+        assert_eq!(p, before);
+        let _ = b;
     }
 
     /// Three photos of 1 s, 2 s, 3 s (starting at 0, 1 s, 3 s) and a text

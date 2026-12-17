@@ -1249,6 +1249,7 @@ fn render_collage(fixtures: &Path) -> Result<slint::Image> {
         slots: refs.iter().map(|r| r.id).collect(),
         background: clipforge_core::project::TitleBackground::Black,
         spacing: CollageSpacing::Thin,
+        framing: Vec::new(),
     };
     let mut project = Project::new();
     Command::InsertClips {

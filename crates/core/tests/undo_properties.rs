@@ -151,6 +151,7 @@ fn concrete(op: &Op, p: &Project) -> Option<Command> {
                 slots,
                 background: TitleBackground::Blue,
                 spacing: clipforge_core::CollageSpacing::Wide,
+                framing: Vec::new(),
             };
             let clip = Clip::collage(collage, Ticks::from_seconds(i64::from(*secs)));
             if p.collage_limit(&clip).is_some_and(|l| clip.duration() > l) {
@@ -170,6 +171,30 @@ fn concrete(op: &Op, p: &Project) -> Option<Command> {
             let layouts = clipforge_core::CollageLayout::for_count(n);
             collage.layout = layouts[usize::from(*seed) % layouts.len()];
             collage.spacing = clipforge_core::CollageSpacing::from_index(usize::from(*spacing));
+            // Random valid framing: photos turn and transform, videos only turn.
+            collage.framing.clear();
+            for (cell, id) in collage.slots.clone().into_iter().enumerate() {
+                let k = seed.wrapping_add(u8::try_from(cell).unwrap_or(0).wrapping_mul(37));
+                let turn = match k % 4 {
+                    0 => Quarter::None,
+                    1 => Quarter::Cw90,
+                    2 => Quarter::Cw180,
+                    _ => Quarter::Cw270,
+                };
+                let is_video = p.media.get(&id).is_some_and(|m| m.kind == RefKind::Video);
+                let transform = if is_video || k % 3 == 0 {
+                    Transform::IDENTITY
+                } else {
+                    Transform {
+                        zoom: 10_000 + u32::from(k) * 100,
+                        x: i32::from(k) * 10 - 1_000,
+                        y: 500 - i32::from(k) * 5,
+                        angle: i32::from(k) * 20,
+                        ..Transform::IDENTITY
+                    }
+                };
+                collage.set_framing(cell, clipforge_core::CellFraming { turn, transform });
+            }
             Command::SetCollage { index, collage }
         }
         Op::Insert(at) => Command::InsertClips {

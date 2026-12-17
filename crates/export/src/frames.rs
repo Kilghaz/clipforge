@@ -215,6 +215,7 @@ mod tests {
             slots: ids.clone(),
             background: Default::default(),
             spacing: CollageSpacing::Thin,
+            framing: Vec::new(),
         };
         p.clips = vec![Clip::collage(collage, Ticks::from_seconds(2))];
         let c = Compositor::new();

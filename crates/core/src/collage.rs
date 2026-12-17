@@ -11,7 +11,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::MediaId;
-use crate::project::TitleBackground;
+use crate::project::{Quarter, TitleBackground};
+use crate::transform::Transform;
 
 /// Fewest pictures "Make collage" combines, and most a collage holds. A
 /// collage being filled or emptied may hold fewer (one, or none: it then
@@ -312,6 +313,42 @@ pub struct Collage {
     pub background: TitleBackground,
     #[serde(default)]
     pub spacing: CollageSpacing,
+    /// Per cell, parallel to `slots`; missing entries are PLAIN. Trailing
+    /// PLAIN entries are trimmed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub framing: Vec<CellFraming>,
+}
+
+fn is_no_turn(q: &Quarter) -> bool {
+    *q == Quarter::None
+}
+
+fn identity() -> Transform {
+    Transform::IDENTITY
+}
+
+/// A cell's own framing (#34, ADR-0023): a quarter turn on top of the
+/// library turn, and a free transform relative to the cell (ADR-0021
+/// units; the cell is the frame).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CellFraming {
+    #[serde(default, skip_serializing_if = "is_no_turn")]
+    pub turn: Quarter,
+    #[serde(default = "identity", skip_serializing_if = "Transform::is_identity")]
+    pub transform: Transform,
+}
+
+impl CellFraming {
+    /// No turn, identity transform.
+    pub const PLAIN: CellFraming = CellFraming {
+        turn: Quarter::None,
+        transform: Transform::IDENTITY,
+    };
+
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        *self == Self::PLAIN
+    }
 }
 
 /// A cell in frame pixels (whole pixels, so every renderer cuts alike).
@@ -336,6 +373,58 @@ impl CellRect {
 }
 
 impl Collage {
+    /// The framing of `cell`; PLAIN beyond the stored entries.
+    #[must_use]
+    pub fn framing_of(&self, cell: usize) -> CellFraming {
+        self.framing
+            .get(cell)
+            .copied()
+            .unwrap_or(CellFraming::PLAIN)
+    }
+
+    /// Sets the framing of `cell` (padding with PLAIN) and normalises.
+    pub fn set_framing(&mut self, cell: usize, f: CellFraming) {
+        if cell >= self.framing.len() {
+            if f.is_plain() {
+                return;
+            }
+            self.framing.resize(cell + 1, CellFraming::PLAIN);
+        }
+        self.framing[cell] = f;
+        self.normalise_framing();
+    }
+
+    /// Truncates to the number of slots and trims trailing PLAIN entries.
+    pub fn normalise_framing(&mut self) {
+        self.framing.truncate(self.slots.len());
+        while self.framing.last().is_some_and(CellFraming::is_plain) {
+            self.framing.pop();
+        }
+    }
+
+    /// Swaps the framing of two cells (with their pictures).
+    pub fn swap_framing(&mut self, a: usize, b: usize) {
+        let (fa, fb) = (self.framing_of(a), self.framing_of(b));
+        let n = a.max(b) + 1;
+        if self.framing.len() < n {
+            if fa == fb {
+                return;
+            }
+            self.framing.resize(n, CellFraming::PLAIN);
+        }
+        self.framing[a] = fb;
+        self.framing[b] = fa;
+        self.normalise_framing();
+    }
+
+    /// Removes the framing of `cell`; later entries shift down.
+    pub fn remove_framing(&mut self, cell: usize) {
+        if cell < self.framing.len() {
+            self.framing.remove(cell);
+            self.normalise_framing();
+        }
+    }
+
     /// Whether the slots fill the layout exactly.
     #[must_use]
     pub fn is_complete(&self) -> bool {
@@ -558,5 +647,82 @@ mod tests {
         assert_eq!(Collage::best_layout(&[], 1.0), Some(CollageLayout::Empty));
         assert!(Collage::best_layout(&[1.0; 7], 1.0).is_none());
         assert!(Collage::arrange(&[1.0; 7], 1.0).is_none());
+    }
+
+    fn framed_collage(n: usize) -> Collage {
+        Collage {
+            layout: CollageLayout::for_count(n)[0],
+            slots: (0..n).map(|_| MediaId::new()).collect(),
+            background: TitleBackground::Black,
+            spacing: CollageSpacing::Thin,
+            framing: Vec::new(),
+        }
+    }
+
+    fn turned() -> CellFraming {
+        CellFraming {
+            turn: Quarter::Cw90,
+            ..CellFraming::PLAIN
+        }
+    }
+
+    fn zoomed() -> CellFraming {
+        CellFraming {
+            transform: Transform {
+                zoom: 20_000,
+                ..Transform::IDENTITY
+            },
+            ..CellFraming::PLAIN
+        }
+    }
+
+    #[test]
+    fn a_v04_collage_loads_with_empty_framing_and_saves_byte_identical() {
+        let c = framed_collage(2);
+        let json = serde_json::to_string(&c).unwrap();
+        assert!(!json.contains("framing"));
+        let back: Collage = serde_json::from_str(&json).unwrap();
+        assert!(back.framing.is_empty());
+        assert_eq!(serde_json::to_string(&back).unwrap(), json);
+    }
+
+    #[test]
+    fn plain_is_not_written_and_a_turned_cell_writes_only_its_turn() {
+        assert_eq!(CellFraming::default(), CellFraming::PLAIN);
+        assert_eq!(serde_json::to_string(&CellFraming::PLAIN).unwrap(), "{}");
+        let t = serde_json::to_string(&turned()).unwrap();
+        assert_eq!(t, r#"{"turn":"cw90"}"#);
+        assert_eq!(serde_json::from_str::<CellFraming>(&t).unwrap(), turned());
+        assert_eq!(
+            serde_json::from_str::<CellFraming>("{}").unwrap(),
+            CellFraming::PLAIN
+        );
+    }
+
+    #[test]
+    fn framing_accessors_pad_trim_truncate_swap_and_shift() {
+        let mut c = framed_collage(4);
+        assert_eq!(c.framing_of(9), CellFraming::PLAIN);
+        c.set_framing(3, turned());
+        assert_eq!(c.framing.len(), 4);
+        assert_eq!(c.framing_of(3), turned());
+        assert_eq!(c.framing_of(1), CellFraming::PLAIN);
+        c.set_framing(3, CellFraming::PLAIN);
+        assert!(c.framing.is_empty());
+        c.set_framing(0, turned());
+        c.set_framing(2, zoomed());
+        c.swap_framing(0, 2);
+        assert_eq!((c.framing_of(0), c.framing_of(2)), (zoomed(), turned()));
+        c.swap_framing(2, 3);
+        assert_eq!(
+            (c.framing_of(2), c.framing_of(3)),
+            (CellFraming::PLAIN, turned())
+        );
+        c.remove_framing(1);
+        assert_eq!((c.framing_of(0), c.framing_of(2)), (zoomed(), turned()));
+        assert_eq!(c.framing.len(), 3);
+        c.slots.truncate(1);
+        c.normalise_framing();
+        assert_eq!(c.framing, vec![zoomed()]);
     }
 }

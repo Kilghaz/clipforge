@@ -927,6 +927,7 @@ fn collages_match_in_every_layout_with_areas_rotation_and_video() {
             slots,
             background: clipforge_core::project::TitleBackground::Blue,
             spacing: CollageSpacing::Wide,
+            framing: Vec::new(),
         };
         let mut second = Clip::photo(a, Ticks::from_seconds(4));
         second.fit = Fit::Cover;

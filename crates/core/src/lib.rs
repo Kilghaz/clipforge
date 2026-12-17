@@ -25,7 +25,7 @@ pub mod time;
 pub mod timeline;
 pub mod transform;
 
-pub use collage::{Collage, CollageLayout, CollageSpacing};
+pub use collage::{CellFraming, Collage, CollageLayout, CollageSpacing};
 pub use command::{Command, CommandError, CommandLabel};
 pub use crop::CropArea;
 pub use focus::Focus;

@@ -338,6 +338,7 @@ mod tests {
             slots: refs.iter().map(|r| r.id).collect(),
             background: Default::default(),
             spacing: CollageSpacing::None,
+            framing: Vec::new(),
         };
         Command::InsertClips {
             entries: vec![

@@ -53,6 +53,7 @@ pub(crate) fn collage_clip(project: &Project, refs: &[MediaRef]) -> Option<Clip>
         slots: order.iter().map(|&i| refs[i].id).collect(),
         background: clipforge_core::project::TitleBackground::Black,
         spacing: CollageSpacing::Thin,
+        framing: Vec::new(),
     };
     let mut clip = Clip::collage(
         collage,
@@ -72,6 +73,7 @@ pub(crate) fn empty_collage(project: &Project) -> Clip {
         slots: Vec::new(),
         background: clipforge_core::project::TitleBackground::Black,
         spacing: CollageSpacing::Thin,
+        framing: Vec::new(),
     };
     let mut clip = Clip::collage(collage, project.settings.default_photo_duration);
     clip.transition_in = project.settings.default_transition;
@@ -569,6 +571,7 @@ mod tests {
             slots: vec![MediaId::new(), MediaId::new()],
             background: Default::default(),
             spacing: CollageSpacing::None,
+            framing: Vec::new(),
         };
         assert_eq!(card_cell_at(&collage, 16.0 / 9.0, 0.25, 0.5), Some(0));
         assert_eq!(card_cell_at(&collage, 16.0 / 9.0, 0.75, 0.5), Some(1));
@@ -581,6 +584,7 @@ mod tests {
             slots: vec![MediaId::new(), MediaId::new()],
             background: Default::default(),
             spacing: CollageSpacing::None,
+            framing: Vec::new(),
         };
         let a = 16.0 / 9.0;
         assert_eq!(card_cell_at(&collage, a, 0.75, 0.75), None);

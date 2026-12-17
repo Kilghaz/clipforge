@@ -354,6 +354,7 @@ mod tests {
                 slots: vec![photo, video],
                 background: Default::default(),
                 spacing: Default::default(),
+                framing: Vec::new(),
             },
             Ticks::SECOND,
         ));

@@ -484,6 +484,7 @@ mod tests {
             slots: vec![red, blue],
             background: clipforge_core::project::TitleBackground::White,
             spacing: CollageSpacing::Wide,
+            framing: Vec::new(),
         };
         Command::InsertClips {
             entries: vec![(0, Clip::collage(collage, Ticks::from_seconds(2)))],
@@ -633,6 +634,7 @@ mod tests {
             slots: vec![id, id],
             background: clipforge_core::project::TitleBackground::White,
             spacing: CollageSpacing::Wide,
+            framing: Vec::new(),
         };
         Command::InsertClips {
             entries: vec![(0, Clip::collage(collage, Ticks::from_seconds(2)))],

@@ -1592,6 +1592,7 @@ mod tests {
                     slots: vec![c1, v, c2],
                     background: Default::default(),
                     spacing: Default::default(),
+                    framing: Vec::new(),
                 },
                 Ticks::from_seconds(2),
             ),
@@ -1932,6 +1933,7 @@ mod tests {
                 slots: vec![clips[0].media, wanted],
                 background: Default::default(),
                 spacing: Default::default(),
+                framing: Vec::new(),
             },
             Ticks::SECOND,
         ));
