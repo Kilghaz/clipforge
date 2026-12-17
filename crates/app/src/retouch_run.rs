@@ -332,7 +332,9 @@ mod tests {
             panic!("the last event must be Finished");
         };
         assert!(
-            events.iter().all(|e| matches!(e, RemovalEvent::Progress(_))),
+            events
+                .iter()
+                .all(|e| matches!(e, RemovalEvent::Progress(_))),
             "exactly one Finished: {events:?}"
         );
         o
@@ -341,7 +343,12 @@ mod tests {
     #[test]
     fn removal_keeps_the_picture_size_and_reports_four_steps() {
         let e = env();
-        let events = run(&e, flat(), request("photo_landscape.jpg", Quarter::None), false);
+        let events = run(
+            &e,
+            flat(),
+            request("photo_landscape.jpg", Quarter::None),
+            false,
+        );
         let steps: Vec<f32> = events
             .iter()
             .filter_map(|e| match e {
@@ -361,10 +368,7 @@ mod tests {
     fn a_rotated_request_still_works_at_the_upright_size() {
         let e = env();
         let req = request("photo_portrait.png", Quarter::Cw90);
-        let decoded = e
-            .backends
-            .decode_scaled(&req.source, u32::MAX)
-            .unwrap();
+        let decoded = e.backends.decode_scaled(&req.source, u32::MAX).unwrap();
         let picture = Picture {
             width: decoded.width,
             height: decoded.height,
@@ -402,7 +406,12 @@ mod tests {
     #[test]
     fn cancelled_before_running_reports_cancelled_once() {
         let e = env();
-        let events = run(&e, flat(), request("photo_landscape.jpg", Quarter::None), true);
+        let events = run(
+            &e,
+            flat(),
+            request("photo_landscape.jpg", Quarter::None),
+            true,
+        );
         assert!(matches!(outcome(events), RemovalOutcome::Cancelled));
         assert!(!e.dirs.data.join(CLEANED_FOLDER).exists());
     }
@@ -454,7 +463,12 @@ mod tests {
     fn a_panicking_model_fails_exactly_once() {
         let e = env();
         let load: LoadModel = Box::new(|| Ok(Arc::new(Panics) as Arc<dyn Inpainter>));
-        let events = run(&e, load, request("photo_landscape.jpg", Quarter::None), false);
+        let events = run(
+            &e,
+            load,
+            request("photo_landscape.jpg", Quarter::None),
+            false,
+        );
         assert!(matches!(
             outcome(events),
             RemovalOutcome::Failed(FailKind::Model)
@@ -465,7 +479,12 @@ mod tests {
     fn a_missing_model_fails_inside_the_job() {
         let e = env();
         let load: LoadModel = Box::new(|| Err(FailKind::ModelMissing));
-        let events = run(&e, load, request("photo_landscape.jpg", Quarter::None), false);
+        let events = run(
+            &e,
+            load,
+            request("photo_landscape.jpg", Quarter::None),
+            false,
+        );
         assert!(matches!(
             outcome(events),
             RemovalOutcome::Failed(FailKind::ModelMissing)
@@ -475,8 +494,17 @@ mod tests {
     #[test]
     fn a_broken_file_is_unreadable_and_never_reaches_full_progress() {
         let e = env();
-        let events = run(&e, flat(), request("broken_truncated.jpg", Quarter::None), false);
-        assert!(!events.iter().any(|e| matches!(e, RemovalEvent::Progress(_))));
+        let events = run(
+            &e,
+            flat(),
+            request("broken_truncated.jpg", Quarter::None),
+            false,
+        );
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, RemovalEvent::Progress(_)))
+        );
         assert!(matches!(
             outcome(events),
             RemovalOutcome::Failed(FailKind::Unreadable)
@@ -485,7 +513,10 @@ mod tests {
 
     #[test]
     fn model_errors_map_to_fail_kinds() {
-        assert_eq!(fail_kind(&RetouchError::ModelMissing), FailKind::ModelMissing);
+        assert_eq!(
+            fail_kind(&RetouchError::ModelMissing),
+            FailKind::ModelMissing
+        );
         assert_eq!(fail_kind(&RetouchError::SizeMismatch), FailKind::Size);
         assert_eq!(fail_kind(&RetouchError::Model("x".into())), FailKind::Model);
         assert_eq!(fail_kind(&RetouchError::EmptyMask), FailKind::Model);

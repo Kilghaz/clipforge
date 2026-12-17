@@ -188,8 +188,11 @@ mod tests {
         let projects = dir.path().join("projects");
         std::fs::create_dir(&projects).unwrap();
         let autosave = dir.path().join("autosave.clipforge.json");
-        std::fs::write(projects.join("t.clipforge.json"), project_with("/d/cleaned/x.png"))
-            .unwrap();
+        std::fs::write(
+            projects.join("t.clipforge.json"),
+            project_with("/d/cleaned/x.png"),
+        )
+        .unwrap();
         std::fs::write(projects.join("index.json"), "not a project").unwrap();
         std::fs::write(&autosave, project_with("/d/cleaned/y.png")).unwrap();
         let found = cleaned_names_in_projects(&projects, &autosave).unwrap();

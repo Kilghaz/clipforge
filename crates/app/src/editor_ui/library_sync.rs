@@ -332,14 +332,26 @@ mod tests {
     fn sweep_setup(
         e: &TestEnv,
         names: &[&str],
-    ) -> (EditorController, MediaId, std::path::PathBuf, std::path::PathBuf) {
+    ) -> (
+        EditorController,
+        MediaId,
+        std::path::PathBuf,
+        std::path::PathBuf,
+    ) {
         let (c, id, _) = setup(e);
         let dir = e.dirs.data.join(crate::retouch_run::CLEANED_FOLDER);
         std::fs::create_dir_all(&dir).unwrap();
         for n in names {
             old_png(&dir, n);
         }
-        let projects = c.inner.borrow().store.new_path().parent().unwrap().to_path_buf();
+        let projects = c
+            .inner
+            .borrow()
+            .store
+            .new_path()
+            .parent()
+            .unwrap()
+            .to_path_buf();
         std::fs::create_dir_all(&projects).unwrap();
         (c, id, dir, projects)
     }
@@ -358,7 +370,10 @@ mod tests {
         let mut r = clipforge_core::MediaRef::new(id, clipforge_core::RefKind::Photo, "/a.jpg");
         r.cleaned = Some(cleaned.to_path_buf());
         p.media.insert(id, r);
-        p.clips.push(clipforge_core::Clip::photo(id, p.settings.default_photo_duration));
+        p.clips.push(clipforge_core::Clip::photo(
+            id,
+            p.settings.default_photo_duration,
+        ));
         p.to_json().unwrap()
     }
 
@@ -367,9 +382,18 @@ mod tests {
         let e = env();
         let (c, id, dir, projects) = sweep_setup(
             &e,
-            &["lib.png", "proj.png", "auto.png", "open.png", "stale.png", "x.txt"],
+            &[
+                "lib.png",
+                "proj.png",
+                "auto.png",
+                "open.png",
+                "stale.png",
+                "x.txt",
+            ],
         );
-        e.library.set_cleaned(&[id], Some(&dir.join("lib.png"))).unwrap();
+        e.library
+            .set_cleaned(&[id], Some(&dir.join("lib.png")))
+            .unwrap();
         std::fs::write(
             projects.join("p.clipforge.json"),
             project_json(&dir.join("proj.png"), id),
@@ -380,7 +404,13 @@ mod tests {
             project_json(&dir.join("auto.png"), id),
         )
         .unwrap();
-        c.inner.borrow_mut().project.media.get_mut(&id).unwrap().cleaned = Some(dir.join("open.png"));
+        c.inner
+            .borrow_mut()
+            .project
+            .media
+            .get_mut(&id)
+            .unwrap()
+            .cleaned = Some(dir.join("open.png"));
         c.inner.borrow().sweep_cleaned();
         e.run_jobs();
         assert_eq!(

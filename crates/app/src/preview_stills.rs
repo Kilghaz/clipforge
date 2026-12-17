@@ -402,11 +402,25 @@ mod tests {
         let scheduler = Scheduler::new(0);
         let stills = PreviewStills::new(100_000_000);
         let id = MediaId::new();
-        stills.load(&scheduler, id, fixture("photo_landscape.jpg"), Priority::Interactive);
+        stills.load(
+            &scheduler,
+            id,
+            fixture("photo_landscape.jpg"),
+            Priority::Interactive,
+        );
         stills.remove(&scheduler, id);
         run_all(&scheduler);
-        assert_eq!(stills.state(id), StillState::Unknown, "stale decode dropped");
-        stills.load(&scheduler, id, fixture("photo_landscape.jpg"), Priority::Interactive);
+        assert_eq!(
+            stills.state(id),
+            StillState::Unknown,
+            "stale decode dropped"
+        );
+        stills.load(
+            &scheduler,
+            id,
+            fixture("photo_landscape.jpg"),
+            Priority::Interactive,
+        );
         run_all(&scheduler);
         assert_eq!(stills.state(id), StillState::Ready);
         stills.remove(&scheduler, id);
