@@ -29,9 +29,11 @@ mod preview_worker;
 mod projects;
 mod projects_ui;
 mod reentry;
+mod retouch_run;
 mod retouch_view;
 mod session;
 mod settings;
+mod sweep;
 #[cfg(test)]
 mod test_support;
 mod text_gallery;

@@ -145,6 +145,14 @@ impl PreviewStills {
         st.loading.insert(id, handle.id);
     }
 
+    /// Drops the decoded picture and a failure mark of `id` (its pixels
+    /// changed); the next request decodes it again.
+    pub(crate) fn remove(&self, id: MediaId) {
+        let mut st = lock(&self.shared.state);
+        st.images.remove(&id);
+        st.failed.remove(&id);
+    }
+
     /// The still cannot be loaded (thumbnail failed or unavailable).
     pub(crate) fn mark_failed(&self, id: MediaId) {
         let mut st = lock(&self.shared.state);

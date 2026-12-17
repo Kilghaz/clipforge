@@ -951,6 +951,7 @@ impl EditorController {
         let mut i = self.inner.borrow_mut();
         i.music_gen.connect(keys, model_id, on_model);
         i.sweep_generated();
+        i.sweep_cleaned();
     }
 
     /// Settings > Music generation: the window to show the key state in,
@@ -1036,6 +1037,18 @@ impl Inner {
                 .is_some_and(|old| old.rotate != r.rotate)
             {
                 self.strip_thumbs.remove(&r.id);
+            }
+            // A new or cleared cleaned copy changes the picture itself: the
+            // library made new thumbnails, so drop the old still and strip
+            // thumbnail (#36).
+            if self
+                .project
+                .media
+                .get(&r.id)
+                .is_some_and(|old| old.cleaned != r.cleaned)
+            {
+                self.strip_thumbs.remove(&r.id);
+                self.preview.stills.remove(r.id);
             }
         }
         if !refs.is_empty() {

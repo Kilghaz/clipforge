@@ -20,6 +20,7 @@ use super::Inner;
 use crate::editor_view::media_ref_for;
 use crate::format;
 use crate::generate_view::{self, AddDecision, Plan, Status, TrackProbe};
+use crate::sweep::sweep_unknown;
 use crate::ui::{GenerateMusicWindow, GenerateState, GeneratedTrack, SettingsWindow, Shell};
 
 /// Generated tracks the library has not read after this long are given up.
@@ -178,23 +179,6 @@ fn drain_cancelled(runs: &mut Vec<Run>) {
 fn discard_files(result: &mut Vec<(PathBuf, u64)>) {
     let paths: Vec<PathBuf> = result.drain(..).map(|(p, _)| p).collect();
     clipforge_online::remove_files(&paths);
-}
-
-/// Deletes files in `dir` that `known` does not claim: tracks of a run
-/// that crashed or was never added. Subfolders are left alone.
-pub(super) fn sweep_unknown(dir: &std::path::Path, known: &dyn Fn(&std::path::Path) -> bool) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let stale: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && !known(p))
-        .collect();
-    if !stale.is_empty() {
-        info!(files = stale.len(), "removing unused generated music");
-        clipforge_online::remove_files(&stale);
-    }
 }
 
 impl Inner {
@@ -798,20 +782,5 @@ mod tests {
             .unwrap();
         drain_cancelled(&mut runs);
         assert!(runs.is_empty());
-    }
-
-    #[test]
-    fn sweep_deletes_only_unknown_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let known = track(dir.path(), "added.mp3");
-        let stale = track(dir.path(), "crashed.mp3");
-        std::fs::create_dir(dir.path().join("sub")).unwrap();
-        let keep = known.clone();
-        sweep_unknown(dir.path(), &move |p| p == keep);
-        assert!(known.exists());
-        assert!(!stale.exists());
-        assert!(dir.path().join("sub").exists());
-        // A missing folder is fine.
-        sweep_unknown(&dir.path().join("missing"), &|_| false);
     }
 }

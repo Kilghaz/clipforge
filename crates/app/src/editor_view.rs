@@ -668,18 +668,35 @@ pub(crate) fn adopt_library_fixes(
     changed
 }
 
-/// Media whose crop area differs between two media tables, with the area in
-/// `after` (None = removed). Only media present in `after` count. (The
-/// cleaned copy is written back by the removal runner, not here.)
+/// What undo or redo changed about one medium's library fixes. The outer
+/// `Some` means "differs"; the inner value is the one in `after`
+/// (None = removed).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FixChange {
+    pub(crate) id: MediaId,
+    pub(crate) crop: Option<Option<clipforge_core::CropArea>>,
+    pub(crate) cleaned: Option<Option<std::path::PathBuf>>,
+}
+
+/// Media whose crop area or cleaned copy differs between two media tables.
+/// Only media present in both count.
 #[must_use]
 pub(crate) fn fix_changes(
     before: &BTreeMap<MediaId, MediaRef>,
     after: &BTreeMap<MediaId, MediaRef>,
-) -> Vec<(MediaId, Option<clipforge_core::CropArea>)> {
+) -> Vec<FixChange> {
     after
         .iter()
-        .filter(|(id, r)| before.get(id).is_some_and(|b| b.crop != r.crop))
-        .map(|(id, r)| (*id, r.crop))
+        .filter_map(|(id, r)| {
+            let b = before.get(id)?;
+            let crop = (b.crop != r.crop).then_some(r.crop);
+            let cleaned = (b.cleaned != r.cleaned).then(|| r.cleaned.clone());
+            (crop.is_some() || cleaned.is_some()).then_some(FixChange {
+                id: *id,
+                crop,
+                cleaned,
+            })
+        })
         .collect()
 }
 
@@ -1299,14 +1316,30 @@ mod tests {
         after.get_mut(&b.id).unwrap().crop = Some(g);
         after.get_mut(&c.id).unwrap().crop = None;
         let mut got = fix_changes(&before, &after);
-        got.sort_by_key(|(id, _)| *id);
-        let mut want = vec![(a.id, Some(g)), (b.id, Some(g)), (c.id, None)];
-        want.sort_by_key(|(id, _)| *id);
+        got.sort_by_key(|c| c.id);
+        let fix = |id, crop| FixChange {
+            id,
+            crop: Some(crop),
+            cleaned: None,
+        };
+        let mut want = vec![fix(a.id, Some(g)), fix(b.id, Some(g)), fix(c.id, None)];
+        want.sort_by_key(|c| c.id);
         assert_eq!(got, want);
         assert!(fix_changes(&before, &before).is_empty());
         let mut turned = before.clone();
         turned.get_mut(&d.id).unwrap().rotate = clipforge_core::project::Quarter::Cw90;
         assert!(fix_changes(&before, &turned).is_empty(), "rotation alone");
+        let mut cleaned = before.clone();
+        let png = std::path::PathBuf::from("/cleaned/x.png");
+        cleaned.get_mut(&d.id).unwrap().cleaned = Some(png.clone());
+        assert_eq!(
+            fix_changes(&before, &cleaned),
+            [FixChange {
+                id: d.id,
+                crop: None,
+                cleaned: Some(Some(png)),
+            }]
+        );
     }
 
     #[test]
