@@ -126,7 +126,7 @@ fn the_rotate_knob_above_a_full_height_frame_can_be_grabbed() {
     s.on_transform_pointer(move |k, x, y, _| e.borrow_mut().push((k, x, y)));
     let o = overlay(&w);
     let p = o.absolute_position();
-    let at = LogicalPosition::new(p.x + o.size().width / 2.0, p.y - 12.0);
+    let at = LogicalPosition::new(p.x + o.size().width / 2.0, p.y + 6.0);
     w.window()
         .dispatch_event(WindowEvent::PointerMoved { position: at });
     w.window().dispatch_event(WindowEvent::PointerPressed {
@@ -173,4 +173,68 @@ fn return_and_up_down_reach_the_page_from_the_focused_strip() {
     assert_eq!(left.get(), 1, "Return leaves transform mode");
     press_key(&w, Key::Escape);
     assert_eq!(left.get(), 2, "Esc leaves transform mode");
+}
+
+/// Presses at `(dx, dy)` from the overlay's top-left and returns what reached Rust.
+fn press_at(w: &MainWindow, dx: f32, dy: f32) -> Vec<(i32, f32, f32)> {
+    let events = Rc::new(RefCell::new(Vec::<(i32, f32, f32)>::new()));
+    let e = Rc::clone(&events);
+    w.global::<EditorState>()
+        .on_transform_pointer(move |k, x, y, _| e.borrow_mut().push((k, x, y)));
+    let p = overlay(w).absolute_position();
+    let at = LogicalPosition::new(p.x + dx, p.y + dy);
+    w.window()
+        .dispatch_event(WindowEvent::PointerMoved { position: at });
+    w.window().dispatch_event(WindowEvent::PointerPressed {
+        position: at,
+        button: PointerEventButton::Left,
+    });
+    w.window().dispatch_event(WindowEvent::PointerReleased {
+        position: at,
+        button: PointerEventButton::Left,
+    });
+    let out = events.borrow().clone();
+    out
+}
+
+#[test]
+fn the_overlay_fills_the_panel_and_grabs_outside_the_frame() {
+    let w = transform_window();
+    let size = overlay(&w).size();
+    // In the margin, left of the frame, and in the panel corner: both are
+    // outside the frame box, both reach Rust as a press with fractions < 0.
+    for (dx, dy) in [(4.0, size.height / 2.0), (1.0, 1.0)] {
+        let ev = press_at(&w, dx, dy);
+        assert_eq!(ev.first().map(|e| e.0), Some(0), "({dx}, {dy}): {ev:?}");
+        assert!(ev[0].1 < 0.0, "left of the frame: {ev:?}");
+    }
+    let ev = press_at(&w, size.width - 1.0, size.height - 1.0);
+    assert!(
+        ev[0].1 > 1.0 && ev[0].2 > 1.0,
+        "beyond bottom right: {ev:?}"
+    );
+}
+
+#[test]
+fn monitor_zoom_shrinks_the_frame_box() {
+    let w = transform_window();
+    let size = overlay(&w).size();
+    let (cx, cy) = (size.width / 2.0, size.height / 2.0);
+    let full = press_at(&w, cx + 100.0, cy)[0].1;
+    w.global::<EditorState>().set_monitor_zoom(0.5);
+    let half = press_at(&w, cx + 100.0, cy)[0].1;
+    assert!(
+        (half - 2.0 * (full - 0.5) - 0.5).abs() < 0.01,
+        "{full} {half}"
+    );
+}
+
+#[test]
+fn without_transform_mode_the_overlay_does_not_exist() {
+    let w = window();
+    assert!(
+        ElementHandle::find_by_accessible_label(&w, OVERLAY)
+            .next()
+            .is_none()
+    );
 }

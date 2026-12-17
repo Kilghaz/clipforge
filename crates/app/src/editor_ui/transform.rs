@@ -14,6 +14,13 @@ use crate::ui::{EditorState, TransformPoint, TransformView};
 /// has to be to a handle.
 const HIT_TOLERANCE: f64 = 0.025;
 
+/// Hit tolerance in frame fractions at monitor zoom `zoom` (fraction of
+/// Fit, clamped to 0.1..=1.0): the picture is smaller on screen when the
+/// monitor is zoomed out, so the same pixels cover more of it.
+fn hit_tolerance(zoom: f32) -> f64 {
+    HIT_TOLERANCE / f64::from(zoom.clamp(0.1, 1.0))
+}
+
 /// A drag of the picture or one of its handles in progress. Nothing is in
 /// the project until release; the preview shows `current`.
 #[derive(Clone, Debug)]
@@ -96,7 +103,10 @@ impl Inner {
         let aspect = self.project.settings.aspect.ratio();
         let start = self.project.clips[index].transform;
         let g = transform_edit::geometry(start, base, aspect);
-        let Some(handle) = transform_edit::hit(&g, p, aspect, HIT_TOLERANCE) else {
+        let zoom = self
+            .state()
+            .map_or(1.0, |w| w.global::<EditorState>().get_monitor_zoom());
+        let Some(handle) = transform_edit::hit(&g, p, aspect, hit_tolerance(zoom)) else {
             return;
         };
         self.transform_drag = Some(TransformDrag {
@@ -217,11 +227,21 @@ impl Inner {
 
 #[cfg(test)]
 mod tests {
+    use super::{HIT_TOLERANCE, hit_tolerance};
     use clipforge_core::Ticks;
     use slint::{ComponentHandle, Model};
 
     use crate::test_support::{TestEnv, env};
     use crate::ui::EditorState;
+
+    #[test]
+    fn the_hit_tolerance_grows_when_the_monitor_is_zoomed_out() {
+        assert!((hit_tolerance(1.0) - HIT_TOLERANCE).abs() < 1e-9);
+        assert!((hit_tolerance(0.5) - 2.0 * HIT_TOLERANCE).abs() < 1e-9);
+        // Clamped to 0.1..=1.0.
+        assert!((hit_tolerance(0.01) - 10.0 * HIT_TOLERANCE).abs() < 1e-9);
+        assert!((hit_tolerance(3.0) - HIT_TOLERANCE).abs() < 1e-9);
+    }
 
     /// Editor with `names` on the timeline.
     fn setup(env: &TestEnv, names: &[&str]) -> crate::editor_ui::EditorController {

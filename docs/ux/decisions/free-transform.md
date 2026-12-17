@@ -41,6 +41,10 @@ photo clip is selected and "Transform" is on (monitor bar or inspector).
   change). The text overlay is beneath and does not react in this mode.
 - Leaving: Esc, Return, the toggle, starting playback, another selection,
   another project. Leaving during a drag drops the drag.
-- Hit tolerance 2.5 % of the frame height (about 8 px on the monitor). The
-  overlay's pointer area reaches 32 px above it so the round knob can be
-  grabbed when the frame fills the monitor's height.
+- Hit tolerance 2.5 % of the frame height (about 8 px on the monitor). At
+  monitor zoom z (fraction of Fit, 0.1..=1.0) it is divided by z, so it stays
+  about 8 px on screen.
+- The overlay takes pointer input on the whole monitor panel, so every drawn
+  handle (also beyond the frame, in the margin, or the rotate knob) can be
+  grabbed. Outline and handles are drawn beyond the frame edge. The monitor
+  never zooms on its own (#33).

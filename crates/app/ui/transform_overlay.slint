@@ -44,11 +44,17 @@ component SquareHandle inherits Path {
     Close {}
 }
 
-/// Transform handles over the monitor picture (#27). Sized like
-/// `TextOverlay`: the frame is the centred `frame-aspect` box inside it.
+/// Transform handles over the monitor picture (#27). Fills the whole preview
+/// panel, so handles that lie outside the frame (a zoomed picture, the rotate
+/// knob) can be grabbed in the margin and beyond. The frame is the centred
+/// `frame-aspect` box inside (panel - 2 * margin), times `monitor-zoom`.
 export component TransformOverlay inherits Rectangle {
     in property <TransformView> view;
     in property <float> frame-aspect: 16 / 9;
+    /// Fraction of Fit the monitor shows the frame at (0.1..=1.0).
+    in property <float> monitor-zoom: 1.0;
+    /// Space kept free around the frame at Fit.
+    in property <length> margin: Theme.space-l;
     /// Pointer in frame fractions. kind: 0 down, 1 move, 2 up.
     /// no-snap: Cmd (macOS) / Ctrl (elsewhere) held.
     callback pointer(/* kind */ int, /* x */ float, /* y */ float, /* no-snap */ bool);
@@ -59,7 +65,9 @@ export component TransformOverlay inherits Rectangle {
     /// Takes the keyboard focus (called when the mode turns on).
     public function focus-handles() { keys.focus(); }
 
-    property <length> pic-w: min(root.width, root.height * root.frame-aspect);
+    property <length> avail-w: max(0px, root.width - 2 * root.margin);
+    property <length> avail-h: max(0px, root.height - 2 * root.margin);
+    property <length> pic-w: min(root.avail-w, root.avail-h * root.frame-aspect) * root.monitor-zoom;
     property <length> pic-h: root.pic-w / root.frame-aspect;
     property <length> pic-x: (root.width - root.pic-w) / 2;
     property <length> pic-y: (root.height - root.pic-h) / 2;
@@ -70,7 +78,7 @@ export component TransformOverlay inherits Rectangle {
     accessible-description: @tr("Drag to move. Drag a corner to zoom, an edge to crop, the round handle to rotate. Arrow keys move it.");
 
     function report(kind: int) {
-        root.pointer(kind, (touch.mouse-x - root.pic-x) / root.pic-w, (touch.mouse-y + touch.y - root.pic-y) / root.pic-h, root.no-snap);
+        root.pointer(kind, (touch.mouse-x - root.pic-x) / root.pic-w, (touch.mouse-y - root.pic-y) / root.pic-h, root.no-snap);
     }
 
     keys := FocusScope {
@@ -95,12 +103,11 @@ export component TransformOverlay inherits Rectangle {
             }
         }
 
-        // Reaches 32 px above the overlay so the rotate knob, which sits
-        // above the picture, can be grabbed when the frame fills the height.
+        // The whole panel: every drawn handle can be grabbed, also outside
+        // the frame.
         touch := TouchArea {
-            y: -32px;
             width: root.width;
-            height: root.height + 32px;
+            height: root.height;
             pointer-event(e) => {
                 root.no-snap = Shell.macos ? e.modifiers.meta : e.modifiers.control;
                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {

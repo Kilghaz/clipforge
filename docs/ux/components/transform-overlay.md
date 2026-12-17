@@ -56,9 +56,13 @@ Gallery rows: "TransformOverlay: turned 12°, cropped, guides on; identity"
 
 ## Gaps
 
-Wiring (#27): the overlay sits above `TextOverlay` in the monitor with the same
-box, only while `EditorState.transform-mode` is on. It takes the focus when it
+Wiring (#27, #33): the overlay sits above `TextOverlay` in the monitor and
+fills the whole preview panel (hit area = whole panel in transform mode); the
+frame box is the centred frame inside (panel - 2 * `margin`) times
+`monitor-zoom`, and outline and handles are drawn beyond it (no clip). It
+exists only while `EditorState.transform-mode` is on. It takes the focus when it
 appears (`focus-handles()`); `leave()` turns the mode off and returns the focus
 to the timeline strip. The editor page repeats arrows, Esc and Return when
-the focus is elsewhere in the editor. The pointer area reaches 32 px above the
-overlay for the rotate knob.
+the focus is elsewhere in the editor. Pointer fractions stay relative to the
+frame box and may be below 0 or above 1. Rust widens the hit tolerance to
+`HIT_TOLERANCE / monitor-zoom`.

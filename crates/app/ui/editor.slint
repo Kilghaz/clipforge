@@ -126,6 +126,8 @@ export global EditorState {
     in-out property <bool> transform-available;
     /// #27: the monitor shows the transform handles.
     in-out property <bool> transform-mode;
+    /// Monitor zoom, fraction of Fit (0.1..=1.0).
+    in-out property <float> monitor-zoom: 1.0;
     /// #27: some selected photo clip has a free transform (Reset enabled).
     in-out property <bool> can-reset-transform;
     /// #27: values of the one selected photo clip, as typed text:
@@ -922,6 +924,8 @@ component TextHandle inherits Rectangle {
 /// width) and corner handles (size), centre snap guides and the inline
 /// editor. Laid over the picture rectangle.
 export component TextOverlay inherits Rectangle {
+    /// Fraction of Fit the monitor shows the frame at (bound by the preview).
+    in property <float> monitor-zoom: 1.0;
     /// The picture's size in the overlay (image-fit contain).
     property <length> pic-w: min(root.width, root.height * EditorState.frame-aspect);
     property <length> pic-h: root.pic-w / EditorState.frame-aspect;
@@ -2810,10 +2814,11 @@ export component EditorPage inherits Rectangle {
                     }
                     // #27 transform handles; takes all pointer input while on.
                     if EditorState.transform-mode : transform-overlay := TransformOverlay {
-                        width: parent.width - 2 * Theme.space-l;
-                        height: parent.height - 2 * Theme.space-l;
-                        x: Theme.space-l;
-                        y: Theme.space-l;
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        monitor-zoom: EditorState.monitor-zoom;
                         view: EditorState.transform-view;
                         frame-aspect: EditorState.frame-aspect;
                         pointer(k, x, y, n) => { EditorState.transform-pointer(k, x, y, n); }

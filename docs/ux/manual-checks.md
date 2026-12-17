@@ -681,6 +681,7 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 - [ ] Drag the picture, each corner (zoom), each edge (crop) and the round knob (turn): the monitor follows live, one Undo reverts the whole drag.
 - [ ] Snapping: the picture centre snaps to the frame centre (guide line), its edges to the frame edges, the angle to 0/90/180 degrees; with Cmd (macOS) / Ctrl (Windows) held there is no snapping.
 - [ ] Arrow keys nudge, Shift+arrows move further; each key press is one undo step.
+- [ ] Handles outside the frame can be dragged: zoom a photo to 300 %, then grab a corner, an edge handle and the rotate knob where they lie outside the frame (in the margin and near the panel edge); the monitor does not zoom by itself.
 - [ ] Esc and Return leave transform mode, as do Play, selecting another clip and opening another project; a click beside the picture does nothing.
 - [ ] One undo step each for a drag, a nudge, a typed inspector value and Reset.
 - [ ] The monitor, the timeline card and an exported file show the same picture (Contain and Cover, with Rotate 90 degrees, with Ken Burns).
