@@ -381,30 +381,6 @@ impl Catalogue {
         Ok(())
     }
 
-    /// Sets (or with `None` removes) the focus point of items.
-    pub fn set_focus(
-        &mut self,
-        ids: &[MediaId],
-        focus: Option<clipforge_core::Focus>,
-    ) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
-        let f = focus.map(clipforge_core::Focus::clamped);
-        for id in ids {
-            tx.execute(
-                "UPDATE media SET focus_x = ?2, focus_y = ?3, focus_rx = ?4, focus_ry = ?5 WHERE id = ?1",
-                params![
-                    id.to_string(),
-                    f.map(|f| f.x),
-                    f.map(|f| f.y),
-                    f.map(|f| f.rx),
-                    f.map(|f| f.ry)
-                ],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
-    }
-
     /// Sets (or with `None` removes) the crop area of items.
     pub fn set_crop(
         &mut self,
@@ -861,24 +837,6 @@ mod tests {
     }
 
     #[test]
-    fn focus_points_are_stored_per_item_and_can_be_removed() {
-        let mut cat = Catalogue::open_in_memory().unwrap();
-        let (a, b) = (add(&mut cat, "a", 1), add(&mut cat, "b", 2));
-        assert_eq!(cat.get(a).unwrap().organise.focus, None);
-        let f = clipforge_core::Focus {
-            x: 1_234,
-            y: 9_000,
-            rx: 700,
-            ry: 3_000,
-        };
-        cat.set_focus(&[a], Some(f)).unwrap();
-        assert_eq!(cat.get(a).unwrap().organise.focus, Some(f));
-        assert_eq!(cat.get(b).unwrap().organise.focus, None, "only the item");
-        cat.set_focus(&[a], None).unwrap();
-        assert_eq!(cat.get(a).unwrap().organise.focus, None);
-    }
-
-    #[test]
     fn excluded_ids_are_left_out() {
         let mut cat = Catalogue::open_in_memory().unwrap();
         let (a, b, c) = (
@@ -1017,22 +975,21 @@ mod tests {
         };
         let a = by_name("a.jpg");
         assert_eq!(a.crop, around(4000.0, 3000.0, 16.0 / 9.0));
-        assert_eq!(a.focus, None);
         let b = by_name("b.jpg");
         assert_eq!(b.crop, around(4000.0, 3000.0, 9.0 / 16.0));
         assert_ne!(a.crop, b.crop);
         let c = by_name("c.jpg");
-        assert_eq!((c.crop, c.focus, c.cleaned), (None, None, None));
+        assert_eq!((c.crop, c.cleaned), (None, None));
         // File turned by 90 degrees: the picture is shown as 3000 x 4000.
         let d = by_name("d.jpg");
         assert_eq!(d.crop, around(3000.0, 4000.0, 16.0 / 9.0));
         assert_ne!(d.crop, a.crop);
         let e = by_name("e.jpg");
         assert_eq!(e.crop, around(3000.0, 4000.0, 9.0 / 16.0));
-        // No size, a video or a zero size: no crop, and the focus is dropped.
+        // No size, a video or a zero size: no crop.
         for n in ["f.jpg", "g.mov", "h.jpg"] {
             let o = by_name(n);
-            assert_eq!((o.crop, o.focus), (None, None), "{n}");
+            assert_eq!(o.crop, None, "{n}");
         }
     }
 

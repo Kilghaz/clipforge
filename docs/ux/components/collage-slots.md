@@ -23,7 +23,7 @@ Gallery rows: two `CollageSlots` (3 pictures with a video badge and a missing th
 | Element | Reference says | Ours | Status | Evidence |
 |---|---|---|---|---|
 | canvas | NN/G DM: continuous representation of the object | `Rectangle` the width of the inspector column (264 px), height = width / project aspect, `radius-m`, collage background colour, cells at the layout's fractions | ✅ | gallery row; `editor.slint` `CollageSlots` |
-| slot cell | Fluent GridView item, image as focal point | assigned photo / video thumbnail showing the section the view model computed (`crop`: focus point, framing, rotation; source clip in thumbnail pixels, placed and turned about its centre, clipped by the cell); no crop set = `image-fit: cover`. The 90/270 turn is drawn by `transform-rotation` and is not visible in the software-rendered screenshots (the app uses femtovg). | ✅ | gallery row (cropped, turned 90 degrees) |
+| slot cell | Fluent GridView item, image as focal point | assigned photo / video thumbnail showing the section the view model computed (`crop`: crop area, framing, rotation; source clip in thumbnail pixels, placed and turned about its centre, clipped by the cell); no crop set = `image-fit: cover`. The 90/270 turn is drawn by `transform-rotation` and is not visible in the software-rendered screenshots (the app uses femtovg). | ✅ | gallery row (cropped, turned 90 degrees) |
 | slot number badge | — (ours) | caption-size number on `badge-backdrop`, top left, 16 px high | ✅ | gallery row |
 | video badge | — (ours) | video icon on `badge-backdrop`, top right, video cells only | ✅ | gallery row (second picture) |
 | grab handle / signifier | NN/G: handle icon or cursor change signals draggability | no handle; whole cell is the drag source; hover tint and pointer cursor | ✅ | `cell-touch` |
@@ -37,7 +37,7 @@ Gallery rows: two `CollageSlots` (3 pictures with a video badge and a missing th
 | settle animation | NN/G: ~100 ms move towards the new location | none, cells re-render at once | ❌ | Gaps |
 | remove button per cell | NN/G: no hidden actions | 24 px × (quiet `IconButton` on the badge backdrop), top right, always visible; tooltip "Remove from collage", accessible "Remove picture {n} from the collage" | ✅ | gallery row, `collage_cells_swap_on_two_clicks_and_on_a_drag` |
 | drop target for library items | Spectrum DropZone: highlight while an acceptable drag is over it | `drop-hover`: accent 2 px border + drop tint over the canvas; the drag ghost turns accent | ✅ | gallery row, scene `collage-empty` |
-| picture menu | Fluent context menu; NN/G: same labels as the library | native `ContextMenuArea` (inspector only, `menu-enabled`): Focus point… (disabled for videos), Rotate left, Rotate right, Tags (check items, New tag…), Show in library, Show in folder, Remove from collage; acts on that picture only | ✅ | `a_right_click_on_a_collage_picture_focuses_it_and_asks_for_its_menu` |
+| picture menu | Fluent context menu; NN/G: same labels as the library | native `ContextMenuArea` (inspector only, `menu-enabled`): Crop area… (disabled for videos), Rotate left, Rotate right, Tags (check items, New tag…), Show in library, Show in folder, Remove from collage; acts on that picture only | ✅ | `a_right_click_on_a_collage_picture_focuses_it_and_asks_for_its_menu` |
 | empty state | Primer empty states | 1 px border, collage icon, "Drop photos or videos here", the caption names the context menu path | ✅ | scene `collage-empty`, gallery row |
 
 ## States

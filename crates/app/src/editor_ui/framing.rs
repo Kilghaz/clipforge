@@ -1,5 +1,5 @@
-//! Framing (focus point) entry points of the editor, #26: the clip menu and
-//! the inspector open the focus point window of a single photo clip.
+//! Framing (crop area) entry points of the editor, #26: the clip menu and
+//! the inspector open the crop area window of a single photo clip.
 //! Part of `editor_ui`; works on the same `Inner` state.
 
 use clipforge_core::{ClipSource, Command, MediaId, Transform};
@@ -16,27 +16,27 @@ impl Inner {
         matches!(clip.source, ClipSource::Photo { .. }).then_some(clip.media)
     }
 
-    /// Clip menu "Focus point…": the clicked clip, whatever is selected.
-    pub(super) fn focus_menu_clip(&self) {
+    /// Clip menu "Crop area…": the clicked clip, whatever is selected.
+    pub(super) fn crop_menu_clip(&self) {
         let Some(w) = self.state() else { return };
         let index = w.global::<EditorState>().get_menu_clip_index();
         let Some(id) = usize::try_from(index).ok().and_then(|i| self.photo_of(i)) else {
             return;
         };
-        self.open_focus_for(id);
+        self.open_crop_for(id);
     }
 
-    /// Inspector "Focus point…": the one selected photo clip.
-    pub(super) fn focus_selected_clip(&self) {
+    /// Inspector "Crop area…": the one selected photo clip.
+    pub(super) fn crop_selected_clip(&self) {
         let Some(id) = self.single_selected_photo() else {
             return;
         };
-        self.open_focus_for(id);
+        self.open_crop_for(id);
     }
 
     /// Menu state for the clip at `index` (the clicked one, not the
     /// selection): (single photo or video clip, and it is a photo).
-    pub(super) fn menu_clip_focus(&self, index: i32) -> (bool, bool) {
+    pub(super) fn menu_clip_crop(&self, index: i32) -> (bool, bool) {
         let clip = usize::try_from(index)
             .ok()
             .and_then(|i| self.project.clips.get(i));
@@ -50,12 +50,12 @@ impl Inner {
         }
     }
 
-    /// Shows or hides the inspector's "Focus point…" button and writes the
+    /// Shows or hides the inspector's "Crop area…" button and writes the
     /// transform state (#27).
     pub(super) fn sync_framing(&self) {
         let Some(w) = self.state() else { return };
         let s = w.global::<EditorState>();
-        s.set_can_focus_single(
+        s.set_can_crop_single(
             self.single_selected_photo()
                 .is_some_and(|id| self.in_library(id)),
         );
@@ -155,7 +155,7 @@ impl Inner {
     }
 
     /// Reset: the free transform of every selected photo clip goes, fit and
-    /// focus point stay. One undo step.
+    /// crop area stay. One undo step.
     pub(super) fn reset_transform(&mut self) {
         let targets = self.targets();
         let entries: Vec<(usize, Transform)> = editor_view::photo_targets(&self.project, &targets)
@@ -180,16 +180,16 @@ impl Inner {
 
     /// The photo is in this computer's library catalogue (a project opened
     /// on another computer may use photos the library does not know); the
-    /// focus point window needs the catalogue entry.
+    /// crop area window needs the catalogue entry.
     fn in_library(&self, id: MediaId) -> bool {
         self.library.catalogue().get(id).is_ok()
     }
 
-    fn open_focus_for(&self, id: MediaId) {
+    fn open_crop_for(&self, id: MediaId) {
         if !self.in_library(id) {
             return;
         }
-        if let Some(open) = &self.open_focus {
+        if let Some(open) = &self.open_crop {
             open(id);
         }
     }
@@ -219,7 +219,7 @@ mod tests {
         let c = env.editor();
         let opened = Rc::new(RefCell::new(Vec::new()));
         let o = Rc::clone(&opened);
-        c.connect_open_focus(Rc::new(move |id| o.borrow_mut().push(id)));
+        c.connect_open_crop(Rc::new(move |id| o.borrow_mut().push(id)));
         c.add_media_handle()(ids.clone());
         env.run_jobs();
         (c, ids, opened)
@@ -239,26 +239,26 @@ mod tests {
     }
 
     #[test]
-    fn clip_menu_offers_focus_for_a_single_photo() {
+    fn clip_menu_offers_crop_for_a_single_photo() {
         let e = env();
         let (c, _, _) = setup(&e, &["photo_landscape.jpg"]);
         c.inner.borrow_mut().clip_context(0);
         assert!(state(&e).get_menu_clip_single_media());
-        assert!(state(&e).get_menu_clip_can_focus());
+        assert!(state(&e).get_menu_clip_can_crop());
     }
 
     #[test]
-    fn clip_menu_shows_focus_disabled_for_a_video() {
+    fn clip_menu_shows_crop_disabled_for_a_video() {
         let e = env();
         let (c, _, _) = setup(&e, &["photo_landscape.jpg"]);
         make_video(&mut c.inner.borrow_mut(), 0);
         c.inner.borrow_mut().clip_context(0);
         assert!(state(&e).get_menu_clip_single_media());
-        assert!(!state(&e).get_menu_clip_can_focus());
+        assert!(!state(&e).get_menu_clip_can_crop());
     }
 
     #[test]
-    fn focus_is_disabled_for_a_photo_missing_from_the_library() {
+    fn crop_is_disabled_for_a_photo_missing_from_the_library() {
         let e = env();
         let (c, _, opened) = setup(&e, &["photo_landscape.jpg"]);
         let mut i = c.inner.borrow_mut();
@@ -269,18 +269,18 @@ mod tests {
         i.project.clips[0].media = foreign;
         i.clip_context(0);
         assert!(state(&e).get_menu_clip_single_media());
-        assert!(!state(&e).get_menu_clip_can_focus());
+        assert!(!state(&e).get_menu_clip_can_crop());
         let clips = i.project.clips.clone();
         i.selection.click(&clips, 0, false, false);
         i.sync_framing();
-        assert!(!state(&e).get_can_focus_single());
-        i.focus_selected_clip();
-        i.focus_menu_clip();
+        assert!(!state(&e).get_can_crop_single());
+        i.crop_selected_clip();
+        i.crop_menu_clip();
         assert!(opened.borrow().is_empty());
     }
 
     #[test]
-    fn clip_menu_hides_focus_for_collages_and_titles() {
+    fn clip_menu_hides_crop_for_collages_and_titles() {
         let e = env();
         let (c, ids, _) = setup(&e, &["photo_landscape.jpg"]);
         {
@@ -304,14 +304,14 @@ mod tests {
                 .borrow_mut()
                 .clip_context(i32::try_from(idx).unwrap());
             assert_eq!(state(&e).get_menu_clip_single_media(), *photo, "clip {idx}");
-            assert_eq!(state(&e).get_menu_clip_can_focus(), *photo, "clip {idx}");
+            assert_eq!(state(&e).get_menu_clip_can_crop(), *photo, "clip {idx}");
         }
         c.inner.borrow_mut().clip_context(-1);
         assert!(!state(&e).get_menu_clip_single_media());
     }
 
     #[test]
-    fn menu_focus_opens_the_clicked_clip_not_the_selection() {
+    fn menu_crop_opens_the_clicked_clip_not_the_selection() {
         let e = env();
         let (c, ids, opened) = setup(&e, &["photo_landscape.jpg", "photo_portrait.png"]);
         let mut i = c.inner.borrow_mut();
@@ -321,12 +321,12 @@ mod tests {
         assert_eq!(i.selection.ids.len(), 2);
         i.clip_context(0);
         assert_eq!(i.selection.ids.len(), 2, "the selection is kept");
-        i.focus_menu_clip();
+        i.crop_menu_clip();
         assert_eq!(*opened.borrow(), vec![ids[0]]);
     }
 
     #[test]
-    fn inspector_focus_button_needs_exactly_one_photo() {
+    fn inspector_crop_button_needs_exactly_one_photo() {
         let e = env();
         let (c, _, _) = setup(
             &e,
@@ -341,31 +341,31 @@ mod tests {
         let clips = i.project.clips.clone();
         i.selection.clear();
         i.sync_framing();
-        assert!(!state(&e).get_can_focus_single(), "nothing selected");
+        assert!(!state(&e).get_can_crop_single(), "nothing selected");
         i.selection.click(&clips, 0, false, false);
         i.sync_framing();
-        assert!(state(&e).get_can_focus_single(), "one photo");
+        assert!(state(&e).get_can_crop_single(), "one photo");
         i.selection.click(&clips, 1, false, true);
         i.sync_framing();
-        assert!(!state(&e).get_can_focus_single(), "two photos");
+        assert!(!state(&e).get_can_crop_single(), "two photos");
         i.selection.click(&clips, 2, false, false);
         i.sync_framing();
-        assert!(!state(&e).get_can_focus_single(), "a video");
+        assert!(!state(&e).get_can_crop_single(), "a video");
     }
 
     #[test]
-    fn inspector_focus_opens_the_selected_photo() {
+    fn inspector_crop_opens_the_selected_photo() {
         let e = env();
         let (c, ids, opened) = setup(&e, &["photo_landscape.jpg", "photo_portrait.png"]);
         let mut i = c.inner.borrow_mut();
         let clips = i.project.clips.clone();
         i.selection.click(&clips, 1, false, false);
-        i.focus_selected_clip();
+        i.crop_selected_clip();
         assert_eq!(*opened.borrow(), vec![ids[1]]);
     }
 
     #[test]
-    fn fit_inside_stays_after_opening_focus() {
+    fn fit_inside_stays_after_opening_the_crop_area() {
         let e = env();
         let (c, _, opened) = setup(&e, &["photo_landscape.jpg"]);
         let mut i = c.inner.borrow_mut();
@@ -375,7 +375,7 @@ mod tests {
             indices: vec![0],
             fit: clipforge_core::Fit::Contain,
         });
-        i.focus_selected_clip();
+        i.crop_selected_clip();
         assert_eq!(opened.borrow().len(), 1);
         assert_eq!(i.project.clips[0].fit, clipforge_core::Fit::Contain);
     }
@@ -476,7 +476,7 @@ mod tests {
     }
 
     #[test]
-    fn reset_keeps_fit_and_focus() {
+    fn reset_keeps_fit_and_crop() {
         let e = env();
         let (c, _, _) = setup(&e, &["photo_landscape.jpg"]);
         let mut i = c.inner.borrow_mut();
@@ -487,12 +487,12 @@ mod tests {
             fit: clipforge_core::Fit::Contain,
         });
         let media = i.project.clips[0].media;
-        let focus = i.project.media.get(&media).map(|m| m.focus);
+        let crop = i.project.media.get(&media).map(|m| m.crop);
         i.transform_typed(0, "200");
         i.reset_transform();
         assert!(i.project.clips[0].transform.is_identity());
         assert_eq!(i.project.clips[0].fit, clipforge_core::Fit::Contain);
-        assert_eq!(i.project.media.get(&media).map(|m| m.focus), focus);
+        assert_eq!(i.project.media.get(&media).map(|m| m.crop), crop);
     }
 
     #[test]

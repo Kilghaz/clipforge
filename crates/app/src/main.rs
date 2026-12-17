@@ -323,8 +323,8 @@ fn main() -> Result<()> {
     library_controller.connect_show_in_timeline(editor_controller.show_in_timeline_handle());
     editor_controller.connect_picture_menu(library_controller.picture_menu_handle());
     library_controller.connect_frame_aspect(editor_controller.frame_aspect_handle());
-    editor_controller.connect_open_focus(library_controller.open_focus_handle());
-    editor_controller.connect_focus_restored(library_controller.focus_restored_handle());
+    editor_controller.connect_open_crop(library_controller.open_crop_handle());
+    editor_controller.connect_fixes_restored(library_controller.fixes_restored_handle());
     library_controller.connect_collage(
         editor_controller.add_as_collage_handle(),
         editor_controller.add_to_collage_handle(),

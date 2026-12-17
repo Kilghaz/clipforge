@@ -5,7 +5,7 @@
 use clipforge_library::TagId;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::crop::can_set_focus;
+use super::crop::can_set_crop;
 use super::{Inner, tag_int};
 use crate::library_view;
 use crate::ui::{LibraryState, Shell, TagView};
@@ -17,7 +17,7 @@ impl Inner {
         let Some(w) = self.state() else { return };
         let record = self.library.catalogue().get(id).ok();
         let s = w.global::<LibraryState>();
-        s.set_picture_can_focus(record.as_ref().is_some_and(can_set_focus));
+        s.set_picture_can_crop(record.as_ref().is_some_and(can_set_crop));
         let own: &[TagId] = record.as_ref().map_or(&[], |r| r.organise.tags.as_slice());
         let views: Vec<TagView> = self
             .tags
@@ -40,9 +40,9 @@ impl Inner {
         self.library.catalogue().get(id).ok().map(|_| id)
     }
 
-    pub(super) fn picture_open_focus(&mut self) {
+    pub(super) fn picture_open_crop(&mut self) {
         if let Some(id) = self.picture_alive() {
-            self.open_focus_for(id);
+            self.open_crop_for(id);
         }
     }
 

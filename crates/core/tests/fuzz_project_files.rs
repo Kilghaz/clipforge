@@ -9,8 +9,8 @@ use clipforge_core::music::{MusicEnvelope, song_spans, sound_intervals};
 use clipforge_core::project::TitleBackground;
 use clipforge_core::timeline::{frame_at, opening_overlap, placements, total_duration};
 use clipforge_core::{
-    Clip, Command, Crop, CropArea, Focus, MediaId, MediaRef, Motion, Music, Project, RefKind,
-    Resolution, Song, TextItem, Ticks, Transform, Transition, TransitionKind,
+    Clip, Command, Crop, CropArea, MediaId, MediaRef, Motion, Music, Project, RefKind, Resolution,
+    Song, TextItem, Ticks, Transform, Transition, TransitionKind,
 };
 use proptest::prelude::*;
 use serde_json::Value;
@@ -31,12 +31,6 @@ fn media(kind: RefKind, duration: Option<Ticks>) -> MediaRef {
 fn rich_project() -> Project {
     let mut p = Project::new();
     let mut photo = media(RefKind::Photo, None);
-    photo.focus = Some(Focus {
-        x: 5_000,
-        y: 5_000,
-        rx: 1_500,
-        ry: 1_500,
-    });
     photo.cleaned = Some("/m/file.cleaned.png".into());
     let mut cropped = media(RefKind::Photo, None);
     cropped.crop = Some(CropArea {

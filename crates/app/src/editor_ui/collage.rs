@@ -30,7 +30,7 @@ impl Inner {
     }
 
     /// The cells of a collage as the UI draws them: fractions of the frame
-    /// with each cell's timeline thumbnail, cropped around the picture's focus
+    /// with each cell's timeline thumbnail, cropped to the picture's crop area
     /// at the cell's on-screen `shape` and turned like the monitor does.
     pub(super) fn collage_cells(
         &mut self,

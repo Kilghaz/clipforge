@@ -1,12 +1,12 @@
 # Architecture (living document)
 
-Redrawn from the code after each milestone. Last update: collages and focus points (after M8).
+Redrawn from the code after each milestone. Last update: crop areas replace focus points (v0.5, ADR-0022).
 
 ## Crates
 
 | Crate | Purpose | Key types today |
 |---|---|---|
-| `clipforge-core` | Model, commands, undo, time | `Project`, `Clip` (photo / video / colour card / collage), `Collage` (`CollageLayout`, `CollageSpacing`, `CellFraming`, `arrange`), `Focus` (`crop_window`), `TextItem` (text track), `text_preset` (gallery blocks), `TransitionKind`, `Motion`, `Music` (`Song`, `song_spans`, `MusicEnvelope`), `Command`, `History` (with merge groups), `shuffle`, `timeline::{placements, frame_at, opening_overlap, entry_overlap}`, `Ticks`, `FrameRate` |
+| `clipforge-core` | Model, commands, undo, time | `Project`, `Clip` (photo / video / colour card / collage), `Collage` (`CollageLayout`, `CollageSpacing`, `CellFraming`, `arrange`), `CropArea` (`crop_window`), `TextItem` (text track), `text_preset` (gallery blocks), `TransitionKind`, `Motion`, `Music` (`Song`, `song_spans`, `MusicEnvelope`), `Command`, `History` (with merge groups), `shuffle`, `timeline::{placements, frame_at, opening_overlap, entry_overlap}`, `Ticks`, `FrameRate` |
 | `clipforge-media` | Probing, stills, streaming decode | `MediaInfo`, `Prober`, `StillDecoder`, `ImageBackend`, `FfmpegCli` (+`frame_at`), `VideoReader`, `AudioReader`, `Backends` |
 | `clipforge-library` | Catalogue, cache, import jobs | `Catalogue`, `Query`, `MediaRecord`, `ThumbCache`, `Library`, `LibraryEvent` |
 | `clipforge-render` | GPU compositor (wgpu) with CPU fallback (ADR-0010), caption text | `FrameRenderer` (`render`, `render_hlg`), `best_renderer`, `GpuCompositor`, `colour` (transfer functions, tone map), `Frame16`, `Compositor`, `text::TextRenderer`, `text_motion::{text_draw, TextDraw}`, `draw::draw`, `transition::apply`, `Frame`, `SourceProvider`, `layout::{place, picture_rect, cell_rect}`, `RenderQuality` |
@@ -16,7 +16,7 @@ Redrawn from the code after each milestone. Last update: collages and focus poin
 | `clipforge-i18n` | Languages | `Language`, `LanguagePreference` |
 | `clipforge-online` | Network services (ADR-0019): ElevenLabs Music with the user's own key | `Client` (`compose`), `Transport` / `HttpTransport` (blocking ureq + rustls), `MusicError`, `Model`, `track_lengths`, `generate` (job body: tracks in order, cancel + cleanup) |
 | `clipforge-retouch` | Object removal (ADR-0024): padded crop around the mask, model at its own size, feathered blend only inside the mask, so unmasked pixels stay bit-identical. IO-light: only lossless PNG writing | `remove`, `Inpainter`, `Picture`, `Mask`, `RetouchError`, `write_png`, `model_path`, `load_model`, `testing::FlatInpainter` |
-| `clipforge-app` | Slint UI | `MainWindow` (library panel + editor), tool windows (`SettingsWindow`, `ExportWindow`, `GenerateMusicWindow`, `ProjectSettingsWindow`, `ProjectsWindow`, `FocusWindow`, `AboutWindow`), `LibraryState`/`EditorState`/`Shell` (Slint globals), `LibraryController`, `EditorController`, `Player` (frame fetchers + cpal audio), `editor_view`/`library_view`/`generate_view` (pure), `SettingsStore` |
+| `clipforge-app` | Slint UI | `MainWindow` (library panel + editor), tool windows (`SettingsWindow`, `ExportWindow`, `GenerateMusicWindow`, `ProjectSettingsWindow`, `ProjectsWindow`, `CropAreaWindow`, `AboutWindow`), `LibraryState`/`EditorState`/`Shell` (Slint globals), `LibraryController`, `EditorController`, `Player` (frame fetchers + cpal audio), `editor_view`/`library_view`/`generate_view` (pure), `SettingsStore` |
 | `xtask` | Dev tasks | `check-deps`, `fixtures`, `icons` |
 
 ### App layout
@@ -29,8 +29,8 @@ window.
 |---|---|
 | `editor_ui` | the controller, commands and sync; `gestures` (trim, transition drag, clip press / drag), `texts`, `gallery` (text block gallery: tile pictures, add, drag, apply), `music_titles`, `collage`, `files` (projects, autosave, project settings window), `export` (export window and job), `generate` (Generate music window, ElevenLabs job, preview, Add / Discard) |
 | `editor_view` | timeline geometry, selection, media references; `collage` (make, fill, split, cell geometry) |
-| `library_ui` | the controller, grid sync and library events; `selection` (keyboard, marquee, drag and drop), `organise` (folders, tags, fixes), `focus` (focus point window) |
-| `library_view` | grid geometry, navigation, focus point geometry |
+| `library_ui` | the controller, grid sync and library events; `selection` (keyboard, marquee, drag and drop), `organise` (folders, tags, fixes), `crop` (crop area window) |
+| `library_view` | grid geometry, navigation, crop area geometry |
 | `text_gallery` | pure gallery logic (block → text, drop target, restyle targets, preview loop); `tiles` (tile pictures on a worker thread) |
 
 ## Dependency graph
@@ -161,7 +161,7 @@ browser (`projects_ui`) lists `ProjectStore::list` summaries cached in
 `projects/index.json` by file mtime. `projects::startup` decides between
 reopening the session's project and showing the browser.
 
-## Collages and focus points (ADR-0015)
+## Collages and crop areas (ADR-0022, ADR-0023)
 
 ```
 ClipSource::Collage { duration, collage: Collage { layout, slots, background, spacing } }
@@ -172,13 +172,13 @@ ClipSource::Collage { duration, collage: Collage { layout, slots, background, sp
    make / split (app editor_view)  Batch[RemoveClips, InsertClips]; Collage::arrange picks
                                    the layout and order that crop least
 render: Collage::rects(w, h) ─► per cell: source (photo or video frame at local time,
-        from 0) turned by the media fix ─► layout::cell_rect(focus) ─► draw_in / scissored quad
+        from 0) turned by the media fix ─► layout::frame_placement(crop area) ─► draw_in / scissored quad
         on the collage background; frames with a video cell are never reused in export
-MediaRef.focus ◄─ library media.focus_* (schema v3) via the fix hook (UpdateMedia)
-   focus::crop_window: cell-shaped window centred on the focus, slid inside the picture,
-   grown until the ellipse fits (background beside the picture); also "Fill frame"
+MediaRef.crop ◄─ library media.crop_* (schema v4) via the fix hook (UpdateMedia)
+   crop::crop_window: the smallest cell-shaped window that contains the crop area, centred on
+   it, slid inside the picture (background beside the picture if it is larger); also "Fill frame"
 app: CollageLayoutPicker, CollageSlots (inspector, library drop target via
-     EditorState.collage-drop-rect), FocusWindow (library; kept above the main window)
+     EditorState.collage-drop-rect), CropAreaWindow (library; kept above the main window)
 0–6 pictures (ADR-0016): Add collage = empty collage; add / remove keep the order and
      re-pick the layout (Collage::best_layout); layouts One and Empty
 ```
@@ -186,11 +186,11 @@ app: CollageLayoutPicker, CollageSlots (inspector, library drop target via
 The picture menu of a cell (inspector and timeline submenu) is bridged:
 the editor finds the cell and calls the hook that
 `LibraryController::picture_menu_handle` returns, which prepares the
-library's focus, rotate, tag and reveal items for that one picture.
+library's crop area, rotate, tag and reveal items for that one picture.
 
 A project that is opened (or resumed) takes the library's current fixes
 of its media (`editor_view::adopt_library_fixes`: capture date, rotation,
-focus point), so a focus set while another project was open applies
+crop area), so a crop area set while another project was open applies
 everywhere. Videos in a collage are silent: the audio mixer only mixes
 `ClipSource::Video`. Export keeps `sources::reader_limit` readers and
 stills (the two busiest neighbouring clips).
@@ -209,7 +209,7 @@ rotation) and `with_camera` puts the Ken Burns camera on top. The CPU
 compositor (`render::draw::draw_placed`), the GPU compositor (quad with uv and
 rotation), the timeline card and the monitor overlay all use it. Clips without
 a transform keep the old rectangle path unchanged. A transformed clip skips
-the Fill-frame focus clamp, so black may show.
+the Fill-frame crop-area clamp, so black may show.
 
 Monitor transform mode: the maths is the view model
 `editor_view::transform_edit` (unit-tested without a window), the wiring is
@@ -230,14 +230,14 @@ in the same undo step, by `compact_lanes`; projects compact on load.
 
 The inspector acts on the selection only: with nothing selected it shows
 an empty state and changes nothing. Tool windows (export, project settings,
-focus point) stay above the main window (`window_chrome::keep_above_main`),
+crop area) stay above the main window (`window_chrome::keep_above_main`),
 close on Esc / Cmd/Ctrl+W after applying what was typed, and are released
 when they close. Quitting with a running export asks first.
 
 ## Data at rest
 
 - Settings: `<config>/settings.json` (atomic write).
-- Library: `<data>/library.sqlite` (WAL, FTS5 trigram index on names; schema v3 adds focus points).
+- Library: `<data>/library.sqlite` (WAL, FTS5 trigram index on names; schema v3 adds focus points, v4 turns them into crop areas).
 - Cache: `<cache>/thumbs/<hh>/<fingerprint>/{256,640,1280}.jpg`; proxies from M3.
 - Project: single JSON file (`*.clipforge.json`) chosen by the user; unused media refs are pruned on save.
 - Autosave: `<data>/autosave.clipforge.json`, restored on start.

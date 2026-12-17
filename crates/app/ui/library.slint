@@ -95,8 +95,8 @@ export struct InspectorInfo {
     tags: [TagChip],
     captured-edited: bool,
     rotation-edited: bool,
-    /// A photo with a focus point (ADR-0015).
-    focus-set: bool,
+    /// A photo with a crop area (ADR-0015).
+    crop-set: bool,
     /// The capture time for the date and time pickers.
     date: Date,
     time: Time,
@@ -105,9 +105,9 @@ export struct InspectorInfo {
 /// All library screen state, owned and driven by Rust.
 export global LibraryState {
     /// Context menu: exactly one photo selected / 2–6 photos or videos.
-    in-out property <bool> menu-can-focus;
+    in-out property <bool> menu-can-crop;
     in-out property <bool> menu-can-collage;
-    callback open-focus();
+    callback open-crop();
     callback add-selection-as-collage();
     /// Free cells of the collage selected in the editor (-1: none selected).
     in-out property <int> collage-room: -1;
@@ -264,9 +264,9 @@ export global LibraryState {
     // Picture menu for one picture outside the library (collage cells, #10).
     // Filled by LibraryController::picture_menu_handle() before the menu opens;
     // every item acts on that picture only, never on the library selection.
-    in-out property <bool> picture-can-focus;
+    in-out property <bool> picture-can-crop;
     in-out property <[TagView]> picture-tags;
-    callback picture-open-focus();
+    callback picture-open-crop();
     /// -1 left, 1 right.
     callback picture-rotate(int);
     callback picture-toggle-tag(int);
@@ -1210,12 +1210,12 @@ export component LibraryPage inherits Rectangle {
                     InfoRow { label: @tr("Type"); value: root.inspector.kind == 0 ? @tr("Photo") : root.inspector.kind == 1 ? @tr("Video") : root.inspector.kind == 2 ? @tr("Audio") : @tr("Unknown"); }
                     InfoRow { label: @tr("Dimensions"); value: root.inspector.dimensions; }
                     if root.inspector.kind != 0 : InfoRow { label: @tr("Duration"); value: root.inspector.duration; }
-                    // Photos: the focus point takes the (empty) duration's row.
+                    // Photos: the crop area takes the (empty) duration's row.
                     if root.inspector.kind == 0 : HorizontalLayout {
                         spacing: Theme.space-s;
-                        Caption { text: @tr("Focus point"); width: 80px; vertical-alignment: center; }
+                        Caption { text: @tr("Crop area"); width: 80px; vertical-alignment: center; }
                         Text {
-                            text: root.inspector.focus-set ? @tr("Set") : @tr("Not set (centre)");
+                            text: root.inspector.crop-set ? @tr("Set") : @tr("Not set (whole photo)");
                             color: Theme.text;
                             font-size: Theme.font-caption;
                             vertical-alignment: center;
@@ -1226,8 +1226,8 @@ export component LibraryPage inherits Rectangle {
                             width: 24px; height: 24px;
                             icon: Icons.edit;
                             quiet: true;
-                            tooltip: @tr("Set the focus point");
-                            clicked => { LibraryState.open-focus(); }
+                            tooltip: @tr("Set the crop area");
+                            clicked => { LibraryState.open-crop(); }
                         }
                     }
                     HorizontalLayout {
@@ -1360,9 +1360,9 @@ export component LibraryPage inherits Rectangle {
             }
             MenuSeparator { }
             MenuItem {
-                title: @tr("Focus point…");
-                enabled: LibraryState.menu-can-focus;
-                activated => { LibraryState.open-focus(); }
+                title: @tr("Crop area…");
+                enabled: LibraryState.menu-can-crop;
+                activated => { LibraryState.open-crop(); }
             }
             Menu {
                 title: @tr("Tags");

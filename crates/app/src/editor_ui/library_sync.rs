@@ -28,7 +28,7 @@ impl Inner {
                 }
             }
         }
-        if let Some(hook) = &self.focus_restored {
+        if let Some(hook) = &self.fixes_restored {
             hook(changes.into_iter().map(|(id, _)| id).collect());
         }
     }
@@ -60,7 +60,7 @@ mod tests {
         let c = env.editor();
         let told = Rc::new(RefCell::new(Vec::new()));
         let t = Rc::clone(&told);
-        c.connect_focus_restored(Rc::new(move |ids| t.borrow_mut().push(ids)));
+        c.connect_fixes_restored(Rc::new(move |ids| t.borrow_mut().push(ids)));
         c.add_media_handle()(ids.clone());
         env.run_jobs();
         (c, ids[0], told)

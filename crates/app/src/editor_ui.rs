@@ -169,11 +169,11 @@ struct Inner {
     collage_shown: Option<clipforge_core::ClipId>,
     /// Library hook preparing the picture menu for a picture.
     picture_menu: Option<Rc<dyn Fn(MediaId)>>,
-    /// Opens the focus point window for a photo (#26); set by the library.
-    open_focus: Option<Rc<dyn Fn(MediaId)>>,
-    /// Told the photos whose focus point an undo or redo wrote back to the
+    /// Opens the crop area window for a photo (#26); set by the library.
+    open_crop: Option<Rc<dyn Fn(MediaId)>>,
+    /// Told the photos whose crop area an undo or redo wrote back to the
     /// library (#26); set by the library.
-    focus_restored: Option<Rc<dyn Fn(Vec<MediaId>)>>,
+    fixes_restored: Option<Rc<dyn Fn(Vec<MediaId>)>>,
     /// The collage clip and cell the picture menu is open for.
     menu_cell: Option<(clipforge_core::ClipId, usize)>,
     /// Lays texts out for hit boxes on the preview; created on first use
@@ -325,8 +325,8 @@ impl EditorController {
             transition_drag: None,
             collage_shown: None,
             picture_menu: None,
-            open_focus: None,
-            focus_restored: None,
+            open_crop: None,
+            fixes_restored: None,
             menu_cell: None,
             clipboard: Vec::new(),
             clipboard_media: Vec::new(),
@@ -403,8 +403,8 @@ impl EditorController {
         on!(on_transition_changed, |i, idx, secs| i
             .set_transition(idx, secs));
         on!(on_rotate_selected, |i| i.rotate_selected());
-        on!(on_focus_menu_clip, |i| i.focus_menu_clip());
-        on!(on_focus_selected_clip, |i| i.focus_selected_clip());
+        on!(on_crop_menu_clip, |i| i.crop_menu_clip());
+        on!(on_crop_selected_clip, |i| i.crop_selected_clip());
         on!(on_transform_typed, |i, f, t| i.transform_typed(f, &t));
         on!(on_reset_transform, |i| i.reset_transform());
         on!(on_set_transform_mode, |i, on| i.set_transform_mode(on));
@@ -800,14 +800,14 @@ impl EditorController {
         self.inner.borrow_mut().picture_menu = Some(hook);
     }
 
-    /// The library opens its focus point window for a photo (#26).
-    pub(crate) fn connect_open_focus(&self, hook: Rc<dyn Fn(MediaId)>) {
-        self.inner.borrow_mut().open_focus = Some(hook);
+    /// The library opens its crop area window for a photo (#26).
+    pub(crate) fn connect_open_crop(&self, hook: Rc<dyn Fn(MediaId)>) {
+        self.inner.borrow_mut().open_crop = Some(hook);
     }
 
-    /// The library learns which photos got their focus point back (#26).
-    pub(crate) fn connect_focus_restored(&self, hook: Rc<dyn Fn(Vec<MediaId>)>) {
-        self.inner.borrow_mut().focus_restored = Some(hook);
+    /// The library learns which photos got their crop area back (#26).
+    pub(crate) fn connect_fixes_restored(&self, hook: Rc<dyn Fn(Vec<MediaId>)>) {
+        self.inner.borrow_mut().fixes_restored = Some(hook);
     }
 
     /// Library drag over the collage canvas (highlight on / off).
@@ -1018,7 +1018,7 @@ impl Inner {
             .collect();
         for r in &refs {
             // Only a new library turn changes the stored thumbnail itself; a
-            // new focus point is applied by the crop, so the picture is not
+            // new crop area is applied by the crop, so the picture is not
             // reloaded (#12 D7).
             if self
                 .project
@@ -1336,12 +1336,12 @@ impl Inner {
         }
         let indices = self.selection.indices(&self.project.clips);
         let can_remove_gaps = editor_view::has_gaps_between(&self.project.clips, &indices);
-        let (single_media, can_focus) = self.menu_clip_focus(index);
+        let (single_media, can_focus) = self.menu_clip_crop(index);
         if let Some(w) = self.state() {
             let s = w.global::<EditorState>();
             s.set_menu_clip_index(index);
             s.set_menu_clip_single_media(single_media);
-            s.set_menu_clip_can_focus(can_focus);
+            s.set_menu_clip_can_crop(can_focus);
             s.set_menu_can_remove_gaps(can_remove_gaps);
         }
         self.sync_timeline();
@@ -1862,7 +1862,7 @@ impl Inner {
                     .unwrap_or_default()
             })
             .collect();
-        // Cropped cheaply on every sync (focus, framing, rotation and zoom
+        // Cropped cheaply on every sync (crop area, framing, rotation and zoom
         // change it without a new thumbnail).
         let crops: Vec<crate::ui::ThumbCrop> = clips
             .iter()

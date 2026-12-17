@@ -430,7 +430,7 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] T opens "Transition into clip" if it is closed and focuses the picker.
 - [ ] German: the summaries fit next to the titles or elide.
 
-## Collages and focus points (2026-09-30)
+## Collages and crop areas (2026-09-30, crop area 2026-12)
 
 - [ ] Select three clips (one of them a portrait photo), press Cmd/Ctrl+G:
       one collage takes the first clip's place and transition; the portrait
@@ -445,18 +445,19 @@ Things CI cannot verify. Run before tagging a milestone.
       preview and export; the music is not lowered under it.
 - [ ] Library: right-click 2–6 photos or videos > Add as collage appends a
       collage; with 1 or 7 items the entry is disabled.
-- [ ] Library: right-click one photo > Focus point…: the dialog shows the
-      photo turned as the library shows it; drag the point and the two
-      handles; Save. A collage cell and "Fill frame" with that photo keep
-      the marked area in view; Cmd/Ctrl+Z in the editor restores the old
-      crop; the details panel says "Set".
-- [ ] Turn the photo in the library afterwards: the focus point turns with
-      it (reopen the dialog to check).
+- [ ] Open the crop area window in the running app (`cargo run -p
+      clipforge-app`, library photo > Crop area…): the rectangle and all 8
+      handles are visible; drag, Shift/Alt, arrows, Whole photo, Remove,
+      Save, undo. A collage cell and "Fill frame" with that photo keep the
+      whole area in view; Cmd/Ctrl+Z in the editor restores the old area;
+      the details panel says "Set".
+- [ ] Turn the photo in the library afterwards: the crop area turns with
+      it (reopen the window to check).
 - [ ] Export a project with a collage of photos and videos: the file plays,
       cells match the preview, no video audio from the collage.
-- [ ] Windows (Fluent): the focus window's button order is Save, Cancel;
+- [ ] Windows (Fluent): the crop area window's button order is Save, Cancel;
       the German layout names fit under the tiles.
-- [ ] Focus point… opens its own window above the main window; clicking the
+- [ ] Crop area… opens its own window above the main window; clicking the
       main window does not hide it; its close button cancels; nothing in it
       scrolls.
 - [ ] Timeline bar "Add collage" (and Edit > Add collage) inserts an empty
@@ -498,7 +499,7 @@ Things CI cannot verify. Run before tagging a milestone.
       preview. A new text looks like the one added last.
 - [ ] A click on empty strip space clears the selection; a drag there scrubs
       and keeps it.
-- [ ] Export, project settings and focus point windows stay above the main
+- [ ] Export, project settings and crop area windows stay above the main
       window; Esc and Cmd/Ctrl+W close them after applying what was typed.
 
 ## Milestone v0.2 (2026-10)
@@ -546,7 +547,7 @@ Things CI cannot verify. Run before tagging a milestone.
 
 ### Picture menu in collages (#10)
 
-- [ ] Inspector right-click on a picture: focus ring, menu with the seven items, a picked cell stays picked. Focus point… on a photo opens the focus window and the cell shows the new crop; disabled on a video. Rotate left/right turns the picture in the cell and in the library. Tags toggles on that picture only. New tag… shows the picture in the library and opens the tag popup. Show in library clears search and filters, opens its folder, selects and scrolls to it, shows a hidden library. Show in folder opens Finder / Explorer at the file. Remove from collage = ×. Menu key / Shift+F10 opens the menu at the focused cell.
+- [ ] Inspector right-click on a picture: focus ring, menu with the seven items, a picked cell stays picked. Crop area… on a photo opens the crop area window and the cell shows the new crop; disabled on a video. Rotate left/right turns the picture in the cell and in the library. Tags toggles on that picture only. New tag… shows the picture in the library and opens the tag popup. Show in library clears search and filters, opens its folder, selects and scrolls to it, shows a hidden library. Show in folder opens Finder / Explorer at the file. Remove from collage = ×. Menu key / Shift+F10 opens the menu at the focused cell.
 - [ ] Timeline: right-click a miniature cell of a collage clip, the clip menu has a submenu named after the picture with the same items. Right-click an empty cell: the plain clip menu.
 
 ### Text lanes while dragging (#11)
@@ -555,7 +556,7 @@ Things CI cannot verify. Run before tagging a milestone.
 
 ### Timeline thumbnails (#12)
 
-- [ ] Off-centre focus in a tall collage cell and in a Fill frame clip: card and inspector slot crop around the subject; a Fit inside clip shows bars. A single clip rotated by 90° shows turned on its timeline card (only visible in the running app), and keeps the subject. Collage cells only take the library rotation: a picture rotated in the library shows turned in its collage cell and in the inspector's collage slot. Change focus, framing or rotation: the cards update at once. Zoom in and out of a long show: stays smooth.
+- [ ] An off-centre crop area in a tall collage cell and in a Fill frame clip: card and inspector slot show the whole area; a Fit inside clip shows bars. A single clip rotated by 90° shows turned on its timeline card (only visible in the running app), and keeps the area. Collage cells only take the library rotation: a picture rotated in the library shows turned in its collage cell and in the inspector's collage slot. Change the crop area, framing or rotation: the cards update at once. Zoom in and out of a long show: stays smooth.
 
 ### Text animations (#16)
 
@@ -660,16 +661,16 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 - Home / End inside the inspector's text fields and the text editor never move the playhead (Windows: they move the cursor; macOS: they do nothing, as Slint text fields do not use them).
 - View > Go to start / Go to end carry no shortcut on purpose: a native Home / End key equivalent would be taken before text fields (macOS native menu and Windows).
 
-### Focus point from the timeline and the inspector (#26)
+### Crop area from the timeline and the inspector (#26, #32)
 
-- Right-click a single photo clip: "Focus point…" opens the window. A video
+- Right-click a single photo clip: "Crop area…" opens the window. A video
   clip shows it disabled. The inspector button appears only with exactly one
   photo clip selected. A photo that is not in the library (project from
   another computer) has both entries disabled.
 - After saving, the monitor, the timeline card and an export of a "Fill
-  frame" clip crop around the new point; a "Fit inside" clip stays "Fit
+  frame" clip show the new area; a "Fit inside" clip stays "Fit
   inside".
-- Undo restores the old point in the library (open the photo in the
+- Undo restores the old area in the library (open the photo in the
   library) and after closing and reopening the project; redo sets the new
   one again.
 

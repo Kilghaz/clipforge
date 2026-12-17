@@ -1326,24 +1326,21 @@ msgstr "Projekteinstellungen…"
 msgid "Project settings"
 msgstr "Projekteinstellungen"
 
-# Collages and focus points (docs/ux/decisions/collage-focus.md)
-msgid "Focus point"
-msgstr "Fokuspunkt"
-
+# Collages and crop areas (docs/ux/decisions/collage-focus.md)
 msgid "Set"
 msgstr "Gesetzt"
 
-msgid "Not set (centre)"
-msgstr "Nicht gesetzt (Mitte)"
+msgid "Not set (whole photo)"
+msgstr "Nicht gesetzt (ganzes Foto)"
 
-msgid "Set the focus point"
-msgstr "Fokuspunkt setzen"
+msgid "Set the crop area"
+msgstr "Bildausschnitt festlegen"
 
 msgid "Add as collage"
 msgstr "Als Collage hinzufügen"
 
-msgid "Focus point…"
-msgstr "Fokuspunkt…"
+msgid "Crop area…"
+msgstr "Bildausschnitt…"
 
 msgid "Picture transform handles"
 msgstr "Griffe für die Bildtransformation"

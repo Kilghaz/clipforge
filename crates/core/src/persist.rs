@@ -560,7 +560,6 @@ mod tests {
         let m = only_media(&back);
         let c = m.crop.unwrap();
         assert!((c.pixel_aspect(4000.0, 3000.0) - 16.0 / 9.0).abs() < 0.02);
-        assert!(m.focus.is_none());
         assert!(!back.to_json().unwrap().contains("\"focus\""));
     }
 
@@ -585,7 +584,7 @@ mod tests {
         let v = project_with_focus("landscape16x9", None, false);
         let back = Project::from_json(&v.to_string()).unwrap();
         let m = only_media(&back);
-        assert!(m.crop.is_none() && m.focus.is_none());
+        assert!(m.crop.is_none());
     }
 
     #[test]
@@ -602,7 +601,6 @@ mod tests {
         let back = Project::from_json(&v.to_string()).unwrap();
         let m = only_media(&back);
         assert_eq!(m.crop, Some(crate::crop::CropArea::WHOLE));
-        assert!(m.focus.is_none());
     }
 
     #[test]
@@ -654,7 +652,7 @@ mod tests {
         let mut v = project_with_focus("landscape16x9", None, true);
         media_json(&mut v)["focus"]["x"] = "left".into();
         let m = Project::from_json(&v.to_string()).unwrap();
-        assert!(only_media(&m).crop.is_none() && only_media(&m).focus.is_none());
+        assert!(only_media(&m).crop.is_none());
         for size in [
             serde_json::json!([0, 0]),
             serde_json::json!([4000, 0]),
@@ -663,7 +661,7 @@ mod tests {
             let mut v = project_with_focus("landscape16x9", None, true);
             media_json(&mut v)["pixel_size"] = size;
             if let Ok(m) = Project::from_json(&v.to_string()) {
-                assert!(only_media(&m).crop.is_none() && only_media(&m).focus.is_none());
+                assert!(only_media(&m).crop.is_none());
             }
         }
     }
@@ -673,7 +671,7 @@ mod tests {
         let mut v = project_with_focus("landscape16x9", None, true);
         media_json(&mut v)["kind"] = "video".into();
         let back = Project::from_json(&v.to_string()).unwrap();
-        assert!(only_media(&back).crop.is_none() && only_media(&back).focus.is_none());
+        assert!(only_media(&back).crop.is_none());
     }
 
     #[test]
@@ -695,7 +693,7 @@ mod tests {
         }"#;
         let p = Project::from_json(json).unwrap();
         let m = only_media(&p);
-        assert!(m.focus.is_none() && m.cleaned.is_none());
+        assert!(m.cleaned.is_none());
         assert!((m.crop.unwrap().pixel_aspect(4000.0, 3000.0) - 9.0 / 16.0).abs() < 0.02);
         assert_eq!(p.export_resolution, None);
     }

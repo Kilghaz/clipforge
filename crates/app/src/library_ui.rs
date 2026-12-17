@@ -304,8 +304,8 @@ impl LibraryController {
                 hook(ids, None);
             }
         });
-        on!(on_open_focus, |i| i.open_focus());
-        on!(on_picture_open_focus, |i| i.picture_open_focus());
+        on!(on_open_crop, |i| i.open_crop());
+        on!(on_picture_open_crop, |i| i.picture_open_crop());
         on!(on_picture_rotate, |i, turns| i.picture_rotate(turns));
         on!(on_picture_toggle_tag, |i, id| i
             .picture_toggle_tag(TagId(i64::from(id))));
@@ -481,23 +481,23 @@ impl LibraryController {
     }
 
     /// Prepares the picture menu for `id` (a collage cell in the editor):
-    /// fills `picture-can-focus` / `picture-tags` and remembers the picture
+    /// fills `picture-can-crop` / `picture-tags` and remembers the picture
     /// the `picture-*` callbacks act on. Deferred when the library is busy.
     pub(crate) fn picture_menu_handle(&self) -> Rc<dyn Fn(MediaId)> {
         let inner = Rc::clone(&self.inner);
         Rc::new(move |id| run_or_defer(&inner, move |i| i.prepare_picture(id)))
     }
 
-    /// Opens the focus point window for a photo (#26: from the timeline and
+    /// Opens the crop area window for a photo (#26: from the timeline and
     /// the inspector). Deferred when the library is busy.
-    pub(crate) fn open_focus_handle(&self) -> Rc<dyn Fn(MediaId)> {
+    pub(crate) fn open_crop_handle(&self) -> Rc<dyn Fn(MediaId)> {
         let inner = Rc::clone(&self.inner);
-        Rc::new(move |id| run_or_defer(&inner, move |i| i.open_focus_for(id)))
+        Rc::new(move |id| run_or_defer(&inner, move |i| i.open_crop_for(id)))
     }
 
-    /// The editor wrote focus points back after an undo or redo: refresh
+    /// The editor wrote crop areas back after an undo or redo: refresh
     /// what shows them. Deferred when the library is busy.
-    pub(crate) fn focus_restored_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
+    pub(crate) fn fixes_restored_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
         let inner = Rc::clone(&self.inner);
         Rc::new(move |_ids| {
             run_or_defer(&inner, |i| {
@@ -1162,7 +1162,7 @@ fn inspector_info(r: &MediaRecord, tags: &[(Tag, u64)]) -> InspectorInfo {
         )),
         captured_edited: r.organise.captured_override_ms.is_some(),
         rotation_edited: r.organise.rotation_override.is_some(),
-        focus_set: r.organise.focus.is_some(),
+        crop_set: r.organise.crop.is_some(),
         date: crate::ui::Date {
             year: i32::try_from(y).unwrap_or(2000),
             month: i32::try_from(m).unwrap_or(1),

@@ -613,8 +613,6 @@ pub(crate) fn media_ref_for(record: &MediaRecord) -> Option<MediaRef> {
         },
         // The user's fixes in the library win over the file (ADR-0013).
         captured_at_ms: record.captured_at_ms(),
-        // The old focus point is gone: the library migrated it to a crop area.
-        focus: None,
         // Crop areas and cleaned copies are for photos (ADR-0022, ADR-0024).
         crop: if kind == RefKind::Photo {
             record.organise.crop
@@ -1859,12 +1857,9 @@ mod tests {
     }
 
     #[test]
-    fn merging_library_fixes_copies_crop_and_cleaned_not_focus() {
+    fn merging_library_fixes_copies_crop_and_cleaned() {
         let id = MediaId::new();
-        let own = MediaRef {
-            focus: Some(clipforge_core::Focus::at(1_000, 1_000)),
-            ..MediaRef::new(id, RefKind::Photo, "/a")
-        };
+        let own = MediaRef::new(id, RefKind::Photo, "/a");
         let f = clipforge_core::CropArea {
             x: 0,
             y: 0,
@@ -1881,7 +1876,6 @@ mod tests {
             (m.crop, m.cleaned.as_deref()),
             (Some(f), Some(std::path::Path::new("/c.png")))
         );
-        assert_eq!(m.focus, own.focus, "the old focus is not copied");
         let mut p = Project::new();
         p.media.insert(id, own);
         assert_eq!(adopt_library_fixes(&mut p, |_| Some(fresh.clone())), 1);

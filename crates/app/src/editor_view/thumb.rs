@@ -285,7 +285,7 @@ mod tests {
         );
         assert!(near(c.angle, 90.0));
 
-        // Cover: turned 128x256, square cell, focus near the top of the turned picture.
+        // Cover: turned 128x256, square cell, crop area near the top of the turned picture.
         let f = area(3_500, 0, 3_000, 2_000);
         let c = thumb_crop((256, 128), Quarter::Cw90, Some(f), Fit::Cover, 1.0);
         let w = crop_window(128.0, 256.0, 1.0, Some(f));

@@ -14,7 +14,7 @@ pub const CROP_ONE: u16 = 10_000;
 
 /// The part of a photo that is shown (ADR-0022). Fractions of the picture
 /// as its file shows it (after the file's own orientation, BEFORE the
-/// library rotation fix), like the old `Focus`.
+/// library rotation fix), like the retired focus point.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CropArea {
     pub x: u16,
@@ -130,7 +130,7 @@ impl CropArea {
 
     /// Migration (#32 AC12): the smallest rectangle of pixel aspect
     /// `frame_aspect` around the ellipse box of an old focus
-    /// (x, y, rx, ry in the old Focus units: centre in 1/10 000 of w / h,
+    /// (x, y, rx, ry in the old focus units: centre in 1/10 000 of w / h,
     /// radii in 1/10 000 of the SHORTER side). If it does not fit the
     /// picture it is scaled down about its centre (keeping the aspect)
     /// until it does, then slid inside. Result is `clamped()`.
@@ -247,7 +247,6 @@ pub fn crop_window(w: f64, h: f64, aspect: f64, area: Option<CropArea>) -> CropW
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::focus;
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-6
@@ -339,27 +338,6 @@ mod tests {
         assert!((p.pixel_aspect(w, h) - 9.0 / 16.0).abs() < 0.02, "{p:?}");
         assert!(p.height > p.width);
         assert!(contains(p, 2000.0, 1500.0, 450.0, 450.0, w, h));
-    }
-
-    #[test]
-    fn window_without_an_area_is_the_old_fill() {
-        for (w, h, a) in [
-            (400.0, 300.0, 1.0),
-            (300.0, 400.0, 3.0),
-            (1600.0, 900.0, 16.0 / 9.0),
-            (900.0, 1600.0, 16.0 / 9.0),
-            (4000.0, 3000.0, 9.0 / 16.0),
-        ] {
-            let old = focus::crop_window(w, h, a, None);
-            let new = crop_window(w, h, a, None);
-            assert!(
-                close(old.x, new.x)
-                    && close(old.y, new.y)
-                    && close(old.width, new.width)
-                    && close(old.height, new.height),
-                "{old:?} {new:?}"
-            );
-        }
     }
 
     #[test]

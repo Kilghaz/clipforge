@@ -402,7 +402,6 @@ const COLUMNS: &str = "id, path, fp_hash, size, mtime_ms, kind, cloud_state, pro
                        rotation, duration, fps_num, fps_den, has_audio, transfer, captured_at_ms, codec, added_at_ms, \
                        folder_id, captured_override_ms, rotation_override, missing, \
                        (SELECT group_concat(tag_id) FROM media_tag WHERE media_seq = media.seq), \
-                       focus_x, focus_y, focus_rx, focus_ry, \
                        crop_x, crop_y, crop_w, crop_h, sharpness, cleaned_path";
 
 fn row_to_record(r: &Row<'_>) -> rusqlite::Result<MediaRecord> {
@@ -446,7 +445,7 @@ fn row_to_record(r: &Row<'_>) -> rusqlite::Result<MediaRecord> {
             Ok(r.get::<_, Option<i64>>(i)?
                 .map(|v| u16::try_from(v.clamp(0, i64::from(u16::MAX))).unwrap_or(0)))
         };
-        match (field(29)?, field(30)?, field(31)?, field(32)?) {
+        match (field(25)?, field(26)?, field(27)?, field(28)?) {
             (Some(x), Some(y), Some(width), Some(height)) => Some(
                 clipforge_core::CropArea {
                     x,
@@ -460,10 +459,10 @@ fn row_to_record(r: &Row<'_>) -> rusqlite::Result<MediaRecord> {
         }
     };
     let sharpness = r
-        .get::<_, Option<i64>>(33)?
+        .get::<_, Option<i64>>(29)?
         .and_then(|v| u8::try_from(v).ok())
         .filter(|v| *v <= 100);
-    let cleaned = r.get::<_, Option<String>>(34)?.map(db_to_path);
+    let cleaned = r.get::<_, Option<String>>(30)?.map(db_to_path);
     Ok(MediaRecord {
         id,
         path,
@@ -482,18 +481,6 @@ fn row_to_record(r: &Row<'_>) -> rusqlite::Result<MediaRecord> {
             captured_override_ms: r.get(21)?,
             rotation_override: r.get::<_, Option<i32>>(22)?.map(Rotation::from_degrees),
             missing: r.get(23)?,
-            focus: {
-                let field = |i: usize| -> rusqlite::Result<Option<u16>> {
-                    Ok(r.get::<_, Option<i64>>(i)?
-                        .map(|v| u16::try_from(v.clamp(0, i64::from(u16::MAX))).unwrap_or(0)))
-                };
-                match (field(25)?, field(26)?, field(27)?, field(28)?) {
-                    (Some(x), Some(y), Some(rx), Some(ry)) => {
-                        Some(clipforge_core::Focus { x, y, rx, ry }.clamped())
-                    }
-                    _ => None,
-                }
-            },
             tags: {
                 let mut tags: Vec<crate::record::TagId> = r
                     .get::<_, Option<String>>(24)?

@@ -127,7 +127,7 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Add to collage"); enabled: LibraryState.collage-room >= LibraryState.selected-count && LibraryState.selected-count > 0; activated => { LibraryState.add-selection-to-collage(); } }
             MenuItem { title: @tr("Show in timeline"); enabled: LibraryState.menu-can-show-in-timeline; activated => { LibraryState.show-in-timeline(); } }
             MenuSeparator {}
-            MenuItem { title: @tr("Focus point…"); enabled: LibraryState.menu-can-focus; activated => { LibraryState.open-focus(); } }
+            MenuItem { title: @tr("Crop area…"); enabled: LibraryState.menu-can-crop; activated => { LibraryState.open-crop(); } }
             MenuItem { title: @tr("Rotate left"); enabled: LibraryState.selected-count > 0; activated => { LibraryState.rotate-selection(-1); } }
             MenuItem { title: @tr("Rotate right"); enabled: LibraryState.selected-count > 0; activated => { LibraryState.rotate-selection(1); } }
             Menu {

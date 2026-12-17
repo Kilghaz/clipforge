@@ -254,7 +254,7 @@ impl Inner {
 }
 
 /// A loaded project takes the library's current fixes (capture date,
-/// rotation, focus point) of its media.
+/// rotation, crop area) of its media.
 pub(super) fn adopt_fixes(project: &mut Project, library: &Library) {
     let cat = library.catalogue();
     let n = editor_view::adopt_library_fixes(project, |id| {

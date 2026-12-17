@@ -95,8 +95,8 @@ fn load_turned(path: &std::path::Path, turn: Quarter) -> Option<(slint::Image, u
     Some((slint::Image::from_rgba8(buffer), w, h))
 }
 
-/// A focus point can be set on photos whose probe finished.
-pub(super) fn can_set_focus(r: &clipforge_library::MediaRecord) -> bool {
+/// A crop area can be set on photos whose probe finished.
+pub(super) fn can_set_crop(r: &clipforge_library::MediaRecord) -> bool {
     r.kind == MediaKind::Photo && r.probe == ProbeState::Done
 }
 
@@ -109,11 +109,11 @@ impl Inner {
         let used = self.selection.ids.iter().any(|id| self.used.contains(id));
         w.global::<LibraryState>()
             .set_menu_can_show_in_timeline(used);
-        // The collage and focus commands take at most six items: no record
+        // The collage and crop commands take at most six items: no record
         // reads for a large selection (Ctrl+A on thousands).
         if self.selection.ids.len() > clipforge_core::collage::MAX_SLOTS {
             let s = w.global::<LibraryState>();
-            s.set_menu_can_focus(false);
+            s.set_menu_can_crop(false);
             s.set_menu_can_collage(false);
             return;
         }
@@ -122,7 +122,7 @@ impl Inner {
         let records: Vec<_> = ids.iter().filter_map(|id| cat.get(*id).ok()).collect();
         drop(cat);
         let s = w.global::<LibraryState>();
-        s.set_menu_can_focus(records.len() == 1 && records.iter().all(can_set_focus));
+        s.set_menu_can_crop(records.len() == 1 && records.iter().all(can_set_crop));
         s.set_menu_can_collage(
             (clipforge_core::collage::MIN_SLOTS..=clipforge_core::collage::MAX_SLOTS)
                 .contains(&records.len())
@@ -142,10 +142,10 @@ impl Inner {
 
     /// Opens the crop area window for the one selected photo, above the
     /// main window.
-    pub(super) fn open_focus(&mut self) {
+    pub(super) fn open_crop(&mut self) {
         let ids = self.selection.ordered(&self.ids);
         let [id] = ids.as_slice() else { return };
-        self.open_focus_for(*id);
+        self.open_crop_for(*id);
     }
 
     /// The project's frame shape (16:9 with no project open).
@@ -156,7 +156,7 @@ impl Inner {
     }
 
     /// Opens the crop area window for the photo `id`.
-    pub(super) fn open_focus_for(&mut self, id: clipforge_core::MediaId) {
+    pub(super) fn open_crop_for(&mut self, id: clipforge_core::MediaId) {
         let id = &id;
         let Ok(record) = self.library.catalogue().get(*id) else {
             return;
@@ -372,7 +372,7 @@ mod tests {
 
     impl Fixture {
         fn open(&self) {
-            self.c.inner.borrow_mut().open_focus_for(self.id);
+            self.c.inner.borrow_mut().open_crop_for(self.id);
         }
 
         fn window(&self) -> CropAreaWindow {

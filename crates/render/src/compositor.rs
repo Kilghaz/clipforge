@@ -672,7 +672,7 @@ mod tests {
     fn fill_frame_follows_the_crop_area() {
         let (mut p, _, red, _) = scene();
         // Top half red, bottom half green, portrait: filling a landscape
-        // frame around a focus near the top shows red only.
+        // frame around a crop area near the top shows red only.
         let mut rgba = Vec::new();
         for y in 0..400 {
             for _ in 0..300 {
@@ -1193,14 +1193,13 @@ mod tests {
             let src = quadrants(400, 300);
             let (p, provider) = one_photo(src.clone(), fit, Transform::IDENTITY);
             let f = preview(&p, &provider, Ticks::SECOND);
-            let rect = crate::layout::picture_rect(
-                (src.width, src.height),
-                (960, 540),
-                fit,
-                None,
-                (1.0, 0.0, 0.0),
-            )
-            .unwrap();
+            let r = crate::layout::place(src.width, src.height, 960, 540, fit);
+            let rect = crate::draw::RectF {
+                x: r.x as f64,
+                y: r.y as f64,
+                width: f64::from(r.width),
+                height: f64::from(r.height),
+            };
             let mut old = Frame::black(960, 540);
             crate::draw::draw(&mut old, &src, rect, Filter::Fast);
             assert_eq!(f.rgba, old.rgba);
@@ -1266,9 +1265,15 @@ mod tests {
         };
         let (p, provider) = one_photo(quadrants(320, 180), Fit::Contain, t);
         let f = preview(&p, &provider, Ticks::SECOND);
-        let pl = crate::layout::placed_picture(
+        let target = clipforge_core::transform::Area {
+            x: 0.0,
+            y: 0.0,
+            width: 960.0,
+            height: 540.0,
+        };
+        let pl = crate::layout::frame_placement(
             (320, 180),
-            (960, 540),
+            target,
             Fit::Contain,
             None,
             &t,

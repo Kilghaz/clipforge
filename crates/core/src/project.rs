@@ -14,7 +14,6 @@ use uuid::Uuid;
 
 use crate::collage::Collage;
 use crate::crop::CropArea;
-use crate::focus::Focus;
 use crate::ids::MediaId;
 use crate::music::Music;
 use crate::settings::{Aspect, Resolution};
@@ -92,10 +91,6 @@ pub struct MediaRef {
     /// what the file shows; added to every clip's own rotation.
     #[serde(default, skip_serializing_if = "is_no_turn")]
     pub rotate: Quarter,
-    /// The important part of a photo, set in the library (ADR-0015); used
-    /// when the photo is cropped (collage cells, "Fill frame").
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub focus: Option<Focus>,
     /// The shown part of a photo (ADR-0022), library-owned like `rotate`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<CropArea>,
@@ -139,7 +134,6 @@ impl MediaRef {
             hdr: false,
             name,
             rotate: Quarter::None,
-            focus: None,
             crop: None,
             cleaned: None,
         }
@@ -824,16 +818,6 @@ impl Project {
         }
     }
 
-    /// The focus of `media` for a picture drawn turned by `rotate` (the
-    /// clip's own rotation plus the library fix).
-    #[must_use]
-    pub fn focus_for(&self, media: MediaId, rotate: Quarter) -> Option<Focus> {
-        self.media
-            .get(&media)
-            .and_then(|m| m.focus)
-            .map(|f| f.rotated(rotate))
-    }
-
     /// The crop area of `media` for a picture drawn turned by `rotate`
     /// (clip/cell turn plus library fix), i.e. `crop.rotated(rotate)`.
     #[must_use]
@@ -899,9 +883,6 @@ impl Project {
         for (id, m) in &self.media {
             if m.duration.is_some_and(|d| !d.in_span()) {
                 return Err(format!("media {id} has an impossible duration"));
-            }
-            if m.focus.is_some_and(|f| !f.is_valid()) {
-                return Err(format!("media {id} has a focus out of range"));
             }
             if m.crop.is_some_and(|c| !c.is_valid()) {
                 return Err(format!("media {id}: crop area out of range"));
@@ -1121,7 +1102,7 @@ mod tests {
             (r.id, r.kind, r.name.as_str()),
             (id, RefKind::Video, "rome.mov")
         );
-        assert_eq!((r.duration, r.pixel_size, r.focus), (None, None, None));
+        assert_eq!((r.duration, r.pixel_size, r.crop), (None, None, None));
         assert!(!r.hdr && r.rotate == Quarter::None);
         assert_eq!(MediaRef::new(id, RefKind::Photo, "/").name, "");
     }

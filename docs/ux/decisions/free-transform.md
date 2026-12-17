@@ -12,7 +12,7 @@ below.
   Values are clamped; unreadable text puts the old value back.
 - "Reset transform" is offered when any selected clip is a photo (also with
   several clips selected) and enabled when one of them has a free transform.
-  One undo step; fit and focus point stay.
+  One undo step; fit and crop area stay.
 - Switching Fit inside / Fill frame keeps the transform. "Rotate 90°" adds to
   the free angle.
 - The "Transform" toggle (`Icons.crop`, primary look while on, text "Done")

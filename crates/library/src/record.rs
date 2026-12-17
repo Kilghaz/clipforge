@@ -144,9 +144,6 @@ pub struct Organise {
     pub rotation_override: Option<Rotation>,
     /// The file was not found by the last rescan.
     pub missing: bool,
-    /// The important part of the photo (ADR-0015), in the file's own
-    /// orientation.
-    pub focus: Option<clipforge_core::Focus>,
     /// The part of the photo that is shown (ADR-0022), in the file's own
     /// orientation.
     pub crop: Option<clipforge_core::CropArea>,

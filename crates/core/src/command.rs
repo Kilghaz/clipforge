@@ -210,7 +210,7 @@ impl Command {
                 CommandLabel::Trim
             }
             Command::SetFit { .. } | Command::RestoreClips { .. } => CommandLabel::Fit,
-            // Library fixes (rotation, date, focus) arrive as `UpdateMedia`.
+            // Library fixes (rotation, date, crop area) arrive as `UpdateMedia`.
             Command::SetRotate { .. } | Command::UpdateMedia { .. } => CommandLabel::Rotate,
             Command::SetTransition { .. } | Command::SetTransitionEach { .. } => {
                 CommandLabel::Transition

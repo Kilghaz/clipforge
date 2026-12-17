@@ -468,17 +468,17 @@ export global EditorState {
     /// File name of that picture (title of the timeline submenu).
     in-out property <string> menu-cell-title;
     /// #26: the clip under the context menu is a single photo or video
-    /// (not a collage or colour card): the menu shows "Focus point…".
+    /// (not a collage or colour card): the menu shows "Crop area…".
     in-out property <bool> menu-clip-single-media;
-    /// ...and it is a photo: "Focus point…" is enabled.
-    in-out property <bool> menu-clip-can-focus;
+    /// ...and it is a photo: "Crop area…" is enabled.
+    in-out property <bool> menu-clip-can-crop;
     /// #26: exactly one single photo clip is selected: the Framing section
-    /// shows "Focus point…".
-    in-out property <bool> can-focus-single;
-    /// Opens the focus point window for the clip under the menu.
-    callback focus-menu-clip();
-    /// Opens the focus point window for the one selected photo clip.
-    callback focus-selected-clip();
+    /// shows "Crop area…".
+    in-out property <bool> can-crop-single;
+    /// Opens the crop area window for the clip under the menu.
+    callback crop-menu-clip();
+    /// Opens the crop area window for the one selected photo clip.
+    callback crop-selected-clip();
     /// "Remove from collage" in the timeline submenu.
     callback cell-menu-remove();
 }
@@ -1526,9 +1526,9 @@ export component TimelineStrip inherits Rectangle {
                         activated => { EditorState.split-collage(); }
                     }
                     if EditorState.menu-clip-index >= 0 && EditorState.menu-clip-single-media : MenuItem {
-                        title: @tr("Focus point…");
-                        enabled: EditorState.menu-clip-can-focus;
-                        activated => { EditorState.focus-menu-clip(); }
+                        title: @tr("Crop area…");
+                        enabled: EditorState.menu-clip-can-crop;
+                        activated => { EditorState.crop-menu-clip(); }
                     }
                     if EditorState.menu-clip-index >= 0 && EditorState.menu-cell >= 0 : MenuSeparator { }
                     // The picture under the pointer (#10): same items as the
@@ -1536,9 +1536,9 @@ export component TimelineStrip inherits Rectangle {
                     if EditorState.menu-clip-index >= 0 && EditorState.menu-cell >= 0 : Menu {
                         title: EditorState.menu-cell-title;
                         MenuItem {
-                            title: @tr("Focus point…");
-                            enabled: LibraryState.picture-can-focus;
-                            activated => { LibraryState.picture-open-focus(); }
+                            title: @tr("Crop area…");
+                            enabled: LibraryState.picture-can-crop;
+                            activated => { LibraryState.picture-open-crop(); }
                         }
                         MenuItem { title: @tr("Rotate left"); activated => { LibraryState.picture-rotate(-1); } }
                         MenuItem { title: @tr("Rotate right"); activated => { LibraryState.picture-rotate(1); } }
@@ -1733,9 +1733,9 @@ export component CollageSlots inherits Rectangle {
         x: 0; y: 0; width: 0; height: 0;
         Menu {
             MenuItem {
-                title: @tr("Focus point…");
-                enabled: LibraryState.picture-can-focus;
-                activated => { LibraryState.picture-open-focus(); }
+                title: @tr("Crop area…");
+                enabled: LibraryState.picture-can-crop;
+                activated => { LibraryState.picture-open-crop(); }
             }
             MenuItem { title: @tr("Rotate left"); activated => { LibraryState.picture-rotate(-1); } }
             MenuItem { title: @tr("Rotate right"); activated => { LibraryState.picture-rotate(1); } }
@@ -2205,7 +2205,7 @@ component Inspector inherits Rectangle {
                     changed(i) => { EditorState.fit-changed(i); }
                 }
                 ActionButton { text: @tr("Rotate 90°"); icon: Icons.arrow-rotate-clockwise; clicked => { EditorState.rotate-selected(); } }
-                if EditorState.can-focus-single : ActionButton { text: @tr("Focus point…"); clicked => { EditorState.focus-selected-clip(); } }
+                if EditorState.can-crop-single : ActionButton { text: @tr("Crop area…"); clicked => { EditorState.crop-selected-clip(); } }
                 // #27 anchor: free transform controls go below this line.
                 if EditorState.transform-available : ActionButton {
                     text: EditorState.transform-mode ? @tr("Done") : @tr("Transform");
