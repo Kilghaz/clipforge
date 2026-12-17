@@ -97,22 +97,26 @@ pub enum LibraryEvent {
     },
 }
 
-struct Shared {
-    catalogue: Mutex<Catalogue>,
+pub(crate) struct Shared {
+    pub(crate) catalogue: Mutex<Catalogue>,
     cache: ThumbCache,
-    backends: Backends,
-    events: Sender<LibraryEvent>,
+    pub(crate) backends: Backends,
+    pub(crate) events: Sender<LibraryEvent>,
     thumb_jobs: Mutex<HashMap<(MediaId, ThumbLevel), JobId>>,
     /// Thumbnails that failed this session; not retried until the item
     /// changes (relink, re-probe) or the app restarts.
     failed_thumbs: Mutex<HashSet<(MediaId, ThumbLevel)>>,
     /// The live watcher over the watched roots (`watch`).
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    /// Photos waiting for a sharpness score (`sharpness.rs`).
+    pub(crate) sharp: Mutex<crate::sharpness::SharpQueue>,
+    /// For jobs that start further jobs (a probed photo queues its score).
+    pub(crate) scheduler: std::sync::Weak<Scheduler>,
 }
 
 /// Owns the catalogue and drives all library work.
 pub struct Library {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
     scheduler: Arc<Scheduler>,
     events_rx: Receiver<LibraryEvent>,
 }
@@ -200,12 +204,39 @@ impl Library {
             thumb_jobs: Mutex::new(HashMap::new()),
             failed_thumbs: Mutex::new(HashSet::new()),
             watcher: Mutex::new(None),
+            sharp: Mutex::new(crate::sharpness::SharpQueue::default()),
+            scheduler: Arc::downgrade(&scheduler),
         });
-        Library {
+        let lib = Library {
             shared,
             scheduler,
             events_rx,
+        };
+        lib.schedule_sharpness_backfill();
+        lib
+    }
+
+    /// Queues every probed photo that has no sharpness score yet.
+    pub(crate) fn schedule_sharpness_backfill(&self) {
+        let ids = lock(&self.shared.catalogue)
+            .photos_without_sharpness()
+            .unwrap_or_default();
+        crate::sharpness::enqueue(&self.shared, &self.shared.scheduler, &ids);
+    }
+
+    /// Clears the sharpness score of `ids` and measures them again in the
+    /// idle job (the picture changed, e.g. a cleaned photo).
+    pub fn rescore(&self, ids: &[MediaId]) {
+        {
+            let mut cat = lock(&self.shared.catalogue);
+            for id in ids {
+                if let Err(e) = cat.set_sharpness(*id, None) {
+                    tracing::warn!(%id, error = %e, "could not clear sharpness");
+                }
+            }
         }
+        crate::sharpness::forget_failures(&self.shared, ids);
+        crate::sharpness::enqueue(&self.shared, &self.shared.scheduler, ids);
     }
 
     /// Direct, synchronous access to the catalogue for queries. Keep the
@@ -739,6 +770,10 @@ fn run_probe(shared: &Arc<Shared>, ctx: &JobContext, ids: &[MediaId]) -> JobOutc
         }
         lock(&shared.failed_thumbs).retain(|(fid, _)| fid != id);
         let _ = shared.events.send(LibraryEvent::ItemUpdated(*id));
+        if result.is_ok() && record.kind == clipforge_media::MediaKind::Photo {
+            crate::sharpness::forget_failures(shared, &[*id]);
+            crate::sharpness::enqueue(shared, &shared.scheduler, &[*id]);
+        }
         if result.is_ok()
             && record.kind != clipforge_media::MediaKind::Audio
             && !shared.cache.exists(record.fingerprint, ThumbLevel::Small)
@@ -915,7 +950,7 @@ fn make_thumb(
     Ok(())
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 

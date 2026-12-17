@@ -17,6 +17,7 @@ pub mod organise;
 pub mod query;
 pub mod record;
 mod schema;
+mod sharpness;
 
 pub use cache::ThumbCache;
 pub use catalogue::{Added, Catalogue};
