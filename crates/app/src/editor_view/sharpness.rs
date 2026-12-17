@@ -224,6 +224,59 @@ mod tests {
         }
     }
 
+    #[test]
+    fn fill_with_a_zoom_shows_the_cut_part_not_the_whole_window() {
+        // ST-06 note: the source part comes from `visible_in`.
+        let (p, id) = project_with(RefKind::Photo, (1000, 1000));
+        let mut clip = photo(id);
+        clip.fit = Fit::Cover;
+        clip.transform.zoom = 20_000;
+        let v = &visible_parts(&p, &clip, OUT)[0];
+        assert!(near(v.src.width, 0.5), "{:?}", v.src);
+        assert!(near(v.src.height, 0.5 * 1080.0 / 1920.0), "{:?}", v.src);
+        assert!(near(v.out_px.0, 1920.0) && near(v.out_px.1, 1080.0));
+    }
+
+    #[test]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn ken_burns_zoom_in_and_out_use_the_zoomed_end() {
+        let (p, id) = project_with(RefKind::Photo, (1920, 1080));
+        let mut zoomed = photo(id);
+        zoomed.transform.zoom = (Motion::SCALE * 10_000.0).round() as u32;
+        let want = visible_parts(&p, &zoomed, OUT)[0].src.width;
+        for motion in [Motion::ZoomIn, Motion::ZoomOut] {
+            let mut clip = photo(id);
+            clip.motion = motion;
+            let got = visible_parts(&p, &clip, OUT)[0].src.width;
+            assert!((got - want).abs() < 0.01, "{motion:?}: {got} vs {want}");
+        }
+    }
+
+    #[test]
+    fn a_library_turn_turns_the_crop_area() {
+        let (mut p, id) = project_with(RefKind::Photo, (2000, 1000));
+        let area = CropArea {
+            x: 0,
+            y: 0,
+            width: 5000,
+            height: 10_000,
+        };
+        if let Some(m) = p.media.get_mut(&id) {
+            m.rotate = Quarter::Cw90;
+            m.crop = Some(area);
+        }
+        let v = &visible_parts(&p, &photo(id), OUT)[0];
+        assert_eq!(v.turn, Quarter::Cw90);
+        let turned = area.rotated(Quarter::Cw90);
+        let f = |n: u16| f64::from(n) / 10_000.0;
+        assert!(
+            near(v.src.x, f(turned.x)) && near(v.src.y, f(turned.y)),
+            "{:?}",
+            v.src
+        );
+        assert!(near(v.src.width, f(turned.width)) && near(v.src.height, f(turned.height)));
+    }
+
     fn collage_clip(slots: Vec<MediaId>) -> Clip {
         let collage = Collage {
             layout: CollageLayout::TwoSideBySide,

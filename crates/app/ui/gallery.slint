@@ -548,8 +548,8 @@ export component GalleryWindow inherits Window {
                     EditorState.drop-marker = 1;
                     EditorState.drop-marker-x = 300;
                     EditorState.clips = [
-                        { index: 0, id: "a", title: "IMG_4021.jpg", thumb: root.sample, has-thumb: true, x: 8, width: 240, duration-text: "4.0 s" },
-                        { index: 1, id: "b", title: "Clip 2.mov", thumb: root.sample, has-thumb: true, x: 252, width: 360, overlap: 60, selected: true, transition: 1, is-video: true, duration-text: "0:06" },
+                        { sharpness: -1, index: 0, id: "a", title: "IMG_4021.jpg", thumb: root.sample, has-thumb: true, x: 8, width: 240, duration-text: "4.0 s" },
+                        { sharpness: -1, index: 1, id: "b", title: "Clip 2.mov", thumb: root.sample, has-thumb: true, x: 252, width: 360, overlap: 60, selected: true, transition: 1, is-video: true, duration-text: "0:06" },
                     ];
                 }
                 height: strip-preview.height;
@@ -640,7 +640,7 @@ export component GalleryWindow inherits Window {
                 ClipView {
                     width: parent.width;
                     height: parent.height;
-                    item: { index: 0, id: "c", is-collage: true, collage-bg: Theme.title-bg-black, duration-text: "4.0 s", x: 0, width: 280, transition: 1, overlap: 40,
+                    item: { sharpness: -1, index: 0, id: "c", is-collage: true, collage-bg: Theme.title-bg-black, duration-text: "4.0 s", x: 0, width: 280, transition: 1, overlap: 40,
                         cells: [
                             { x: 0.012, y: 0.021, width: 0.482, height: 0.958, thumb: root.sample, has-thumb: true },
                             { x: 0.506, y: 0.021, width: 0.482, height: 0.468, thumb: root.sample, has-thumb: true },
@@ -655,7 +655,7 @@ export component GalleryWindow inherits Window {
                     width: parent.width;
                     height: parent.height;
                     // 16:9 picture inside a 280 x 73 px picture area: side bars (thumb_crop, Fit::Contain).
-                    item: { index: 1, id: "d", title: "IMG_4021.jpg", has-thumb: true, thumb: root.sample, duration-text: "4.0 s", x: 0, width: 280, transition: 0, overlap: 0,
+                    item: { sharpness: -1, index: 1, id: "d", title: "IMG_4021.jpg", has-thumb: true, thumb: root.sample, duration-text: "4.0 s", x: 0, width: 280, transition: 0, overlap: 0,
                         crop: { x: 0.268, y: 0, width: 0.464, height: 1, clip-x: 0, clip-y: 0, clip-width: 320, clip-height: 180, angle: 0 } };
                 }
             }

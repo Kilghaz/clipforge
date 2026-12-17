@@ -59,6 +59,7 @@ fn clip(i: usize, selected: bool) -> TimelineClip {
         duration_text: "4.0 s".into(),
         transition: i32::try_from(i % 13).unwrap(),
         moving: i.is_multiple_of(2),
+        sharpness: -1,
         ..TimelineClip::default()
     }
 }

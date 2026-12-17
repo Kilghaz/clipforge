@@ -1871,7 +1871,8 @@ impl Inner {
 
     fn sync_timeline(&mut self) {
         self.drop_transform_mode_without_target();
-        self.score_timeline(self.project.reference_frame(), Priority::Background);
+        let out = self.project.reference_frame();
+        self.score_timeline(out, Priority::Background);
         let boxes = self.display_boxes();
         let clips = self.display_clips().into_owned();
         let overlays = self.display_overlays(&clips, &boxes);
@@ -1931,7 +1932,10 @@ impl Inner {
             .zip(crops)
             .enumerate()
         {
-            let sharp = crate::library_view::sharpness_cell(self.clip_sharpness(clip.id));
+            let sharp = crate::library_view::sharpness_cell(match self.clip_state(clip, out) {
+                sharpness::ClipSharpness::Score(s) => Some(s),
+                _ => None,
+            });
             rows.push(TimelineClip {
                 index: i32::try_from(i).unwrap_or(0),
                 id: SharedString::from(clip.id.to_string()),

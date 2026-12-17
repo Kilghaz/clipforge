@@ -56,6 +56,7 @@ pub(crate) fn many_clips(s: &EditorState) {
             x: 8.0 + i as f32 * 200.0,
             width: 196.0,
             duration_text: "5.0 s".into(),
+            sharpness: -1,
             ..Default::default()
         })
         .collect();

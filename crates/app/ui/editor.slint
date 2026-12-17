@@ -651,12 +651,13 @@ export component ClipView inherits Rectangle {
         icon: Icons.speaker-mute;
         label: @tr("Muted");
     }
-    // Sharpness of what the video shows of the photo (#30), at the right of
-    // the picture area so it never meets the left-hand badges.
+    // Sharpness of what the video shows of the photo (#30): in the left badge
+    // row after the motion badge (the right end can be covered by the next
+    // clip's transition overlap).
     if root.item.sharpness >= 0 : SharpnessBadge {
         level: root.item.sharpness;
         score: root.item.sharpness-score;
-        x: parent.width - self.width - Theme.space-s;
+        x: root.badge-x + (root.item.moving ? 22px + Theme.space-xs : 0px);
         y: Theme.space-s;
     }
     // Trim handles: drag the edges to trim a video or change a photo's length.

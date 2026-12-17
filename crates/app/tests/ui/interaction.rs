@@ -1308,6 +1308,7 @@ fn a_right_click_on_a_collage_card_reports_the_point() {
         duration_text: "5.0 s".into(),
         is_collage: true,
         cells: ModelRc::new(VecModel::from(vec![cell(0.0), cell(0.5)])),
+        sharpness: -1,
         ..Default::default()
     };
     s.set_clips(ModelRc::new(VecModel::from(vec![clip])));
