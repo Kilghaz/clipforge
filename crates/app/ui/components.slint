@@ -613,7 +613,7 @@ export component SharpnessBadge inherits Badge {
     in property <int> level: -1;
     in property <int> score: 0;
     visible: root.level >= 0;
-    icon: root.level == 0 ? Icons.checkmark-circle : root.level == 1 ? Icons.warning : Icons.error-circle;
+    icon: root.level == 0 ? Icons.checkmark-starburst : root.level == 1 ? Icons.blur : Icons.eye-off;
     tint: root.level == 0 ? Theme.success : root.level == 1 ? Theme.warning : Theme.danger;
     label: root.level == 0 ? @tr("Sharp – sharpness {}", root.score)
         : root.level == 1 ? @tr("Slightly blurry – sharpness {}", root.score)

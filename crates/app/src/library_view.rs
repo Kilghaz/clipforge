@@ -1081,8 +1081,11 @@ mod tests {
         assert!(c.sharpness);
         assert!(!list_columns(620.0).sharpness && list_columns(620.0).size);
         assert_eq!(sharpness_cell(None), (-1, 0));
-        assert_eq!(sharpness_cell(Some(80)), (0, 80));
-        assert_eq!(sharpness_cell(Some(40)), (1, 40));
-        assert_eq!(sharpness_cell(Some(10)), (2, 10));
+        use clipforge_media::sharpness::{GREEN_MIN, YELLOW_MIN};
+        let (sharp, yellow, red) = (GREEN_MIN, YELLOW_MIN, YELLOW_MIN - 1);
+        assert_eq!(sharpness_cell(Some(sharp)), (0, i32::from(sharp)));
+        assert_eq!(sharpness_cell(Some(sharp - 1)), (1, i32::from(sharp - 1)));
+        assert_eq!(sharpness_cell(Some(yellow)), (1, i32::from(yellow)));
+        assert_eq!(sharpness_cell(Some(red)), (2, i32::from(red)));
     }
 }

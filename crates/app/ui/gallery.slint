@@ -181,7 +181,7 @@ export component GalleryWindow inherits Window {
             }
         }
         Row {
-            title: "Badges: video, audio, cloud, failed, muted; HDR tag";
+            title: "Badges: video, audio, cloud, failed, muted; HDR tag; sharpness sharp, slightly blurry, too blurry";
             KindBadge { kind: 1; }
             KindBadge { kind: 2; }
             KindBadge { kind: 0; cloud: true; }
@@ -225,9 +225,9 @@ export component GalleryWindow inherits Window {
             ProjectCardView { show-focus: true; selected: true; card: { title: "Alps", event: "2025-08-15", clips: 96, length: "7:20", edited: "2026-09-01", cover: root.sample, has-cover: true }; }
         }
         Row {
-            title: "Library list rows (560 px; sharpness column): photo in project with tags, selected video, folder row";
+            title: "Library list rows (720 px; sharpness column): photo in project with tags, selected video, folder row";
             VerticalLayout {
-                width: 560px;
+                width: 720px;
                 spacing: 4px;
                 ListItemView { cell: { index: 0, id: "a", title: "IMG_4021.jpg", image: root.sample, has-image: true, kind: 0, used: true, tag-colors: [0, 3], tag-text: "Family, Beach", date: "2026-07-12", size: "4.1 MB", sharpness: 2, sharpness-score: 18 }; }
                 ListItemView { cell: { index: 1, id: "b", title: "Clip 5.mov", image: root.sample, has-image: true, kind: 1, selected: true, date: "2026-07-13", length: "0:14", size: "88 MB", sharpness: -1 }; }

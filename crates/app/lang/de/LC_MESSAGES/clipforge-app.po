@@ -1095,6 +1095,9 @@ msgstr "Schärfe"
 msgid "Blurry only"
 msgstr "Nur unscharfe"
 
+msgid "Showing only blurry photos. Click to show all"
+msgstr "Nur unscharfe Fotos. Klicken, um alle zu zeigen"
+
 msgid "Sharp – sharpness {}"
 msgstr "Scharf – Schärfe {}"
 

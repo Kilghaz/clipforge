@@ -925,7 +925,7 @@ export component LibraryPage inherits Rectangle {
                     icon: Icons.blur;
                     checkable: true;
                     checked <=> LibraryState.blurry-only;
-                    tooltip: @tr("Blurry only");
+                    tooltip: LibraryState.blurry-only ? @tr("Showing only blurry photos. Click to show all") : @tr("Blurry only");
                     clicked => { LibraryState.blurry-toggled(self.checked); }
                 }
                 IconButton {

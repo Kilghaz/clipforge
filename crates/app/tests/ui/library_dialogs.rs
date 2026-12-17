@@ -203,3 +203,79 @@ mod folder_delete {
         assert_eq!(moved.get(), before + 1, "the grid took the arrow key");
     }
 }
+
+// #30 sharpness filter and sort (ST-22)
+mod sharpness_controls {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use i_slint_backend_testing::ElementHandle;
+    use slint::ComponentHandle;
+    use slint::platform::{PointerEventButton, WindowEvent};
+
+    use crate::support::*;
+    use crate::ui::{LibraryState, MainWindow};
+
+    fn click(w: &MainWindow, label: &str) {
+        let e = only(ElementHandle::find_by_accessible_label(w, label), label);
+        let at = centre(&e);
+        w.window()
+            .dispatch_event(WindowEvent::PointerMoved { position: at });
+        w.window().dispatch_event(WindowEvent::PointerPressed {
+            position: at,
+            button: PointerEventButton::Left,
+        });
+        w.window().dispatch_event(WindowEvent::PointerReleased {
+            position: at,
+            button: PointerEventButton::Left,
+        });
+    }
+
+    fn record(w: &MainWindow) -> Rc<RefCell<Vec<bool>>> {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let c = Rc::clone(&calls);
+        w.global::<LibraryState>()
+            .on_blurry_toggled(move |on| c.borrow_mut().push(on));
+        calls
+    }
+
+    #[test]
+    fn the_toggle_reports_its_state() {
+        let w = window();
+        w.global::<LibraryState>().set_total_count(3);
+        let calls = record(&w);
+        click(&w, "Blurry only");
+        assert_eq!(*calls.borrow(), vec![true]);
+        assert!(w.global::<LibraryState>().get_blurry_only());
+        click(&w, "Showing only blurry photos. Click to show all");
+        assert_eq!(*calls.borrow(), vec![true, false]);
+    }
+
+    #[test]
+    fn clear_all_switches_the_filter_off() {
+        let w = window();
+        let s = w.global::<LibraryState>();
+        s.set_total_count(3);
+        s.set_searching(true);
+        s.set_blurry_only(true);
+        let calls = record(&w);
+        click(&w, "Clear search and filters");
+        assert_eq!(*calls.borrow(), vec![false]);
+        assert!(!w.global::<LibraryState>().get_blurry_only());
+    }
+
+    #[test]
+    fn the_sort_menu_offers_sharpness() {
+        let w = window();
+        // Grid mode: no column header carries the word, only the menu can.
+        assert_eq!(
+            ElementHandle::find_by_accessible_label(&w, "Sharpness").count(),
+            0
+        );
+        click(&w, "Sort by");
+        assert_eq!(
+            ElementHandle::find_by_accessible_label(&w, "Sharpness").count(),
+            1
+        );
+    }
+}
