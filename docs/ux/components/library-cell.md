@@ -30,6 +30,7 @@ Spectrum "Card" (`react-spectrum.adobe.com/react-spectrum/Card.html`) returns 40
 | Thumbnail | Fluent: `Image` `Stretch="UniformToFill"`; Spectrum: preview area | `Image` 78 px tall, `image-fit: contain` on `surface-card`, `radius-s` | ✅ (contain instead of fill is deliberate so portrait photos are not cropped in the catalogue) | gallery "Library cells: photo" |
 | Placeholder while loading | Spectrum ListView: "progress circle reflecting the current load state" | Kind icon 28 px in `text-disabled` while `pending` | ✅ (static icon, no spinner; see states) | gallery "pending" |
 | Type badge | Spectrum Badge; Fluent icon glyph | `KindBadge` top-right, 4 px inset: video (purple), audio (green); photos carry no badge | ✅ | gallery "Badges", "video", "audio" |
+| Sharpness badge | Spectrum Badge, StatusLight (semantic colour) | `SharpnessBadge` bottom-right, 4 px inset, photos with a score only (#30); tags stay bottom-left | ✅ | gallery "Library cells" |
 | Status badge (cloud / failed) | Primer degraded experiences: show status inline | Same `KindBadge`: cloud icon in `text`, error icon in `danger`; failed wins over cloud wins over kind | ✅ | gallery "failed", "cloud" |
 | Title | Fluent: `TextBlock` below image, `AutomationProperties.Name` bound to it | `Text` 11 px `Theme.text`, `overflow: elide`, centred | ✅ | gallery row |
 | Subtitle | Fluent: `CaptionTextBlockStyle`, `SystemControlPageTextBaseMediumBrush` | `Text` 11 px `text-secondary`, `elide`; duration for video/audio, dimensions for photos, empty when unknown | ✅ | gallery "0:14 · 4K", "3:42" |

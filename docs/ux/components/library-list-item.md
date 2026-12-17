@@ -23,6 +23,7 @@ Gallery rows: "Library list rows (560 px)…"; scene `library-list`
 | date, type, length, tags, size | Spectrum table cells | fixed widths; numbers right-aligned | ✅ | gallery |
 | column headers | Spectrum: sortable header, chevron on the active one | `ColumnHeader`, click sorts, again reverses | ✅ | `tag_states_list_columns_and_header_sorting` |
 | narrow panel | drop least important columns | Size, Tags, Length, Type, Date drop in that order | ✅ | `list_columns` |
+| Sharpness column (#30) | Spectrum table cells | 72 px after Size: `SharpnessBadge` plus the score, empty for videos, audio and unchecked photos; header sorts blurriest first; dropped before Size (below 700 px) | ✅ | gallery "Library list rows", `list_columns` |
 
 ## States
 

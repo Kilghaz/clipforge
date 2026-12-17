@@ -518,8 +518,16 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                 pending: index == 11,
                 selected: index == 1 || index == 4,
                 focused: false,
-                sharpness: if kind == 0 { [0, 1, 2][(index % 3) as usize] } else { -1 },
-                sharpness_score: if kind == 0 { [82, 41, 18][(index % 3) as usize] } else { 0 },
+                sharpness: if kind == 0 {
+                    [0, 1, 2][(index % 3) as usize]
+                } else {
+                    -1
+                },
+                sharpness_score: if kind == 0 {
+                    [82, 41, 18][(index % 3) as usize]
+                } else {
+                    0
+                },
                 ..Default::default()
             });
             index += 1;

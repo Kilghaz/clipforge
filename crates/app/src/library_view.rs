@@ -5,8 +5,8 @@ use std::collections::{HashSet, VecDeque};
 
 use clipforge_core::MediaId;
 use clipforge_library::{Folder, FolderId, FolderScope, Query, Sort, TagId};
-use clipforge_media::sharpness::Level;
 use clipforge_media::MediaKind;
+use clipforge_media::sharpness::Level;
 
 /// Width of one grid cell including its gap, in logical pixels. Must match
 /// `CellView` (104 px) plus the row spacing (8 px) in `library.slint`.
@@ -667,6 +667,7 @@ mod tests {
             folder: Some(FolderId(1)),
             tags: vec![TagId(3)],
             unused_only: true,
+            blurry_only: true,
         };
         let shown = view_to_show(&view, Some(FolderId(7)));
         assert_eq!(
@@ -679,6 +680,7 @@ mod tests {
                 folder: Some(FolderId(7)),
                 tags: Vec::new(),
                 unused_only: false,
+                blurry_only: false,
             }
         );
     }

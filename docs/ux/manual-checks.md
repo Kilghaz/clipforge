@@ -696,3 +696,10 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 - [ ] Cell menu (timeline submenu and inspector) "Rotate left / Rotate right" turns only that cell: the same picture in the library, in another clip and in another collage stays as it was; one Undo per click.
 - [ ] Swapping two cells moves each picture with its turn and transform; removing a cell drops its framing; a picture dropped into a collage starts unturned.
 - [ ] The timeline card and the inspector canvas show the cells turned and transformed like the monitor.
+
+### Library sharpness (#30)
+
+- [ ] Import photos with a few blurry ones; after a moment photo tiles show a green, yellow or red badge bottom-right; hover shows "Too blurry – sharpness 18" style text. Videos and audio show none.
+- [ ] Sort by "Sharpness": blurriest first, unchecked photos last; the arrow reverses it.
+- [ ] List view (wide panel): a "Sharpness" column with badge and number; clicking its header sorts; narrowing the panel drops it first.
+- [ ] Toggle "Blurry only" (blur icon): only yellow and red photos remain; the clear-filters action switches it off.
