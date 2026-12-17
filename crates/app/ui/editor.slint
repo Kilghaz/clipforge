@@ -481,6 +481,8 @@ export global EditorState {
     callback crop-selected-clip();
     /// "Remove from collage" in the timeline submenu.
     callback cell-menu-remove();
+    /// Rotate left (-1) / right (1) in the cell menus: turns only that cell.
+    callback cell-rotate(int);
 }
 
 /// Timeline clip: Spectrum "Card" with a type colour, selection ring,
@@ -1540,8 +1542,8 @@ export component TimelineStrip inherits Rectangle {
                             enabled: LibraryState.picture-can-crop;
                             activated => { LibraryState.picture-open-crop(); }
                         }
-                        MenuItem { title: @tr("Rotate left"); activated => { LibraryState.picture-rotate(-1); } }
-                        MenuItem { title: @tr("Rotate right"); activated => { LibraryState.picture-rotate(1); } }
+                        MenuItem { title: @tr("Rotate left"); activated => { EditorState.cell-rotate(-1); } }
+                        MenuItem { title: @tr("Rotate right"); activated => { EditorState.cell-rotate(1); } }
                         Menu {
                             title: @tr("Tags");
                             for t in LibraryState.picture-tags : MenuItem {
@@ -1737,8 +1739,8 @@ export component CollageSlots inherits Rectangle {
                 enabled: LibraryState.picture-can-crop;
                 activated => { LibraryState.picture-open-crop(); }
             }
-            MenuItem { title: @tr("Rotate left"); activated => { LibraryState.picture-rotate(-1); } }
-            MenuItem { title: @tr("Rotate right"); activated => { LibraryState.picture-rotate(1); } }
+            MenuItem { title: @tr("Rotate left"); activated => { EditorState.cell-rotate(-1); } }
+            MenuItem { title: @tr("Rotate right"); activated => { EditorState.cell-rotate(1); } }
             Menu {
                 title: @tr("Tags");
                 for t in LibraryState.picture-tags : MenuItem {

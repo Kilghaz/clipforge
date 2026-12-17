@@ -5,29 +5,52 @@
 use clipforge_core::collage::{CellRect, MAX_SLOTS, MIN_SLOTS};
 use clipforge_core::timeline::placements;
 use clipforge_core::{
-    Clip, ClipId, Collage, CollageLayout, CollageSpacing, Command, MediaRef, Project, RefKind,
-    Ticks,
+    CellFraming, Clip, ClipId, Collage, CollageLayout, CollageSpacing, Command, MediaRef, Project,
+    RefKind, Ticks, Transform,
 };
 
 use super::clips_for;
 
-/// Width / height of the part of a picture that is drawn: its crop area when
-/// set, else the whole picture (its library turn applied).
-fn drawn_aspect(r: &MediaRef) -> f64 {
-    match r.pixel_size {
-        Some((w, h)) if w > 0 && h > 0 => {
-            let (w, h) = if r.rotate.swaps_dimensions() {
-                (h, w)
-            } else {
-                (w, h)
-            };
-            let (w, h) = (f64::from(w), f64::from(h));
-            match r.crop {
-                Some(a) => a.rotated(r.rotate).pixel_aspect(w, h),
-                None => w / h,
-            }
-        }
-        _ => 1.5,
+/// Aspect (w/h) of a cell picture as shown: crop area (or whole picture) in
+/// shown px, turned by the library turn + `framing.turn`, then the
+/// transform crop.
+#[must_use]
+pub(crate) fn shown_aspect(r: &MediaRef, framing: CellFraming) -> f64 {
+    let Some((w, h)) = r.pixel_size.filter(|&(w, h)| w > 0 && h > 0) else {
+        return 1.5;
+    };
+    let turn = r.rotate.plus(framing.turn);
+    let (w, h) = if turn.swaps_dimensions() {
+        (h, w)
+    } else {
+        (w, h)
+    };
+    let (w, h) = (f64::from(w), f64::from(h));
+    let base = match r.crop {
+        Some(a) => a.rotated(turn).pixel_aspect(w, h),
+        None => w / h,
+    };
+    let c = framing.transform.crop;
+    let kept_w = 1.0 - (f64::from(c.left) + f64::from(c.right)) / 10_000.0;
+    let kept_h = 1.0 - (f64::from(c.top) + f64::from(c.bottom)) / 10_000.0;
+    if kept_w > 0.0 && kept_h > 0.0 {
+        base * kept_w / kept_h
+    } else {
+        base
+    }
+}
+
+/// Framing a clip carries into a collage cell: turn = clip.rotate,
+/// transform = clip.transform (photos only; videos keep IDENTITY).
+#[must_use]
+pub(crate) fn framing_of_clip(clip: &Clip, kind: RefKind) -> CellFraming {
+    CellFraming {
+        turn: clip.rotate,
+        transform: if kind == RefKind::Photo {
+            clip.transform
+        } else {
+            Transform::IDENTITY
+        },
     }
 }
 
@@ -35,26 +58,36 @@ fn drawn_aspect(r: &MediaRef) -> f64 {
 /// order that crop least, the project's transition, and the photo duration,
 /// or with videos the length of the shortest (so they play to its end).
 #[must_use]
-pub(crate) fn collage_clip(project: &Project, refs: &[MediaRef]) -> Option<Clip> {
+pub(crate) fn collage_clip(
+    project: &Project,
+    refs: &[MediaRef],
+    framings: &[CellFraming],
+) -> Option<Clip> {
     if !(MIN_SLOTS..=MAX_SLOTS).contains(&refs.len())
         || refs.iter().any(|r| r.kind == RefKind::Audio)
     {
         return None;
     }
-    let aspects: Vec<f64> = refs.iter().map(drawn_aspect).collect();
+    let framing_of = |i: usize| framings.get(i).copied().unwrap_or(CellFraming::PLAIN);
+    let aspects: Vec<f64> = refs
+        .iter()
+        .enumerate()
+        .map(|(i, r)| shown_aspect(r, framing_of(i)))
+        .collect();
     let (layout, order) = Collage::arrange(&aspects, project.settings.aspect.ratio())?;
     let shortest = refs
         .iter()
         .filter(|r| r.kind == RefKind::Video)
         .filter_map(|r| r.duration)
         .min();
-    let collage = Collage {
+    let mut collage = Collage {
         layout,
         slots: order.iter().map(|&i| refs[i].id).collect(),
         background: clipforge_core::project::TitleBackground::Black,
         spacing: CollageSpacing::Thin,
-        framing: Vec::new(),
+        framing: order.iter().map(|&i| framing_of(i)).collect(),
     };
+    collage.normalise_framing();
     let mut clip = Clip::collage(
         collage,
         shortest.unwrap_or(project.settings.default_photo_duration),
@@ -97,16 +130,19 @@ fn relayout(
     project: &Project,
     collage: &Collage,
     slots: Vec<clipforge_core::MediaId>,
+    framing: Vec<CellFraming>,
     lookup: &[MediaRef],
 ) -> Option<Collage> {
+    let framing_of = |i: usize| framing.get(i).copied().unwrap_or(CellFraming::PLAIN);
     let aspects: Vec<f64> = slots
         .iter()
-        .map(|id| {
+        .enumerate()
+        .map(|(i, id)| {
             project
                 .media
                 .get(id)
                 .or_else(|| lookup.iter().find(|r| r.id == *id))
-                .map_or(1.5, drawn_aspect)
+                .map_or(1.5, |r| shown_aspect(r, framing_of(i)))
         })
         .collect();
     let layout = if slots.len() == collage.slots.len() {
@@ -114,11 +150,14 @@ fn relayout(
     } else {
         Collage::best_layout(&aspects, project.settings.aspect.ratio())?
     };
-    Some(Collage {
+    let mut out = Collage {
         layout,
         slots,
+        framing,
         ..collage.clone()
-    })
+    };
+    out.normalise_framing();
+    Some(out)
 }
 
 /// Photos and videos added to a collage before cell `at` (at the end with
@@ -135,6 +174,7 @@ pub(crate) fn add_to_collage(
         return (None, refs.len());
     };
     let mut slots = collage.slots.clone();
+    let mut framing: Vec<CellFraming> = (0..slots.len()).map(|i| collage.framing_of(i)).collect();
     let mut pos = at.unwrap_or(slots.len()).min(slots.len());
     let mut added = Vec::new();
     for r in refs {
@@ -142,6 +182,7 @@ pub(crate) fn add_to_collage(
             continue;
         }
         slots.insert(pos, r.id);
+        framing.insert(pos, CellFraming::PLAIN);
         pos += 1;
         added.push(r.clone());
     }
@@ -149,7 +190,7 @@ pub(crate) fn add_to_collage(
     if added.is_empty() {
         return (None, skipped);
     }
-    let Some(collage) = relayout(project, collage, slots, &added) else {
+    let Some(collage) = relayout(project, collage, slots, framing, &added) else {
         return (None, refs.len());
     };
     let command = Command::Batch {
@@ -172,7 +213,11 @@ pub(crate) fn remove_cell(project: &Project, collage: &Collage, cell: usize) -> 
     }
     let mut slots = collage.slots.clone();
     slots.remove(cell);
-    relayout(project, collage, slots, &[])
+    let mut framing: Vec<CellFraming> = (0..collage.slots.len())
+        .map(|i| collage.framing_of(i))
+        .collect();
+    framing.remove(cell);
+    relayout(project, collage, slots, framing, &[])
 }
 
 /// Whether the clips at `indices` can become one collage: 2–6 photos or
@@ -204,7 +249,12 @@ pub(crate) fn make_collage(project: &Project, indices: &[usize]) -> Option<(Comm
         .map(|&i| project.media.get(&project.clips[i].media).cloned())
         .collect::<Option<_>>()?;
     let first = &project.clips[indices[0]];
-    let mut clip = collage_clip(project, &refs)?;
+    let framings: Vec<CellFraming> = indices
+        .iter()
+        .zip(&refs)
+        .map(|(&i, r)| framing_of_clip(&project.clips[i], r.kind))
+        .collect();
+    let mut clip = collage_clip(project, &refs, &framings)?;
     clip.transition_in = first.transition_in;
     clip.offset = first.offset;
     let id = clip.id;
@@ -235,6 +285,13 @@ pub(crate) fn split_collage(project: &Project, index: usize) -> Option<Command> 
         .map(|id| project.media.get(id).cloned())
         .collect::<Option<_>>()?;
     let mut clips = clips_for(project, &refs);
+    for (i, c) in clips.iter_mut().enumerate() {
+        let f = collage.framing_of(i);
+        c.rotate = f.turn;
+        if c.is_photo() {
+            c.transform = f.transform;
+        }
+    }
     if let Some(first) = clips.first_mut() {
         first.transition_in = clip.transition_in;
         first.offset = clip.offset;
@@ -265,6 +322,7 @@ pub(crate) fn swap_cells(collage: &Collage, a: usize, b: usize) -> Option<Collag
     }
     let mut out = collage.clone();
     out.slots.swap(a, b);
+    out.swap_framing(a, b);
     Some(out)
 }
 
@@ -323,8 +381,8 @@ pub(crate) fn card_cell_at(collage: &Collage, aspect: f64, fx: f64, fy: f64) -> 
 mod tests {
     use super::*;
     use crate::editor_view::{adopt_library_fixes, trim_in_place};
-    use clipforge_core::MediaId;
     use clipforge_core::project::{Transition, TransitionKind};
+    use clipforge_core::{CellFraming, Crop, MediaId, Quarter, Transform};
 
     // ----- collages -------------------------------------------------------
 
@@ -593,5 +651,238 @@ mod tests {
         collage.layout = CollageLayout::TwoSideBySide;
         collage.spacing = CollageSpacing::Wide;
         assert_eq!(card_cell_at(&collage, a, 0.5, 0.5), None);
+    }
+
+    // ----- framing (#34) ---------------------------------------------------
+
+    fn framed_project() -> Project {
+        let mut p = collage_project();
+        p.clips[0].rotate = Quarter::Cw90;
+        p.clips[0].transform = Transform {
+            zoom: 15_000,
+            x: 500,
+            ..Transform::IDENTITY
+        };
+        p.clips[3].rotate = Quarter::Cw180;
+        p
+    }
+
+    #[test]
+    fn making_a_collage_copies_turn_and_transform_into_the_cells() {
+        let mut p = framed_project();
+        let photo = p.clips[0].media;
+        let video = p.clips[3].media;
+        let (cmd, _) = make_collage(&p, &[0, 3]).unwrap();
+        cmd.apply(&mut p).unwrap();
+        let c = p.clips[0].as_collage().unwrap();
+        let cell = |id| c.slots.iter().position(|s| *s == id).unwrap();
+        assert_eq!(
+            c.framing_of(cell(photo)),
+            CellFraming {
+                turn: Quarter::Cw90,
+                transform: Transform {
+                    zoom: 15_000,
+                    x: 500,
+                    ..Transform::IDENTITY
+                },
+            }
+        );
+        assert_eq!(
+            c.framing_of(cell(video)),
+            CellFraming {
+                turn: Quarter::Cw180,
+                transform: Transform::IDENTITY,
+            }
+        );
+    }
+
+    #[test]
+    fn splitting_gives_the_clips_their_turn_and_transform_back() {
+        let mut p = framed_project();
+        let before: Vec<_> = p.clips.clone();
+        let (cmd, _) = make_collage(&p, &[0, 3]).unwrap();
+        cmd.apply(&mut p).unwrap();
+        let after_make = p.clone();
+        let split = split_collage(&p, 0).unwrap();
+        let undo = split.apply(&mut p).unwrap();
+        let by_media = |m| p.clips.iter().find(|c| c.media == m).unwrap().clone();
+        let photo = by_media(before[0].media);
+        assert_eq!(photo.rotate, Quarter::Cw90);
+        assert_eq!(photo.transform, before[0].transform);
+        assert_eq!(photo.fit, p.settings.default_fit, "fit stays the default");
+        let video = by_media(before[3].media);
+        assert_eq!(video.rotate, Quarter::Cw180);
+        assert_eq!(video.transform, Transform::IDENTITY);
+        undo.apply(&mut p).unwrap();
+        assert_eq!(p.clips, after_make.clips, "undo of split");
+    }
+
+    #[test]
+    fn undo_of_make_restores_the_clips_exactly() {
+        let mut p = framed_project();
+        let before = p.clips.clone();
+        let (cmd, _) = make_collage(&p, &[0, 3]).unwrap();
+        let undo = cmd.apply(&mut p).unwrap();
+        undo.apply(&mut p).unwrap();
+        assert_eq!(p.clips, before);
+    }
+
+    #[test]
+    fn shown_aspect_follows_turns_areas_and_transform_crops() {
+        let landscape = pic(RefKind::Photo, (1600, 1200), None);
+        assert!((shown_aspect(&landscape, CellFraming::PLAIN) - 4.0 / 3.0).abs() < 1e-9);
+        let turned = CellFraming {
+            turn: Quarter::Cw90,
+            ..CellFraming::PLAIN
+        };
+        assert!(shown_aspect(&landscape, turned) < 1.0);
+        let library_turned = MediaRef {
+            rotate: Quarter::Cw90,
+            ..landscape.clone()
+        };
+        assert!(shown_aspect(&library_turned, CellFraming::PLAIN) < 1.0);
+        assert!(
+            (shown_aspect(&library_turned, turned) - 4.0 / 3.0).abs() < 1e-9,
+            "library turn and cell turn add up"
+        );
+        let area = clipforge_core::CropArea {
+            x: 0,
+            y: 0,
+            width: 5_000,
+            height: 10_000,
+        };
+        let cropped = MediaRef {
+            crop: Some(area),
+            ..landscape.clone()
+        };
+        let a = shown_aspect(&cropped, CellFraming::PLAIN);
+        assert!((a - 0.5 * 4.0 / 3.0).abs() < 1e-9, "area narrows it: {a}");
+        let t = CellFraming {
+            turn: Quarter::None,
+            transform: Transform {
+                crop: Crop {
+                    left: 5_000,
+                    ..Crop::default()
+                },
+                ..Transform::IDENTITY
+            },
+        };
+        let a = shown_aspect(&landscape, t);
+        assert!((a - 0.5 * 4.0 / 3.0).abs() < 1e-9, "transform crop: {a}");
+    }
+
+    #[test]
+    fn framing_of_clip_keeps_the_transform_for_photos_only() {
+        let p = framed_project();
+        let f = framing_of_clip(&p.clips[0], RefKind::Photo);
+        assert_eq!(f.turn, Quarter::Cw90);
+        assert_eq!(f.transform, p.clips[0].transform);
+        let mut v = p.clips[3].clone();
+        v.transform = Transform {
+            zoom: 20_000,
+            ..Transform::IDENTITY
+        };
+        let f = framing_of_clip(&v, RefKind::Video);
+        assert_eq!(f.turn, Quarter::Cw180);
+        assert!(f.transform.is_identity());
+    }
+
+    #[test]
+    fn arrange_gives_turned_landscape_photos_portrait_cells() {
+        let landscape = pic(RefKind::Photo, (1600, 1200), None);
+        let turned = CellFraming {
+            turn: Quarter::Cw90,
+            ..CellFraming::PLAIN
+        };
+        let refs = [landscape.clone(), landscape.clone(), landscape.clone()];
+        let p = Project::new();
+        let aspect = p.settings.aspect.ratio();
+        let cells = |framings: &[CellFraming]| {
+            let clip = collage_clip(&p, &refs, framings).unwrap();
+            let col = clip.as_collage().unwrap().clone();
+            let widest = col
+                .rects(aspect * 100.0, 100.0)
+                .iter()
+                .map(|r| r.aspect())
+                .fold(0.0_f64, f64::max);
+            (col, widest)
+        };
+        let (plain_col, plain) = cells(&[CellFraming::PLAIN; 3]);
+        let (turned_col, both) = cells(&[turned; 3]);
+        assert_ne!(
+            plain_col.layout, turned_col.layout,
+            "the layout follows the shown shape"
+        );
+        assert!(both < plain, "turned pictures: {both}, plain: {plain}");
+        assert_eq!(turned_col.framing, vec![turned; 3]);
+    }
+
+    fn collage_of(p: &Project) -> Collage {
+        let refs: Vec<MediaRef> = p.media.values().take(3).cloned().collect();
+        let framings = [
+            CellFraming {
+                turn: Quarter::Cw90,
+                ..CellFraming::PLAIN
+            },
+            CellFraming::PLAIN,
+            CellFraming {
+                turn: Quarter::Cw270,
+                ..CellFraming::PLAIN
+            },
+        ];
+        let mut c = collage_clip(p, &refs, &framings)
+            .unwrap()
+            .as_collage()
+            .unwrap()
+            .clone();
+        // Fix the order so the cells are predictable.
+        c.slots = refs.iter().map(|r| r.id).collect();
+        c.framing = framings.to_vec();
+        c.normalise_framing();
+        c
+    }
+
+    #[test]
+    fn swapping_cells_moves_the_framing_with_the_picture() {
+        let p = collage_project();
+        let c = collage_of(&p);
+        let out = swap_cells(&c, 0, 2).unwrap();
+        assert_eq!(out.framing_of(0).turn, Quarter::Cw270);
+        assert_eq!(out.framing_of(2).turn, Quarter::Cw90);
+        assert_eq!(out.slots[0], c.slots[2]);
+    }
+
+    #[test]
+    fn removing_a_cell_drops_its_framing() {
+        let p = collage_project();
+        let c = collage_of(&p);
+        let out = remove_cell(&p, &c, 0).unwrap();
+        assert_eq!(out.slots, c.slots[1..].to_vec());
+        assert_eq!(out.framing_of(0), CellFraming::PLAIN);
+        assert_eq!(out.framing_of(1).turn, Quarter::Cw270);
+    }
+
+    #[test]
+    fn added_pictures_get_plain_cells_and_the_rest_keep_theirs() {
+        let p = collage_project();
+        let mut p2 = p.clone();
+        let c = collage_of(&p);
+        let (make, _) = make_collage(&p2, &[0, 1]).unwrap();
+        make.apply(&mut p2).unwrap();
+        Command::SetCollage {
+            index: 0,
+            collage: c.clone(),
+        }
+        .apply(&mut p2)
+        .unwrap();
+        let extra = pic(RefKind::Photo, (800, 600), None);
+        let (cmd, skipped) = add_to_collage(&p2, 0, std::slice::from_ref(&extra), Some(1));
+        assert_eq!(skipped, 0);
+        cmd.unwrap().apply(&mut p2).unwrap();
+        let out = p2.clips[0].as_collage().unwrap();
+        assert_eq!(out.slots[1], extra.id);
+        assert_eq!(out.framing_of(0).turn, Quarter::Cw90);
+        assert_eq!(out.framing_of(1), CellFraming::PLAIN);
+        assert_eq!(out.framing_of(3).turn, Quarter::Cw270);
     }
 }

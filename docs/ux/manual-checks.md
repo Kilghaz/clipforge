@@ -687,3 +687,11 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 - [ ] Another clip of the same photo keeps its own framing; Duplicate keeps the transform of the copy.
 - [ ] Videos, collages and titles offer no Transform.
 - [ ] Portrait project (9:16): the round knob above the frame can still be grabbed.
+
+### Collage framing (#34)
+
+- [ ] Rotate a photo clip 90 degrees and give it a zoom or offset (Transform), then "Make collage" with another clip: the cell shows the picture turned and framed like the clip did, in a portrait-shaped cell; a turned video carries its turn too.
+- [ ] "Split into clips" gives each clip its turn and transform back; one Undo each restores the previous state exactly.
+- [ ] Cell menu (timeline submenu and inspector) "Rotate left / Rotate right" turns only that cell: the same picture in the library, in another clip and in another collage stays as it was; one Undo per click.
+- [ ] Swapping two cells moves each picture with its turn and transform; removing a cell drops its framing; a picture dropped into a collage starts unturned.
+- [ ] The timeline card and the inspector canvas show the cells turned and transformed like the monitor.

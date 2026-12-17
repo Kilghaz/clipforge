@@ -37,7 +37,7 @@ Gallery rows: two `CollageSlots` (3 pictures with a video badge and a missing th
 | settle animation | NN/G: ~100 ms move towards the new location | none, cells re-render at once | ❌ | Gaps |
 | remove button per cell | NN/G: no hidden actions | 24 px × (quiet `IconButton` on the badge backdrop), top right, always visible; tooltip "Remove from collage", accessible "Remove picture {n} from the collage" | ✅ | gallery row, `collage_cells_swap_on_two_clicks_and_on_a_drag` |
 | drop target for library items | Spectrum DropZone: highlight while an acceptable drag is over it | `drop-hover`: accent 2 px border + drop tint over the canvas; the drag ghost turns accent | ✅ | gallery row, scene `collage-empty` |
-| picture menu | Fluent context menu; NN/G: same labels as the library | native `ContextMenuArea` (inspector only, `menu-enabled`): Crop area… (disabled for videos), Rotate left, Rotate right, Tags (check items, New tag…), Show in library, Show in folder, Remove from collage; acts on that picture only | ✅ | `a_right_click_on_a_collage_picture_focuses_it_and_asks_for_its_menu` |
+| picture menu | Fluent context menu; NN/G: same labels as the library | native `ContextMenuArea` (inspector only, `menu-enabled`): Crop area… (disabled for videos), Rotate left, Rotate right (turn only this cell, not the picture in the library or other clips; #34), Tags (check items, New tag…), Show in library, Show in folder, Remove from collage; acts on that picture only | ✅ | `a_right_click_on_a_collage_picture_focuses_it_and_asks_for_its_menu` |
 | empty state | Primer empty states | 1 px border, collage icon, "Drop photos or videos here", the caption names the context menu path | ✅ | scene `collage-empty`, gallery row |
 
 ## States

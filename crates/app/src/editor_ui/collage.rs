@@ -40,7 +40,8 @@ impl Inner {
         let aspect = self.project.settings.aspect.ratio();
         let cells = editor_view::cell_fractions(collage.layout, collage.spacing, aspect);
         let mut out = Vec::with_capacity(cells.len());
-        for (cell, id) in cells.iter().zip(&collage.slots) {
+        for (n, (cell, id)) in cells.iter().zip(&collage.slots).enumerate() {
+            let framing = collage.framing_of(n);
             let media = self.project.media.get(id).cloned();
             let thumb = self.strip_thumb(*id);
             let aspect_of = match shape {
@@ -49,17 +50,18 @@ impl Inner {
                     editor_view::card_cell_aspect(cell.width, cell.height, width)
                 }
             };
-            // The stored thumbnail already has the library's turn; the
-            // monitor draws collage cells with only that turn too.
+            // The stored thumbnail already has the library's turn; the cell's
+            // own turn and transform come on top, like the monitor draws them.
             let crop = thumb.as_ref().map_or_else(Default::default, |img| {
                 let size = img.size();
                 let rotate = media.as_ref().map_or(Quarter::None, |m| m.rotate);
-                let c = editor_view::thumb_crop(
+                let c = editor_view::thumb_crop_transformed(
                     (size.width, size.height),
-                    Quarter::None,
-                    self.project.crop_for(*id, rotate),
+                    framing.turn,
+                    self.project.crop_for(*id, rotate.plus(framing.turn)),
                     Fit::Cover,
                     aspect_of,
+                    &framing.transform,
                 );
                 crate::ui::ThumbCrop {
                     x: c.x,
@@ -345,7 +347,7 @@ impl Inner {
                 .filter(|r| r.kind != clipforge_core::RefKind::Audio)
                 .collect()
         };
-        let Some(clip) = editor_view::collage_clip(&self.project, &refs) else {
+        let Some(clip) = editor_view::collage_clip(&self.project, &refs, &[]) else {
             self.status_text(|s: &Strings<'_>| s.get_collage_needs());
             return;
         };

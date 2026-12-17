@@ -738,6 +738,7 @@ impl EditorController {
         on!(on_clip_context_at, |i, index, x, y| i
             .clip_context_at(index, x, y));
         on!(on_cell_menu_remove, |i| i.cell_menu_remove());
+        on!(on_cell_rotate, |i, dir| i.cell_rotate(dir));
 
         let timer = Timer::default();
         {

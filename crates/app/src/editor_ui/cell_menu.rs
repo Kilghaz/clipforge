@@ -2,7 +2,7 @@
 //! timeline hit test, and "Remove from collage" for that cell. Part of
 //! `editor_ui`; works on the same `Inner` state.
 
-use clipforge_core::Command;
+use clipforge_core::{Command, Quarter};
 use slint::{ComponentHandle, SharedString};
 
 use super::Inner;
@@ -65,6 +65,33 @@ impl Inner {
         }
     }
 
+    /// Timeline and inspector cell menus "Rotate left/right": turns only the
+    /// cell the menu was opened for by a quarter (`dir` < 0 left, else right);
+    /// the library's turn of the picture stays. One undo step.
+    pub(super) fn cell_rotate(&mut self, dir: i32) {
+        let Some((id, cell)) = self.menu_cell else {
+            return;
+        };
+        let Some(index) = self.project.clips.iter().position(|c| c.id == id) else {
+            return;
+        };
+        let Some(mut collage) = self.project.clips[index].as_collage().cloned() else {
+            return;
+        };
+        if cell >= collage.slots.len() {
+            return;
+        }
+        let mut framing = collage.framing_of(cell);
+        framing.turn = if dir < 0 {
+            framing.turn.plus(Quarter::Cw270)
+        } else {
+            framing.turn.plus(Quarter::Cw90)
+        };
+        collage.set_framing(cell, framing);
+        self.apply(Command::SetCollage { index, collage });
+        self.preview_dirty = true;
+    }
+
     /// Remembers (clip index, cell) as the menu's target, fills the menu
     /// state and asks the library to prepare its items; `None` or an empty
     /// cell clears it.
@@ -89,5 +116,46 @@ impl Inner {
         if let (Some((_, _, media, _)), Some(hook)) = (found, self.picture_menu.clone()) {
             hook(media);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clipforge_core::Quarter;
+
+    use crate::test_support::env;
+
+    #[test]
+    fn rotating_a_cell_turns_only_that_cell_in_one_undo_step() {
+        let e = env();
+        let ids = e.import(&["photo_landscape.jpg", "photo_landscape.jpg"], None);
+        let c = e.editor();
+        c.add_media_handle()(ids);
+        e.run_jobs();
+        let mut i = c.inner.borrow_mut();
+        let all: Vec<usize> = (0..i.project.clips.len()).collect();
+        let (cmd, _) = crate::editor_view::make_collage(&i.project, &all).unwrap();
+        i.apply(cmd);
+        let before_media = i.project.media.clone();
+        let id = i.project.clips[0].id;
+        i.menu_cell = Some((id, 1));
+        i.cell_rotate(1);
+        let col = i.project.clips[0].as_collage().unwrap().clone();
+        assert_eq!(col.framing_of(1).turn, Quarter::Cw90);
+        assert_eq!(
+            col.framing_of(0).turn,
+            Quarter::None,
+            "other cell untouched"
+        );
+        assert_eq!(i.project.media, before_media, "library turn unchanged");
+        i.cell_rotate(-1);
+        i.cell_rotate(-1);
+        let col = i.project.clips[0].as_collage().unwrap().clone();
+        assert_eq!(col.framing_of(1).turn, Quarter::Cw270);
+        i.undo();
+        i.undo();
+        i.undo();
+        let col = i.project.clips[0].as_collage().unwrap().clone();
+        assert!(col.framing.is_empty(), "three rotations, three undos");
     }
 }

@@ -43,6 +43,7 @@ pub(crate) struct ThumbCrop {
 /// back to stored pixels (rounded outward, clamped) and the element box is
 /// un-turned for 90/270.
 #[must_use]
+#[allow(dead_code)] // the screenshot binary and the tests use it; the app uses `thumb_crop_transformed`
 pub(crate) fn thumb_crop(
     thumb: (u32, u32),
     extra: Quarter,
