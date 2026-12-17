@@ -4,7 +4,7 @@
 // Not part of the app; nothing here is translated (labels are for us).
 import { Button, ComboBox, CheckBox, Slider, LineEdit, ProgressIndicator, Palette } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar, PreviewTrackRow, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, PaneTabs, TimelineScrollBar } from "components.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, SharpnessBadge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar, PreviewTrackRow, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, PaneTabs, TimelineScrollBar } from "components.slint";
 import { TransformOverlay } from "transform_overlay.slint";
 import { TextBlockTile } from "text_gallery.slint";
 import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView, CropEditor } from "library.slint";
@@ -189,23 +189,26 @@ export component GalleryWindow inherits Window {
             KindBadge { kind: 0; missing: true; }
             Badge { icon: Icons.speaker-mute; label: "Muted"; }
             Badge { text: "HDR"; label: "High dynamic range"; }
+            SharpnessBadge { level: 0; score: 82; }
+            SharpnessBadge { level: 1; score: 41; }
+            SharpnessBadge { level: 2; score: 18; }
         }
         Row {
-            title: "Library cells: photo, selected, video, audio (no thumb), pending, failed, cloud; selected + keyboard focus, focus only";
-            CellView { cell: { index: 0, id: "a", title: "IMG_4021.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0 }; }
-            CellView { cell: { index: 1, id: "b", title: "IMG_4022.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, selected: true }; }
-            CellView { cell: { index: 2, id: "c", title: "Clip 5.mov", subtitle: "0:14 · 4K", image: root.sample, has-image: true, kind: 1 }; }
-            CellView { cell: { index: 3, id: "d", title: "Soundtrack.m4a", subtitle: "3:42", kind: 2 }; }
-            CellView { cell: { index: 4, id: "e", title: "IMG_4023.jpg", subtitle: "12 Jul 2026", kind: 0, pending: true }; }
-            CellView { cell: { index: 5, id: "f", title: "broken.jpg", subtitle: "", kind: 0, failed: true }; }
-            CellView { cell: { index: 6, id: "g", title: "IMG_4024.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, cloud: true }; }
-            CellView { show-focus: true; cell: { index: 7, id: "h", title: "IMG_4025.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, selected: true, focused: true }; }
-            CellView { show-focus: true; cell: { index: 8, id: "i", title: "IMG_4026.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, focused: true }; }
+            title: "Library cells: photo with sharpness badge (sharp, slightly blurry, too blurry on the last), selected, video, audio (no thumb), pending, failed, cloud; selected + keyboard focus, focus only";
+            CellView { cell: { index: 0, id: "a", title: "IMG_4021.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, sharpness: 0, sharpness-score: 82 }; }
+            CellView { cell: { index: 1, id: "b", title: "IMG_4022.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, selected: true, sharpness: 1, sharpness-score: 41 }; }
+            CellView { cell: { index: 2, id: "c", title: "Clip 5.mov", subtitle: "0:14 · 4K", image: root.sample, has-image: true, kind: 1, sharpness: -1 }; }
+            CellView { cell: { index: 3, id: "d", title: "Soundtrack.m4a", subtitle: "3:42", kind: 2, sharpness: -1 }; }
+            CellView { cell: { index: 4, id: "e", title: "IMG_4023.jpg", subtitle: "12 Jul 2026", kind: 0, pending: true, sharpness: -1 }; }
+            CellView { cell: { index: 5, id: "f", title: "broken.jpg", subtitle: "", kind: 0, failed: true, sharpness: -1 }; }
+            CellView { cell: { index: 6, id: "g", title: "IMG_4024.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, cloud: true, sharpness: -1 }; }
+            CellView { show-focus: true; cell: { index: 7, id: "h", title: "IMG_4025.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, selected: true, focused: true, sharpness: -1 }; }
+            CellView { show-focus: true; cell: { index: 8, id: "i", title: "IMG_4026.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, focused: true, sharpness: 2, sharpness-score: 18 }; }
         }
         Row {
             title: "Library organisation: in this project + tags, missing file; folder tile; tag chips (plain, removable)";
-            CellView { cell: { index: 0, id: "a", title: "IMG_4021.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, used: true, tag-colors: [0, 3, 5] }; }
-            CellView { cell: { index: 1, id: "b", title: "IMG_4022.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, missing: true }; }
+            CellView { cell: { index: 0, id: "a", title: "IMG_4021.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, used: true, tag-colors: [0, 3, 5], sharpness: -1 }; }
+            CellView { cell: { index: 1, id: "b", title: "IMG_4022.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, missing: true, sharpness: -1 }; }
             FolderView { folder: { id: 1, name: "Italy 2026", count: 124 }; }
             VerticalLayout {
                 spacing: Theme.space-s;
@@ -222,12 +225,12 @@ export component GalleryWindow inherits Window {
             ProjectCardView { show-focus: true; selected: true; card: { title: "Alps", event: "2025-08-15", clips: 96, length: "7:20", edited: "2026-09-01", cover: root.sample, has-cover: true }; }
         }
         Row {
-            title: "Library list rows (560 px): photo in project with tags, selected video, folder row";
+            title: "Library list rows (560 px; sharpness column): photo in project with tags, selected video, folder row";
             VerticalLayout {
                 width: 560px;
                 spacing: 4px;
-                ListItemView { cell: { index: 0, id: "a", title: "IMG_4021.jpg", image: root.sample, has-image: true, kind: 0, used: true, tag-colors: [0, 3], tag-text: "Family, Beach", date: "2026-07-12", size: "4.1 MB" }; }
-                ListItemView { cell: { index: 1, id: "b", title: "Clip 5.mov", image: root.sample, has-image: true, kind: 1, selected: true, date: "2026-07-13", length: "0:14", size: "88 MB" }; }
+                ListItemView { cell: { index: 0, id: "a", title: "IMG_4021.jpg", image: root.sample, has-image: true, kind: 0, used: true, tag-colors: [0, 3], tag-text: "Family, Beach", date: "2026-07-12", size: "4.1 MB", sharpness: 2, sharpness-score: 18 }; }
+                ListItemView { cell: { index: 1, id: "b", title: "Clip 5.mov", image: root.sample, has-image: true, kind: 1, selected: true, date: "2026-07-13", length: "0:14", size: "88 MB", sharpness: -1 }; }
                 FolderView { list: true; folder: { id: 2, name: "Alps", count: 1 }; }
             }
         }

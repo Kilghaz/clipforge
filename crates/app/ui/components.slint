@@ -606,6 +606,20 @@ export component Badge inherits Rectangle {
     if root.label != "" : Tooltip { text: @markdown("\{root.label}"); }
 }
 
+/// Traffic-light sharpness of a photo (#30). level: -1 none (not drawn),
+/// 0 sharp, 1 slightly blurry, 2 too blurry. Colour never carries the meaning
+/// alone: every level has its own icon and the tooltip names it.
+export component SharpnessBadge inherits Badge {
+    in property <int> level: -1;
+    in property <int> score: 0;
+    visible: root.level >= 0;
+    icon: root.level == 0 ? Icons.checkmark-circle : root.level == 1 ? Icons.warning : Icons.error-circle;
+    tint: root.level == 0 ? Theme.success : root.level == 1 ? Theme.warning : Theme.danger;
+    label: root.level == 0 ? @tr("Sharp – sharpness {}", root.score)
+        : root.level == 1 ? @tr("Slightly blurry – sharpness {}", root.score)
+        : root.level == 2 ? @tr("Too blurry – sharpness {}", root.score) : "";
+}
+
 /// Empty state: what this area is, why it is empty, one next step
 /// (Primer "Empty states", Spectrum "Illustrated message").
 export component EmptyState inherits VerticalLayout {

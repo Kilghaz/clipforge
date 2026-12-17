@@ -359,6 +359,10 @@ impl LibraryController {
             i.view.unused_only = on;
             i.refresh();
         });
+        on!(on_blurry_toggled, |i, on| {
+            i.view.blurry_only = on;
+            i.refresh();
+        });
         on!(on_list_mode_toggled, |i, on| i.set_list_mode(on));
         on!(on_header_sort, |i, idx| {
             let (sort, desc) = library_view::header_sort(
@@ -560,6 +564,7 @@ impl Inner {
                 s.set_col_length(c.length);
                 s.set_col_tags(c.tags);
                 s.set_col_size(c.size);
+                s.set_col_sharp(c.sharpness);
             }
         }
         let columns = if self.list_mode {
@@ -661,6 +666,7 @@ impl Inner {
         s.set_searching(self.view.searching());
         s.set_tag_filter_count(to_i32(self.view.tags.len()));
         s.set_unused_only(self.view.unused_only);
+        s.set_blurry_only(self.view.blurry_only);
         self.sync_tags();
     }
 
@@ -753,6 +759,7 @@ impl Inner {
                         image: image.unwrap_or_default(),
                         selected: self.selection.ids.contains(&id),
                         focused: self.selection.focus == Some(i),
+                        sharpness: -1,
                         ..Default::default()
                     }
                 })
@@ -1102,6 +1109,14 @@ fn fill_cell(c: &mut MediaCell, r: &MediaRecord) {
             .unwrap_or_default(),
     );
     c.size = SharedString::from(format::bytes(r.fingerprint.size));
+    // Only photos carry a score; videos and audio never show the badge.
+    let (level, score) = library_view::sharpness_cell(if r.kind == MediaKind::Photo {
+        r.sharpness
+    } else {
+        None
+    });
+    c.sharpness = level;
+    c.sharpness_score = score;
     c.subtitle = SharedString::from(match &r.info {
         Some(info) => match (info.duration, info.display_size()) {
             (Some(d), _) => format::duration(d),

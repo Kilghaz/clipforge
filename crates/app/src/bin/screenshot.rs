@@ -518,6 +518,8 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                 pending: index == 11,
                 selected: index == 1 || index == 4,
                 focused: false,
+                sharpness: if kind == 0 { [0, 1, 2][(index % 3) as usize] } else { -1 },
+                sharpness_score: if kind == 0 { [82, 41, 18][(index % 3) as usize] } else { 0 },
                 ..Default::default()
             });
             index += 1;
@@ -716,7 +718,7 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
         "library-folders" | "library-list" => {
             let list = scene == "library-list";
             app.global::<Shell>()
-                .set_library_width(if list { 620.0 } else { 440.0 });
+                .set_library_width(if list { 720.0 } else { 440.0 });
             library.set_list_mode(list);
             library.set_crumbs(ModelRc::new(VecModel::from(vec![
                 Crumb {

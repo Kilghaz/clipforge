@@ -157,3 +157,48 @@ fn every_settings_window_control_has_an_accessible_name() {
         missing.join("\n")
     );
 }
+
+/// #30: a scored photo cell exposes the sharpness badge with its word and
+/// number; the "Blurry only" toggle has a name.
+#[test]
+fn sharpness_badge_and_blurry_toggle_are_named() {
+    use crate::support::window;
+    use crate::ui::{GridRow, LibraryState, MediaCell};
+    use i_slint_backend_testing::ElementHandle;
+    use slint::{ModelRc, VecModel};
+
+    let w = window();
+    let l = w.global::<LibraryState>();
+    let cell = |index: i32, sharpness: i32, score: i32| MediaCell {
+        index,
+        title: format!("IMG_{index}.jpg").into(),
+        kind: 0,
+        sharpness,
+        sharpness_score: score,
+        ..MediaCell::default()
+    };
+    l.set_rows(ModelRc::new(VecModel::from(vec![GridRow {
+        cells: ModelRc::new(VecModel::from(vec![
+            cell(0, 2, 18),
+            cell(1, 0, 82),
+            cell(2, -1, 0),
+        ])),
+        folders: ModelRc::default(),
+    }])));
+    l.set_total_count(3);
+    for label in [
+        "Too blurry – sharpness 18",
+        "Sharp – sharpness 82",
+        "Blurry only",
+    ] {
+        assert_eq!(
+            ElementHandle::find_by_accessible_label(&w, label).count(),
+            1,
+            "{label}"
+        );
+    }
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&w, "Slightly blurry – sharpness 41").count(),
+        0
+    );
+}

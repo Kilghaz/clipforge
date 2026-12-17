@@ -38,6 +38,7 @@ impl Inner {
                 self.view.filter = library_view::KindFilter::All;
                 self.view.tags.clear();
                 self.view.unused_only = false;
+                self.view.blurry_only = false;
                 let s = w.global::<LibraryState>();
                 s.set_search_text(SharedString::default());
                 s.set_filter_index(0);

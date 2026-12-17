@@ -5,6 +5,7 @@ use std::collections::{HashSet, VecDeque};
 
 use clipforge_core::MediaId;
 use clipforge_library::{Folder, FolderId, FolderScope, Query, Sort, TagId};
+use clipforge_media::sharpness::Level;
 use clipforge_media::MediaKind;
 
 /// Width of one grid cell including its gap, in logical pixels. Must match
@@ -85,16 +86,18 @@ pub(crate) enum SortChoice {
     Added,
     Length,
     Size,
+    Sharpness,
 }
 
 impl SortChoice {
-    pub(crate) const ALL: [SortChoice; 6] = [
+    pub(crate) const ALL: [SortChoice; 7] = [
         SortChoice::Date,
         SortChoice::Name,
         SortChoice::Kind,
         SortChoice::Added,
         SortChoice::Length,
         SortChoice::Size,
+        SortChoice::Sharpness,
     ];
 
     #[must_use]
@@ -122,14 +125,18 @@ impl SortChoice {
             SortChoice::Added => Sort::AddedAt,
             SortChoice::Length => Sort::Duration,
             SortChoice::Size => Sort::FileSize,
+            SortChoice::Sharpness => Sort::Sharpness,
         }
     }
 
     /// Dates, additions, lengths and sizes read best largest-first; names
-    /// and types A to Z.
+    /// and types A to Z; sharpness blurriest first.
     #[must_use]
     pub(crate) fn default_descending(self) -> bool {
-        !matches!(self, SortChoice::Name | SortChoice::Kind)
+        !matches!(
+            self,
+            SortChoice::Name | SortChoice::Kind | SortChoice::Sharpness
+        )
     }
 }
 
@@ -146,6 +153,8 @@ pub(crate) struct ViewState {
     pub tags: Vec<TagId>,
     /// Hide items the open project uses.
     pub unused_only: bool,
+    /// Only photos that are slightly or too blurry (#30).
+    pub blurry_only: bool,
 }
 
 /// The view "Show in library" switches to: no search or filters (so the
@@ -156,6 +165,7 @@ pub(crate) fn view_to_show(view: &ViewState, folder: Option<FolderId>) -> ViewSt
         filter: KindFilter::All,
         tags: Vec::new(),
         unused_only: false,
+        blurry_only: false,
         folder,
         sort: view.sort,
         descending: view.descending,
@@ -172,6 +182,7 @@ impl Default for ViewState {
             folder: None,
             tags: Vec::new(),
             unused_only: false,
+            blurry_only: false,
         }
     }
 }
@@ -185,6 +196,7 @@ impl ViewState {
             || self.filter != KindFilter::All
             || !self.tags.is_empty()
             || self.unused_only
+            || self.blurry_only
     }
 
     /// The catalogue query; `used` are the items of the open project
@@ -201,6 +213,7 @@ impl ViewState {
             FolderScope::In(self.folder)
         };
         q.tags_all.clone_from(&self.tags);
+        q.only_blurry = self.blurry_only;
         if self.unused_only {
             q.exclude = used.iter().copied().collect();
             q.exclude.sort();
@@ -297,9 +310,10 @@ pub(crate) struct ListColumns {
     pub length: bool,
     pub tags: bool,
     pub size: bool,
+    pub sharpness: bool,
 }
 
-/// Columns drop from the right as the panel narrows (Size first).
+/// Columns drop from the right as the panel narrows (Sharpness first).
 #[must_use]
 pub(crate) fn list_columns(width: f32) -> ListColumns {
     ListColumns {
@@ -308,6 +322,16 @@ pub(crate) fn list_columns(width: f32) -> ListColumns {
         length: width >= 460.0,
         tags: width >= 540.0,
         size: width >= 620.0,
+        sharpness: width >= 700.0,
+    }
+}
+
+/// Slint (level, score) of a photo's sharpness; level -1 draws no badge.
+#[must_use]
+pub(crate) fn sharpness_cell(score: Option<u8>) -> (i32, i32) {
+    match score {
+        None => (-1, 0),
+        Some(s) => (Level::of(s).index(), i32::from(s)),
     }
 }
 
@@ -1036,5 +1060,27 @@ mod tests {
         assert_eq!(SortChoice::Size.index(), 5);
         assert_eq!(rows_in_band(10, 10.0, 130.0), vec![0, 1, 2]);
         assert_eq!(rows_in_band(2, 0.0, 1000.0), vec![0, 1]);
+    }
+
+    #[test]
+    fn sharpness_sort_filter_and_cell() {
+        assert_eq!(SortChoice::ALL.len(), 7);
+        assert_eq!(SortChoice::Sharpness.index(), 6);
+        assert_eq!(SortChoice::from_index(6), SortChoice::Sharpness);
+        assert!(!SortChoice::Sharpness.default_descending());
+        let used = HashSet::new();
+        let mut v = ViewState::default();
+        assert!(!v.query(&used).only_blurry);
+        v.blurry_only = true;
+        assert!(v.searching());
+        assert!(v.query(&used).only_blurry);
+        assert!(!view_to_show(&v, None).blurry_only);
+        let c = list_columns(700.0);
+        assert!(c.sharpness);
+        assert!(!list_columns(620.0).sharpness && list_columns(620.0).size);
+        assert_eq!(sharpness_cell(None), (-1, 0));
+        assert_eq!(sharpness_cell(Some(80)), (0, 80));
+        assert_eq!(sharpness_cell(Some(40)), (1, 40));
+        assert_eq!(sharpness_cell(Some(10)), (2, 10));
     }
 }

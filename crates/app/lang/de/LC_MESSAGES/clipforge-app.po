@@ -1089,6 +1089,21 @@ msgstr "Nur Elemente zeigen, die nicht im Projekt sind"
 msgid "Size"
 msgstr "Größe"
 
+msgid "Sharpness"
+msgstr "Schärfe"
+
+msgid "Blurry only"
+msgstr "Nur unscharfe"
+
+msgid "Sharp – sharpness {}"
+msgstr "Scharf – Schärfe {}"
+
+msgid "Slightly blurry – sharpness {}"
+msgstr "Leicht unscharf – Schärfe {}"
+
+msgid "Too blurry – sharpness {}"
+msgstr "Zu unscharf – Schärfe {}"
+
 msgid "Descending. Click for ascending"
 msgstr "Absteigend. Klicken für aufsteigend"
 

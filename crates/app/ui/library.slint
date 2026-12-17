@@ -1,7 +1,7 @@
 import { ListView, LineEdit, ComboBox, Button, ScrollView, ProgressIndicator, CheckBox, DatePickerPopup, TimePickerPopup, Date, Time } from "std-widgets.slint";
 import { Shell } from "shell.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, ActionButton, SearchField, Bar, SectionLabel, Caption, BodyText, Title, Divider, Badge, EmptyState, InfoBar, SwatchGroup, PaneTabs } from "components.slint";
+import { Icon, IconButton, ActionButton, SearchField, Bar, SectionLabel, Caption, BodyText, Title, Divider, Badge, SharpnessBadge, EmptyState, InfoBar, SwatchGroup, PaneTabs } from "components.slint";
 
 export struct MediaCell {
     index: int,
@@ -32,6 +32,9 @@ export struct MediaCell {
     size: string,
     /// Folder path, shown under the name while searching.
     place: string,
+    /// Sharpness level of a photo: -1 not checked, 0 sharp, 1 slightly blurry, 2 too blurry.
+    sharpness: int,
+    sharpness-score: int,
 }
 
 /// A virtual folder tile (grid) or row (list).
@@ -166,6 +169,7 @@ export global LibraryState {
     in-out property <[TagView]> tags;
     in-out property <int> tag-filter-count;
     in-out property <bool> unused-only;
+    in-out property <bool> blurry-only;
     in-out property <[FolderChoice]> folder-choices;
     /// Folder whose name is being edited (-1: none).
     in-out property <int> renaming-folder: -1;
@@ -178,6 +182,7 @@ export global LibraryState {
     in-out property <bool> col-length: true;
     in-out property <bool> col-tags: true;
     in-out property <bool> col-size: true;
+    in-out property <bool> col-sharp: true;
     /// A tag created in the flyout goes onto the selection.
     in-out property <bool> tag-assign-mode;
     callback open-folder(int);
@@ -221,6 +226,7 @@ export global LibraryState {
     callback search-changed(string);
     callback filter-changed(int);
     callback sort-changed(int);
+    callback blurry-toggled(bool);
     callback direction-toggled();
     /// Press on a cell with modifiers (shift, toggle).
     callback cell-pressed(int, bool, bool);
@@ -407,6 +413,12 @@ export component CellView inherits Rectangle {
                 x: parent.width - self.width - Theme.space-xs;
                 y: Theme.space-xs;
             }
+            if root.cell.kind == 0 && root.cell.sharpness >= 0 : SharpnessBadge {
+                level: root.cell.sharpness;
+                score: root.cell.sharpness-score;
+                x: parent.width - self.width - Theme.space-xs;
+                y: parent.height - self.height - Theme.space-xs;
+            }
             if root.cell.used : UsedBadge {
                 x: Theme.space-xs;
                 y: Theme.space-xs;
@@ -529,6 +541,17 @@ export component ListItemView inherits Rectangle {
             Caption { text: root.cell.tag-text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
         }
         if LibraryState.col-size : Caption { text: root.cell.size; width: 64px; vertical-alignment: center; horizontal-alignment: right; }
+        if LibraryState.col-sharp : HorizontalLayout {
+            width: 72px;
+            spacing: Theme.space-xs;
+            alignment: end;
+            if root.cell.kind == 0 && root.cell.sharpness >= 0 : SharpnessBadge {
+                level: root.cell.sharpness;
+                score: root.cell.sharpness-score;
+                y: (parent.height - self.height) / 2;
+            }
+            if root.cell.kind == 0 && root.cell.sharpness >= 0 : Caption { text: root.cell.sharpness-score; vertical-alignment: center; horizontal-alignment: right; width: 28px; }
+        }
     }
     if root.show-focus : Rectangle {
         border-radius: Theme.radius-m;
@@ -899,6 +922,13 @@ export component LibraryPage inherits Rectangle {
                     clicked => { LibraryState.unused-toggled(self.checked); }
                 }
                 IconButton {
+                    icon: Icons.blur;
+                    checkable: true;
+                    checked <=> LibraryState.blurry-only;
+                    tooltip: @tr("Blurry only");
+                    clicked => { LibraryState.blurry-toggled(self.checked); }
+                }
+                IconButton {
                     icon: LibraryState.list-mode ? Icons.grid : Icons.list;
                     tooltip: LibraryState.list-mode ? @tr("Show as grid") : @tr("Show as list");
                     clicked => { LibraryState.list-mode-toggled(!LibraryState.list-mode); }
@@ -921,7 +951,7 @@ export component LibraryPage inherits Rectangle {
                     horizontal-stretch: 1;
                     min-width: 96px;
                     height: Theme.control-height;
-                    model: [@tr("Date"), @tr("Name"), @tr("Type"), @tr("Added"), @tr("Length"), @tr("Size")];
+                    model: [@tr("Date"), @tr("Name"), @tr("Type"), @tr("Added"), @tr("Length"), @tr("Size"), @tr("Sharpness")];
                     current-index <=> LibraryState.sort-index;
                     selected => { LibraryState.sort-changed(self.current-index); }
                     accessible-label: @tr("Sort by");
@@ -972,6 +1002,7 @@ export component LibraryPage inherits Rectangle {
                 if LibraryState.col-length : ColumnHeader { title: @tr("Length"); sort: 4; width: 48px; }
                 if LibraryState.col-tags : ColumnHeader { title: @tr("Tags"); sort: -1; width: 88px; }
                 if LibraryState.col-size : ColumnHeader { title: @tr("Size"); sort: 5; width: 64px; }
+                if LibraryState.col-sharp : ColumnHeader { title: @tr("Sharpness"); sort: 6; width: 72px; }
             }
         }
         // Grid
@@ -1140,6 +1171,7 @@ export component LibraryPage inherits Rectangle {
                     LibraryState.filter-changed(0);
                     LibraryState.clear-tag-filter();
                     if LibraryState.unused-only { LibraryState.unused-only = false; LibraryState.unused-toggled(false); }
+                    if LibraryState.blurry-only { LibraryState.blurry-only = false; LibraryState.blurry-toggled(false); }
                 }
             }
         }
