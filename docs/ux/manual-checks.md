@@ -178,14 +178,42 @@ Things CI cannot verify. Run before tagging a milestone.
       both.
 - [ ] "Add music…" (lane, Music inspector or Edit menu) picks audio files;
       they are imported and appear as songs a moment later ("Added N songs").
-- [ ] The lane shows songs back to back on the clips' time scale; with Loop
-      on, the playlist repeats (dimmed) until the show ends; the fade-out
-      darkens the end.
-- [ ] Clicking the lane selects the music (ring) and the inspector shows
-      Songs, Volume, Fades, Length; Escape, a clip click or empty strip space
-      leaves it. Tab reaches the lane; Enter selects it.
-- [ ] Move up / down / remove reorder the playlist; each is one undo step;
-      Delete with the music selected removes all songs.
+- [ ] The lane shows songs where they sit on the clips' time scale; with
+      Loop on, the songs repeat (dimmed) from the end of the last song until
+      the show ends; the fade-out darkens the end.
+- [ ] Clicking a song selects it and the inspector shows Songs (in timeline
+      order, Remove per row), Volume, Fades, Length; Escape, a clip click or
+      empty lane / strip space leaves it. Tab reaches the lane; Enter
+      selects every song. Delete removes only the selected songs.
+
+### Moving and cutting songs (#37)
+
+- [ ] Shift-click selects a range of songs in time order; Cmd/Ctrl-click
+      adds a song, a second Cmd/Ctrl-click (without dragging) removes it.
+- [ ] Drag a song into an empty part of the lane: it plays there, the gap
+      before it is silent (preview and export). Drag it past the end of the
+      show: it stays, shaded, and is silent.
+- [ ] Drag a song onto another: the overlap shows an X and the music
+      crossfades across it. Drag a third song onto the overlap: it stops
+      where a third song would join.
+- [ ] Drag a song's edges: start and end trim, never beyond the song's own
+      start or end; the inspector shows the trimmed length.
+- [ ] With snapping on, edges snap to photo and video edges, the playhead
+      and other songs' edges (pink guide); Cmd/Ctrl while dragging flips
+      snapping; Esc during a drag or trim puts the song back.
+- [ ] Cmd/Ctrl+B, Edit > Split at playhead and the song's context menu cut
+      the song under the playhead in two; playback across the cut sounds
+      unchanged (also inside a crossfade). Disabled with no song under the
+      playhead.
+- [ ] Each move, trim, split and remove is one undo step.
+- [ ] Drop audio from the library on the music lane: an accent marker shows
+      where; the songs start there (after the last song if three would play
+      at once). "Add music…" puts songs after the last song.
+- [ ] "Fit slideshow to music" ends the show with the last song (gaps and
+      trims counted). Loop on: the whole arrangement repeats from the last
+      song's end. Fade in starts with the first song.
+- [ ] A project saved before #37 opens with its songs back to back and
+      sounds as before.
 - [ ] Playback: music plays from the playhead, fades in and out, and gets
       quieter under a video clip with sound (Lower under video sound);
       the export has the same mix.
