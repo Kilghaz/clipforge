@@ -1,0 +1,33 @@
+name: retouch-bench
+
+# Times object removal on a 24 MP photo (ADR-0024). Run by hand.
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bench:
+    name: bench (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: retouch-bench
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Fetch the model
+        run: cargo run -p xtask -- model
+      - name: Benchmark
+        run: cargo nextest run --release -p clipforge-retouch --run-ignored only --no-capture -E 'test(bench_24mp)'
