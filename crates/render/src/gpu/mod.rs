@@ -773,6 +773,7 @@ impl GpuCompositor {
 
     /// Texture for a clip's source at the given time, uploading if needed.
     /// Returns the bind group (by cache key) and the source size.
+    #[allow(clippy::too_many_arguments)]
     fn source<'s>(
         &self,
         state: &'s mut State,
@@ -801,6 +802,7 @@ impl GpuCompositor {
 
     /// Texture of a photo (`Want::Still`) or of a video frame at a source
     /// time, uploading if needed.
+    #[allow(clippy::too_many_arguments)]
     fn source_media<'s>(
         &self,
         state: &'s mut State,
