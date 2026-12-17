@@ -51,7 +51,12 @@ pub(crate) struct Process {
     child: Arc<Mutex<Child>>,
     out: BufReader<ChildStdout>,
     watch: Arc<Watch>,
+    /// Last bytes ffmpeg wrote to stderr (only when captured).
+    stderr: Arc<Mutex<Vec<u8>>>,
 }
+
+/// How much of ffmpeg's stderr is kept.
+const STDERR_KEEP: usize = 4096;
 
 impl Process {
     /// Starts ffmpeg with `args` and a watchdog on its output.
@@ -61,7 +66,40 @@ impl Process {
         path: &Path,
         buffer: usize,
     ) -> Result<Process> {
-        let mut child = crate::stream::spawn(cli, args, path)?;
+        Self::spawn_with(cli, args, path, buffer, false)
+    }
+
+    /// Like [`Process::spawn`]; with `capture_stderr` the last 4 KB of
+    /// stderr are kept for [`Process::stderr_tail`].
+    pub(crate) fn spawn_with(
+        cli: &FfmpegCli,
+        args: &[String],
+        path: &Path,
+        buffer: usize,
+        capture_stderr: bool,
+    ) -> Result<Process> {
+        let mut child = crate::stream::spawn(cli, args, path, capture_stderr)?;
+        let stderr_buf = Arc::new(Mutex::new(Vec::new()));
+        if let Some(mut err) = child.stderr.take() {
+            let sink = Arc::clone(&stderr_buf);
+            let _ = std::thread::Builder::new()
+                .name("ffmpeg-stderr".into())
+                .spawn(move || {
+                    let mut chunk = [0u8; 1024];
+                    while let Ok(n) = err.read(&mut chunk) {
+                        if n == 0 {
+                            break;
+                        }
+                        if let Ok(mut b) = sink.lock() {
+                            b.extend_from_slice(&chunk[..n]);
+                            if b.len() > STDERR_KEEP {
+                                let cut = b.len() - STDERR_KEEP;
+                                b.drain(..cut);
+                            }
+                        }
+                    }
+                });
+        }
         let stdout = child.stdout.take().ok_or_else(|| MediaError::ToolFailed {
             tool: "ffmpeg".into(),
             detail: "no stdout".into(),
@@ -87,7 +125,16 @@ impl Process {
             child,
             out: BufReader::with_capacity(buffer, stdout),
             watch,
+            stderr: stderr_buf,
         })
+    }
+
+    /// The captured stderr, trimmed (empty when not captured).
+    pub(crate) fn stderr_tail(&self) -> String {
+        self.stderr.lock().map_or_else(
+            |_| String::new(),
+            |b| String::from_utf8_lossy(&b).trim().to_string(),
+        )
     }
 
     /// Replaces the limits (tests use short ones).

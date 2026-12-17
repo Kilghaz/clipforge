@@ -105,12 +105,21 @@ fn seconds(t: Ticks) -> String {
     format!("{:.6}", t.as_seconds_f64().max(0.0))
 }
 
-pub(crate) fn spawn(cli: &FfmpegCli, args: &[String], path: &Path) -> Result<Child> {
+pub(crate) fn spawn(
+    cli: &FfmpegCli,
+    args: &[String],
+    path: &Path,
+    capture_stderr: bool,
+) -> Result<Child> {
     crate::quiet_command(&cli.location().ffmpeg)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(if capture_stderr {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .spawn()
         .map_err(|e| MediaError::ToolMissing {
             tool: "ffmpeg".into(),
@@ -363,10 +372,15 @@ impl VideoReader {
     }
 }
 
-/// Streams interleaved stereo `f32` samples at 48 kHz from `start`.
+/// Streams interleaved stereo `f32` samples at 48 kHz from `start`. The
+/// sound is the mix of every audio track ffmpeg can decode (ticket #31).
 pub struct AudioReader {
-    proc: Process,
+    /// `None`: no decodable track, the reader is silent.
+    proc: Option<Process>,
+    file: PathBuf,
     finished: bool,
+    /// The empty-handed exit was already logged.
+    warned: bool,
     /// Samples (per channel) delivered so far.
     position: u64,
     start: Ticks,
@@ -380,29 +394,81 @@ impl std::fmt::Debug for AudioReader {
     }
 }
 
+/// ffmpeg arguments that mix `tracks` (audio-relative indices) to stereo.
+fn audio_args(path: &Path, start: Ticks, tracks: &[u32]) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-nostdin".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-ss".into(),
+        seconds(start),
+        "-i".into(),
+        path.to_string_lossy().into_owned(),
+        "-vn".into(),
+        "-sn".into(),
+    ];
+    if let [one] = tracks {
+        args.push("-map".into());
+        args.push(format!("0:a:{one}"));
+    } else {
+        let mut graph = String::new();
+        for (k, i) in tracks.iter().enumerate() {
+            graph.push_str(&format!(
+                "[0:a:{i}]aformat=sample_fmts=flt:sample_rates={AUDIO_SAMPLE_RATE}:channel_layouts=stereo[a{k}];"
+            ));
+        }
+        for k in 0..tracks.len() {
+            graph.push_str(&format!("[a{k}]"));
+        }
+        graph.push_str(&format!(
+            "amix=inputs={}:normalize=0:duration=longest[out]",
+            tracks.len()
+        ));
+        args.push("-filter_complex".into());
+        args.push(graph);
+        args.push("-map".into());
+        args.push("[out]".into());
+    }
+    args.extend(
+        [
+            "-ac",
+            &AUDIO_CHANNELS.to_string(),
+            "-ar",
+            &AUDIO_SAMPLE_RATE.to_string(),
+            "-f",
+            "f32le",
+            "pipe:1",
+        ]
+        .map(String::from),
+    );
+    args
+}
+
 impl AudioReader {
+    /// Mixes every decodable audio track of `path`; a file without one
+    /// yields a silent reader.
     pub fn open(cli: &FfmpegCli, path: &Path, start: Ticks) -> Result<AudioReader> {
-        let args: Vec<String> = vec![
-            "-nostdin".into(),
-            "-loglevel".into(),
-            "error".into(),
-            "-ss".into(),
-            seconds(start),
-            "-i".into(),
-            path.to_string_lossy().into_owned(),
-            "-vn".into(),
-            "-sn".into(),
-            "-ac".into(),
-            AUDIO_CHANNELS.to_string(),
-            "-ar".into(),
-            AUDIO_SAMPLE_RATE.to_string(),
-            "-f".into(),
-            "f32le".into(),
-            "pipe:1".into(),
-        ];
+        let tracks = crate::audio_tracks::decodable_audio_tracks(cli, path);
+        Self::open_tracks(cli, path, start, &tracks)
+    }
+
+    pub(crate) fn open_tracks(
+        cli: &FfmpegCli,
+        path: &Path,
+        start: Ticks,
+        tracks: &[u32],
+    ) -> Result<AudioReader> {
+        let proc = if tracks.is_empty() {
+            None
+        } else {
+            let args = audio_args(path, start, tracks);
+            Some(Process::spawn_with(cli, &args, path, 1 << 16, true)?)
+        };
         Ok(AudioReader {
-            proc: Process::spawn(cli, &args, path, 1 << 16)?,
+            proc,
+            file: path.to_path_buf(),
             finished: false,
+            warned: false,
             position: 0,
             start,
         })
@@ -415,28 +481,35 @@ impl AudioReader {
         if self.finished || buf.is_empty() {
             return Ok(0);
         }
+        let Some(proc) = self.proc.as_mut() else {
+            return Ok(0);
+        };
         let want = (buf.len() / AUDIO_CHANNELS) * AUDIO_CHANNELS;
         let mut bytes = vec![0u8; want * 4];
         let mut filled = 0;
         while filled < bytes.len() {
-            match self.proc.read(&mut bytes[filled..]) {
+            match proc.read(&mut bytes[filled..]) {
                 Ok(0) => {
                     self.finished = true;
                     if self.position > 0 || filled > 0 {
                         // A crash mid-stream must not sound like the end.
-                        self.proc.finish()?;
-                    } else if self.proc.stalled() {
-                        return Err(self.proc.failure(&std::io::ErrorKind::TimedOut.into()));
+                        proc.finish()?;
+                    } else if proc.stalled() {
+                        return Err(proc.failure(&std::io::ErrorKind::TimedOut.into()));
+                    } else if !self.warned {
+                        self.warned = true;
+                        let error = proc.stderr_tail();
+                        tracing::warn!(file = %self.file.display(), %error, "audio decoder delivered nothing");
                     }
                     // No data and a failed exit: the file has no audio
                     // stream (ffmpeg refuses to write an empty output).
                     break;
                 }
                 Ok(n) => filled += n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted && !self.proc.stalled() => {}
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted && !proc.stalled() => {}
                 Err(e) => {
                     self.finished = true;
-                    return Err(self.proc.failure(&e));
+                    return Err(proc.failure(&e));
                 }
             }
         }
@@ -694,8 +767,8 @@ mod tests {
     #[cfg(unix)]
     fn a_hung_audio_decoder_is_killed_too() {
         let (_dir, cli, _) = fake_ffmpeg("exec sleep 30");
-        let mut r = AudioReader::open(&cli, Path::new("x.m4a"), Ticks::ZERO).unwrap();
-        r.proc.set_limits(
+        let mut r = AudioReader::open_tracks(&cli, Path::new("x.m4a"), Ticks::ZERO, &[0]).unwrap();
+        r.proc.as_ref().unwrap().set_limits(
             std::time::Duration::from_millis(300),
             std::time::Duration::from_millis(300),
         );
@@ -705,11 +778,79 @@ mod tests {
         // A crash after some samples is an error...
         let (_dir2, cli2, _) =
             fake_ffmpeg("printf '\\000\\000\\000\\000\\000\\000\\000\\000'; exit 2");
-        let mut crashed = AudioReader::open(&cli2, Path::new("x.m4a"), Ticks::ZERO).unwrap();
+        let mut crashed = AudioReader::open_tracks(&cli2, Path::new("x.m4a"), Ticks::ZERO, &[0]).unwrap();
         assert!(crashed.read(&mut buf).is_err(), "crash is an error");
         // ...a failed exit without any data means "no audio stream".
         let (_dir3, cli3, _) = fake_ffmpeg("exit 234");
-        let mut silent = AudioReader::open(&cli3, Path::new("x.m4a"), Ticks::ZERO).unwrap();
+        let mut silent = AudioReader::open_tracks(&cli3, Path::new("x.m4a"), Ticks::ZERO, &[0]).unwrap();
         assert_eq!(silent.read(&mut buf).unwrap(), 0);
+    }
+
+    /// Power of `freq` in interleaved stereo `samples` (Goertzel, left channel).
+    fn tone_power(samples: &[f32], freq: f64) -> f64 {
+        let mono: Vec<f64> = samples.chunks(2).map(|c| f64::from(c[0])).collect();
+        let w = 2.0 * std::f64::consts::PI * freq / 48_000.0;
+        let coeff = 2.0 * w.cos();
+        let (mut s1, mut s2) = (0.0f64, 0.0f64);
+        for x in &mono {
+            let s0 = x + coeff * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        (s1 * s1 + s2 * s2 - coeff * s1 * s2) / (mono.len() as f64).powi(2)
+    }
+
+    fn read_all(r: &mut AudioReader, limit: usize) -> Vec<f32> {
+        let mut out = Vec::new();
+        let mut buf = vec![0.0f32; 4096];
+        while out.len() < limit {
+            let n = r.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            out.extend_from_slice(&buf[..n]);
+        }
+        out
+    }
+
+    #[test]
+    fn both_audio_tracks_of_a_mov_are_in_the_mix() {
+        let Some(cli) = cli() else { return };
+        let path = fixture("video_two_audio_tracks.mov");
+        for start in [Ticks::ZERO, Ticks::from_millis(300)] {
+            let mut r = AudioReader::open(&cli, &path, start).unwrap();
+            let pcm = read_all(&mut r, 96_000);
+            assert!(pcm.len() >= 48_000, "at least 0.5 s of stereo: {}", pcm.len());
+            let (p440, p880, ctl) = (
+                tone_power(&pcm, 440.0),
+                tone_power(&pcm, 880.0),
+                tone_power(&pcm, 660.0),
+            );
+            assert!(p440 > ctl * 50.0, "440 Hz missing: {p440} vs {ctl}");
+            assert!(p880 > ctl * 50.0, "880 Hz missing: {p880} vs {ctl}");
+        }
+    }
+
+    #[test]
+    fn a_file_without_decodable_tracks_is_silent() {
+        let Some(cli) = cli() else { return };
+        let mut r = AudioReader::open_tracks(&cli, &fixture("video_hlg_hevc.mp4"), Ticks::ZERO, &[])
+            .unwrap();
+        let mut buf = [0f32; 64];
+        assert_eq!(r.read(&mut buf).unwrap(), 0);
+    }
+
+    #[test]
+    fn the_mix_filter_normalises_every_track_to_stereo() {
+        let args = audio_args(Path::new("a.mov"), Ticks::ZERO, &[0, 2]);
+        let graph = args.iter().find(|a| a.contains("amix")).unwrap();
+        assert_eq!(
+            graph,
+            "[0:a:0]aformat=sample_fmts=flt:sample_rates=48000:channel_layouts=stereo[a0];\
+             [0:a:2]aformat=sample_fmts=flt:sample_rates=48000:channel_layouts=stereo[a1];\
+             [a0][a1]amix=inputs=2:normalize=0:duration=longest[out]"
+        );
+        let single = audio_args(Path::new("a.mov"), Ticks::ZERO, &[1]);
+        assert!(single.windows(2).any(|w| w == ["-map", "0:a:1"]));
     }
 }
