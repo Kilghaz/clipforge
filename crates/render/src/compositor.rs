@@ -6,15 +6,16 @@ use std::sync::{Arc, Mutex};
 use clipforge_core::collage::Collage;
 use clipforge_core::project::{Clip, ClipSource, Motion, Quarter, RefKind};
 use clipforge_core::timeline::entry_overlap;
-use clipforge_core::{Fit, Focus, MediaId, Project, Ticks, Transform};
+use clipforge_core::{CropArea, Fit, MediaId, Project, Ticks, Transform};
 
-use crate::draw::{Filter, RectF, draw, draw_in, draw_placed, fill};
+use crate::draw::{Filter, RectF, draw_placed, draw_placed_clipped, fill};
 use crate::frame::Frame;
-use crate::layout::{cell_rect, picture_rect, placed_picture};
+use crate::layout::{NO_CAMERA, frame_placement};
 use crate::quality::RenderQuality;
 use crate::source::{SourceImage, SourceProvider};
 use crate::text::{TextRenderer, draw_text, text_draw};
 use crate::transition;
+use clipforge_core::transform::Area;
 
 use crate::PLACEHOLDER_RGB;
 /// Scaled-picture cache entries kept per compositor.
@@ -29,7 +30,7 @@ struct CacheKey {
     frame: (u32, u32),
     fit: Fit,
     rotate: Quarter,
-    focus: Option<Focus>,
+    crop: Option<CropArea>,
     transform: Transform,
 }
 
@@ -173,7 +174,7 @@ impl Compositor {
         quality: RenderQuality,
         sources: &dyn SourceProvider,
     ) -> Frame {
-        let focus = project.focus_for(clip.media, rotate);
+        let crop = project.crop_for(clip.media, rotate);
         match &clip.source {
             ClipSource::Title { background, .. } => {
                 Frame::solid(w, h, crate::title_rgb(*background))
@@ -181,11 +182,11 @@ impl Compositor {
             ClipSource::Collage { collage, .. } => {
                 self.render_collage(project, collage, local, w, h, quality, sources)
             }
-            _ => self.render_picture(clip, rotate, focus, local, w, h, quality, sources),
+            _ => self.render_picture(clip, rotate, crop, local, w, h, quality, sources),
         }
     }
 
-    /// A collage: every picture cropped around its focus into its cell, on
+    /// A collage: every picture cropped to its crop area into its cell, on
     /// the collage background. Videos play from their start.
     #[allow(clippy::too_many_arguments)]
     fn render_collage(
@@ -230,9 +231,23 @@ impl Compositor {
             };
             let rotate = media.map_or(Quarter::None, |m| m.rotate);
             let rotated = rotate_frame(&src, rotate);
-            let focus = project.focus_for(*id, rotate);
-            let rect = cell_rect((rotated.width, rotated.height), cell, focus);
-            draw_in(&mut frame, &rotated, rect, clip_rect, filter);
+            let area = project.crop_for(*id, rotate);
+            let cell_area = Area {
+                x: cell.x,
+                y: cell.y,
+                width: cell.width,
+                height: cell.height,
+            };
+            if let Some(p) = frame_placement(
+                (rotated.width, rotated.height),
+                cell_area,
+                Fit::Cover,
+                area,
+                &Transform::IDENTITY,
+                NO_CAMERA,
+            ) {
+                draw_placed_clipped(&mut frame, &rotated, p, clip_rect, filter);
+            }
         }
         frame
     }
@@ -243,7 +258,7 @@ impl Compositor {
         &self,
         clip: &Clip,
         rotate: Quarter,
-        focus: Option<Focus>,
+        crop: Option<CropArea>,
         local: Ticks,
         w: u32,
         h: u32,
@@ -300,11 +315,7 @@ impl Compositor {
             (1.0, 0.0, 0.0)
         };
         if moving {
-            return if transformed {
-                compose_placed(&rotated, w, h, clip, focus, camera, filter)
-            } else {
-                compose(&rotated, w, h, clip.fit, focus, camera, filter)
-            };
+            return compose(&rotated, w, h, clip, crop, camera, filter);
         }
         let key = CacheKey {
             media: clip.media,
@@ -313,17 +324,13 @@ impl Compositor {
             frame: (w, h),
             fit: clip.fit,
             rotate,
-            focus,
+            crop,
             transform: clip.transform,
         };
         if let Some(hit) = self.cache.lock().ok().and_then(|c| c.get(&key).cloned()) {
             return (*hit).clone();
         }
-        let frame = if transformed {
-            compose_placed(&rotated, w, h, clip, focus, camera, filter)
-        } else {
-            compose(&rotated, w, h, clip.fit, focus, camera, filter)
-        };
+        let frame = compose(&rotated, w, h, clip, crop, camera, filter);
         self.remember(key, &frame);
         frame
     }
@@ -341,29 +348,53 @@ impl Compositor {
     }
 }
 
-/// Places `src` into a `w × h` black frame according to `fit` (following
-/// the focus when filling) and a camera `(zoom, x, y)` from
-/// [`Motion::camera`].
+/// Places `src` into a `w × h` black frame through [`frame_placement`]:
+/// the clip's fit, the media's crop area, the free transform and the camera
+/// `(zoom, x, y)` from [`Motion::camera`].
 fn compose(
     src: &SourceImage,
     w: u32,
     h: u32,
-    fit: Fit,
-    focus: Option<Focus>,
+    clip: &Clip,
+    crop: Option<CropArea>,
     camera: (f64, f64, f64),
     filter: Filter,
 ) -> Frame {
-    let Some(target) = picture_rect((src.width, src.height), (w, h), fit, focus, camera) else {
+    let target = Area {
+        x: 0.0,
+        y: 0.0,
+        width: f64::from(w),
+        height: f64::from(h),
+    };
+    // The free transform is for photos only.
+    let transform = if clip.is_photo() {
+        clip.transform
+    } else {
+        Transform::IDENTITY
+    };
+    let Some(p) = frame_placement(
+        (src.width, src.height),
+        target,
+        clip.fit,
+        crop,
+        &transform,
+        camera,
+    ) else {
         return Frame::black(w, h);
     };
     // Fast path: the source already has the frame's size (video decoded at
     // preview size, or a still that matches) and nothing moves.
     let full = |v: f64, n: u32| (v - f64::from(n)).abs() < 1e-9;
     if (src.width, src.height) == (w, h)
-        && target.x == 0.0
-        && target.y == 0.0
-        && full(target.width, w)
-        && full(target.height, h)
+        && p.rotation == 0.0
+        && p.src.x == 0.0
+        && p.src.y == 0.0
+        && p.src.width == 1.0
+        && p.src.height == 1.0
+        && p.dst.x == 0.0
+        && p.dst.y == 0.0
+        && full(p.dst.width, w)
+        && full(p.dst.height, h)
     {
         return Frame {
             width: w,
@@ -372,32 +403,7 @@ fn compose(
         };
     }
     let mut frame = Frame::black(w, h);
-    draw(&mut frame, src, target, filter);
-    frame
-}
-
-/// [`compose`] for a photo with a free transform: black wherever the
-/// picture does not reach or is cropped away.
-fn compose_placed(
-    src: &SourceImage,
-    w: u32,
-    h: u32,
-    clip: &Clip,
-    focus: Option<Focus>,
-    camera: (f64, f64, f64),
-    filter: Filter,
-) -> Frame {
-    let mut frame = Frame::black(w, h);
-    if let Some(p) = placed_picture(
-        (src.width, src.height),
-        (w, h),
-        clip.fit,
-        focus,
-        &clip.transform,
-        camera,
-    ) {
-        draw_placed(&mut frame, src, p, filter);
-    }
+    draw_placed(&mut frame, src, p, filter);
     frame
 }
 
@@ -508,8 +514,160 @@ mod tests {
         assert_eq!(rgb(&f, 240, 270), [255, 0, 0]);
     }
 
+    /// A 400x300 picture, green inside `area` and red outside, as the only
+    /// 3 s clip of a project whose media carries that crop area.
+    fn area_scene(area: CropArea) -> (Project, MapProvider, MediaId) {
+        let id = MediaId::new();
+        let (w, h) = (400u32, 300u32);
+        let (ax, ay, aw, ah) = area.in_pixels(f64::from(w), f64::from(h));
+        let mut rgba = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let (fx, fy) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+                let inside = fx >= ax && fx < ax + aw && fy >= ay && fy < ay + ah;
+                rgba.extend_from_slice(if inside {
+                    &[0, 255, 0, 255]
+                } else {
+                    &[255, 0, 0, 255]
+                });
+            }
+        }
+        let mut provider = MapProvider::default();
+        provider.images.insert(
+            id,
+            SourceImage {
+                width: w,
+                height: h,
+                rgba: Arc::new(rgba),
+            },
+        );
+        let mut p = Project::new();
+        Command::InsertClips {
+            entries: vec![(0, Clip::photo(id, Ticks::from_seconds(3)))],
+            media: vec![media_ref(id)],
+        }
+        .apply(&mut p)
+        .unwrap();
+        if let Some(m) = p.media.get_mut(&id) {
+            m.crop = Some(area);
+        }
+        (p, provider, id)
+    }
+
+    fn has_red(f: &Frame) -> bool {
+        f.rgba.chunks(4).any(|px| px[0] > 100 && px[1] < 100)
+    }
+
+    fn has_black(f: &Frame) -> bool {
+        f.rgba.chunks(4).any(|px| px[..3] == [0, 0, 0])
+    }
+
+    const AREA: CropArea = CropArea {
+        x: 2000,
+        y: 2500,
+        width: 6000,
+        height: 5000,
+    };
+
     #[test]
-    fn fill_frame_follows_the_focus() {
+    fn fit_inside_with_an_area_shows_only_the_area_on_bars() {
+        let (p, provider, _) = area_scene(AREA);
+        let f = Compositor::new().render(&p, Ticks::SECOND, RenderQuality::Preview, &provider);
+        assert!(!has_red(&f), "nothing outside the area");
+        assert_eq!(rgb(&f, 5, 270), [0, 0, 0], "bar");
+        assert_eq!(rgb(&f, 480, 270), [0, 255, 0], "area");
+    }
+
+    #[test]
+    fn fill_with_a_free_area_covers_the_frame_and_shows_the_area() {
+        let area = CropArea {
+            x: 2000,
+            y: 3000,
+            width: 6000,
+            height: 4000,
+        };
+        let (mut p, provider, _) = area_scene(area);
+        p.clips[0].fit = Fit::Cover;
+        let f = Compositor::new().render(&p, Ticks::SECOND, RenderQuality::Preview, &provider);
+        assert!(!has_black(&f), "frame fully covered");
+        // The area is 240x120 of the picture; the window around it is 16:9,
+        // so the area spans the full width and its middle rows.
+        assert_eq!(rgb(&f, 3, 270), [0, 255, 0]);
+        assert_eq!(rgb(&f, 956, 270), [0, 255, 0]);
+        assert_eq!(rgb(&f, 3, 100), [0, 255, 0]);
+        assert_eq!(rgb(&f, 956, 440), [0, 255, 0]);
+    }
+
+    #[test]
+    fn a_transform_zoom_never_shows_outside_the_area() {
+        let (mut p, provider, _) = area_scene(AREA);
+        p.clips[0].transform.zoom = 15_000;
+        let f = Compositor::new().render(&p, Ticks::SECOND, RenderQuality::Preview, &provider);
+        assert!(!has_red(&f));
+        assert_eq!(rgb(&f, 480, 270), [0, 255, 0]);
+    }
+
+    #[test]
+    fn ken_burns_with_an_area_never_shows_outside_it() {
+        for motion in [Motion::ZoomIn, Motion::ZoomOut, Motion::PanLeft] {
+            for t in [0, 1_500, 2_999] {
+                let (mut p, provider, _) = area_scene(AREA);
+                p.clips[0].motion = motion;
+                let f = Compositor::new().render(
+                    &p,
+                    Ticks::from_millis(t),
+                    RenderQuality::Preview,
+                    &provider,
+                );
+                assert!(!has_red(&f), "{motion:?} at {t} ms");
+            }
+        }
+    }
+
+    #[test]
+    fn collage_cells_show_the_whole_area_inside_the_cell_only() {
+        use clipforge_core::{Collage, CollageLayout, CollageSpacing};
+        let (mut p, provider, id) = area_scene(AREA);
+        let collage = Collage {
+            layout: CollageLayout::TwoSideBySide,
+            slots: vec![id, id],
+            background: clipforge_core::project::TitleBackground::White,
+            spacing: CollageSpacing::Wide,
+        };
+        Command::InsertClips {
+            entries: vec![(0, Clip::collage(collage, Ticks::from_seconds(2)))],
+            media: vec![],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let f = Compositor::new().render(&p, Ticks::SECOND, RenderQuality::Preview, &provider);
+        // Filling a cell may show a little around the area, but nothing may
+        // leak out of the cell into the gap or the margin.
+        let ClipSource::Collage { collage, .. } = &p.clips[0].source else {
+            unreachable!()
+        };
+        let cells = collage.rects(960.0, 540.0);
+        for y in 0..540 {
+            for x in 0..960 {
+                let (fx, fy) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+                let in_cell = cells
+                    .iter()
+                    .any(|c| fx >= c.x && fx < c.x + c.width && fy >= c.y && fy < c.y + c.height);
+                let c = rgb(&f, x, y);
+                assert!(in_cell || !(c[0] > 100 && c[1] < 100), "({x}, {y}) leaks");
+            }
+        }
+        assert_eq!(rgb(&f, 240, 270), [0, 255, 0]);
+        assert_eq!(rgb(&f, 720, 270), [0, 255, 0]);
+        assert_eq!(
+            rgb(&f, 480, 270),
+            crate::title_rgb(clipforge_core::project::TitleBackground::White),
+            "gap"
+        );
+    }
+
+    #[test]
+    fn fill_frame_follows_the_crop_area() {
         let (mut p, _, red, _) = scene();
         // Top half red, bottom half green, portrait: filling a landscape
         // frame around a focus near the top shows red only.
@@ -541,12 +699,17 @@ mod tests {
             [0, 255, 0],
             "centre crop reaches the green half"
         );
-        p.media.get_mut(&red).unwrap().focus = Some(clipforge_core::Focus::at(5_000, 1_000));
+        p.media.get_mut(&red).unwrap().crop = Some(CropArea {
+            x: 0,
+            y: 0,
+            width: 10_000,
+            height: 3_000,
+        });
         let focused = c.render(&p, Ticks::SECOND, RenderQuality::Preview, &provider);
         assert_eq!(
             rgb(&focused, 480, 500),
             [255, 0, 0],
-            "the focus keeps the top"
+            "the area keeps the top"
         );
     }
 
@@ -1028,7 +1191,16 @@ mod tests {
             let src = quadrants(400, 300);
             let (p, provider) = one_photo(src.clone(), fit, Transform::IDENTITY);
             let f = preview(&p, &provider, Ticks::SECOND);
-            let old = compose(&src, 960, 540, fit, None, (1.0, 0.0, 0.0), Filter::Fast);
+            let rect = crate::layout::picture_rect(
+                (src.width, src.height),
+                (960, 540),
+                fit,
+                None,
+                (1.0, 0.0, 0.0),
+            )
+            .unwrap();
+            let mut old = Frame::black(960, 540);
+            crate::draw::draw(&mut old, &src, rect, Filter::Fast);
             assert_eq!(f.rgba, old.rgba);
         }
     }

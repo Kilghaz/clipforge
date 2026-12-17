@@ -1176,23 +1176,38 @@ fn quad(
     }
 }
 
-/// Destination rectangle of a clip's picture (same maths as the CPU
-/// `compose`): fit or cover (around the focus), then the Ken Burns camera.
-fn clip_rect(
-    src: (u32, u32),
+/// Where a picture lands in `target` (the frame or a collage cell): the
+/// destination rectangle, the uv window into the picture as shown and the
+/// turn. Same maths as the CPU compositor ([`frame_placement`]).
+fn placement_of(
+    size: (u32, u32),
     rotate: Quarter,
-    w: u32,
-    h: u32,
+    target: clipforge_core::transform::Area,
     fit: Fit,
-    focus: Option<clipforge_core::Focus>,
+    area: Option<clipforge_core::CropArea>,
+    transform: &clipforge_core::Transform,
     camera: (f64, f64, f64),
-) -> Option<RectF> {
+) -> Option<(RectF, [f32; 4], f64)> {
     let turned = if rotate.swaps_dimensions() {
-        (src.1, src.0)
+        (size.1, size.0)
     } else {
-        src
+        size
     };
-    crate::layout::picture_rect(turned, (w, h), fit, focus, camera)
+    let p = crate::layout::frame_placement(turned, target, fit, area, transform, camera)?;
+    #[allow(clippy::cast_possible_truncation)]
+    let uv = [
+        p.src.x as f32,
+        p.src.y as f32,
+        (p.src.x + p.src.width) as f32,
+        (p.src.y + p.src.height) as f32,
+    ];
+    let dst = RectF {
+        x: p.dst.x,
+        y: p.dst.y,
+        width: p.dst.width,
+        height: p.dst.height,
+    };
+    Some((dst, uv, p.rotation))
 }
 
 impl GpuCompositor {
@@ -1294,14 +1309,22 @@ impl GpuCompositor {
                         .map(|s| (s.size, s.bind_group.clone(), !s.hlg))
                     {
                         Some((size, bg, sdr)) => {
-                            let turned = if rotate.swaps_dimensions() {
-                                (size.1, size.0)
-                            } else {
-                                size
-                            };
-                            let focus = project.focus_for(*id, rotate);
-                            let dst = crate::layout::cell_rect(turned, cell, focus);
-                            cells.push((Some((bg, dst, sdr)), rotate, cell_f));
+                            let placed = placement_of(
+                                size,
+                                rotate,
+                                clipforge_core::transform::Area {
+                                    x: cell.x,
+                                    y: cell.y,
+                                    width: cell.width,
+                                    height: cell.height,
+                                },
+                                Fit::Cover,
+                                project.crop_for(*id, rotate),
+                                &clipforge_core::Transform::IDENTITY,
+                                crate::layout::NO_CAMERA,
+                            )
+                            .map(|(dst, uv, rotation)| (bg, dst, uv, rotation, sdr));
+                            cells.push((placed, rotate, cell_f));
                         }
                         None => cells.push((None, rotate, cell_f)),
                     }
@@ -1315,9 +1338,9 @@ impl GpuCompositor {
                 for (picture, rotate, cell) in &cells {
                     let scissor = Some(scissor_of(*cell, w, h));
                     match (picture, white) {
-                        (Some((bg, dst, sdr)), _) => paints.push(Paint::Texture {
-                            uv: WHOLE,
-                            rotation: 0.0,
+                        (Some((bg, dst, uv, rotation, sdr)), _) => paints.push(Paint::Texture {
+                            uv: *uv,
+                            rotation: *rotation,
                             bind_group: bg,
                             dst: *dst,
                             rotate: *rotate,
@@ -1347,43 +1370,30 @@ impl GpuCompositor {
                 return;
             };
             let view = &targets[idx].view;
-            let focus = project.focus_for(clip.media, rotate);
-            let transformed = clip.is_photo() && !clip.transform.is_identity();
-            // (rectangle, uv, turn) of the one quad; a free transform crops
-            // and turns the picture (same placement as the CPU).
+            let area = project.crop_for(clip.media, rotate);
+            let transform = if clip.is_photo() {
+                clip.transform
+            } else {
+                clipforge_core::Transform::IDENTITY
+            };
+            // (rectangle, uv, turn) of the one quad: the fit, the crop area,
+            // the free transform and the camera (same placement as the CPU).
             let picture = source.and_then(|(size, bg, sdr)| {
-                if transformed {
-                    let turned = if rotate.swaps_dimensions() {
-                        (size.1, size.0)
-                    } else {
-                        size
-                    };
-                    let p = crate::layout::placed_picture(
-                        turned,
-                        (w, h),
-                        clip.fit,
-                        focus,
-                        &clip.transform,
-                        camera,
-                    )?;
-                    #[allow(clippy::cast_possible_truncation)]
-                    let uv = [
-                        p.src.x as f32,
-                        p.src.y as f32,
-                        (p.src.x + p.src.width) as f32,
-                        (p.src.y + p.src.height) as f32,
-                    ];
-                    let dst = RectF {
-                        x: p.dst.x,
-                        y: p.dst.y,
-                        width: p.dst.width,
-                        height: p.dst.height,
-                    };
-                    Some((dst, uv, p.rotation, bg, sdr))
-                } else {
-                    clip_rect(size, rotate, w, h, clip.fit, focus, camera)
-                        .map(|r| (r, WHOLE, 0.0, bg, sdr))
-                }
+                placement_of(
+                    size,
+                    rotate,
+                    clipforge_core::transform::Area {
+                        x: 0.0,
+                        y: 0.0,
+                        width: f64::from(w),
+                        height: f64::from(h),
+                    },
+                    clip.fit,
+                    area,
+                    &transform,
+                    camera,
+                )
+                .map(|(dst, uv, rotation)| (dst, uv, rotation, bg, sdr))
             });
             let clear = match clip.source {
                 ClipSource::Title { background, .. } => crate::title_rgb(background),

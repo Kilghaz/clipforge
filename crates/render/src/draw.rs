@@ -115,6 +115,24 @@ pub fn draw_in(frame: &mut Frame, src: &SourceImage, rect: RectF, clip: RectF, f
 /// Unturned placements crop the source and reuse [`draw`], so export keeps
 /// its Lanczos resampling there.
 pub fn draw_placed(frame: &mut Frame, src: &SourceImage, p: Placement, filter: Filter) {
+    let whole = RectF {
+        x: 0.0,
+        y: 0.0,
+        width: f64::from(frame.width),
+        height: f64::from(frame.height),
+    };
+    draw_placed_clipped(frame, src, p, whole, filter);
+}
+
+/// [`draw_placed`] that touches only the pixels inside `clip` (frame
+/// pixels): a collage cell.
+pub fn draw_placed_clipped(
+    frame: &mut Frame,
+    src: &SourceImage,
+    p: Placement,
+    clip: RectF,
+    filter: Filter,
+) {
     if src.width == 0 || src.height == 0 || p.dst.width <= 0.0 || p.dst.height <= 0.0 {
         return;
     }
@@ -130,7 +148,7 @@ pub fn draw_placed(frame: &mut Frame, src: &SourceImage, p: Placement, filter: F
     if p.rotation == 0.0 {
         let (sw, sh) = (f64::from(src.width), f64::from(src.height));
         if p.src.x == 0.0 && p.src.y == 0.0 && p.src.width == 1.0 && p.src.height == 1.0 {
-            draw(frame, src, rect, filter);
+            draw_in(frame, src, rect, clip, filter);
             return;
         }
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -142,10 +160,11 @@ pub fn draw_placed(frame: &mut Frame, src: &SourceImage, p: Placement, filter: F
         );
         let (x1, y1) = (x1.max(x0 + 1), y1.max(y0 + 1));
         let part = copy_region(src, x0, y0, x1 - x0, y1 - y0);
-        draw(frame, &as_source(&part), rect, filter);
+        draw_in(frame, &as_source(&part), rect, clip, filter);
         return;
     }
     let (fw, fh) = (i64::from(frame.width), i64::from(frame.height));
+    let (clip_x1, clip_y1) = (clip.x + clip.width, clip.y + clip.height);
     let (cx, cy) = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
     let (sin, cos) = p.rotation.sin_cos();
     let (hw, hh) = (rect.width / 2.0, rect.height / 2.0);
@@ -153,8 +172,8 @@ pub fn draw_placed(frame: &mut Frame, src: &SourceImage, p: Placement, filter: F
     let ey = hw * sin.abs() + hh * cos.abs();
     #[allow(clippy::cast_possible_truncation)]
     let (x0, y0, x1, y1) = (
-        ((cx - ex).floor().max(0.0) as i64).min(fw),
-        ((cy - ey).floor().max(0.0) as i64).min(fh),
+        ((cx - ex).floor().max(clip.x.max(0.0).floor()) as i64).min(fw),
+        ((cy - ey).floor().max(clip.y.max(0.0).floor()) as i64).min(fh),
         (((cx + ex).ceil().max(0.0)) as i64).min(fw),
         (((cy + ey).ceil().max(0.0)) as i64).min(fh),
     );
@@ -165,10 +184,16 @@ pub fn draw_placed(frame: &mut Frame, src: &SourceImage, p: Placement, filter: F
     let stride = frame.width as usize * 4;
     for y in y0..y1 {
         let py = y as f64 + 0.5;
+        if py < clip.y || py >= clip_y1 {
+            continue;
+        }
         #[allow(clippy::cast_sign_loss)]
         let row = &mut frame.rgba[y as usize * stride..(y as usize + 1) * stride];
         for x in x0..x1 {
             let px = x as f64 + 0.5;
+            if px < clip.x || px >= clip_x1 {
+                continue;
+            }
             // Turn back to find the point in the unturned rectangle.
             let (dx, dy) = (px - cx, py - cy);
             let qx = cx + dx * cos + dy * sin;

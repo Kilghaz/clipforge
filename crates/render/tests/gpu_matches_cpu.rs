@@ -876,7 +876,7 @@ fn video_textures_stay_within_their_budget() {
 }
 
 /// Collage pictures: a photo, a portrait photo turned by the library fix,
-/// and a video; also plain photos with a focus and "Fill frame".
+/// and a video; also plain photos with a crop area and "Fill frame".
 struct CollageSources {
     map: MapProvider,
     video: MediaId,
@@ -892,23 +892,28 @@ impl SourceProvider for CollageSources {
 }
 
 #[test]
-fn collages_match_in_every_layout_with_focus_rotation_and_video() {
-    use clipforge_core::{Collage, CollageLayout, CollageSpacing, Focus};
+fn collages_match_in_every_layout_with_areas_rotation_and_video() {
+    use clipforge_core::{Collage, CollageLayout, CollageSpacing, CropArea};
     let (a, b, v) = (MediaId::new(), MediaId::new(), MediaId::new());
     let mut map = MapProvider::default();
     map.images.insert(a, gradient(800, 600, 40));
     map.images.insert(b, gradient(600, 800, 200));
     let sources = CollageSources { map, video: v };
     let mut ma = media(a, RefKind::Photo);
-    ma.focus = Some(Focus {
-        x: 8_000,
-        y: 3_000,
-        rx: 1_500,
-        ry: 1_000,
+    ma.crop = Some(CropArea {
+        x: 5_000,
+        y: 1_000,
+        width: 4_000,
+        height: 4_000,
     });
     let mut mb = media(b, RefKind::Photo);
     mb.rotate = Quarter::Cw90;
-    mb.focus = Some(Focus::at(2_000, 7_000));
+    mb.crop = Some(CropArea {
+        x: 500,
+        y: 4_000,
+        width: 5_000,
+        height: 5_000,
+    });
     let mv = media(v, RefKind::Video);
     for layout in CollageLayout::ALL {
         let slots: Vec<MediaId> = [a, b, v]
@@ -983,4 +988,117 @@ fn more_texts_than_uniform_slots_all_draw() {
         RenderQuality::Preview,
         &provider,
     );
+}
+
+/// Single stills with a crop area: fit inside, fill with a free area, with a
+/// free transform on top, and with Ken Burns.
+#[test]
+fn crop_areas_match_for_single_stills() {
+    use clipforge_core::CropArea;
+    let area = CropArea {
+        x: 1_500,
+        y: 2_000,
+        width: 6_000,
+        height: 4_500,
+    };
+    let free = CropArea {
+        x: 2_000,
+        y: 3_000,
+        width: 6_000,
+        height: 3_000,
+    };
+    let cases: [(
+        &str,
+        Fit,
+        CropArea,
+        clipforge_core::Transform,
+        Motion,
+        Quarter,
+    ); 6] = [
+        (
+            "inside",
+            Fit::Contain,
+            area,
+            clipforge_core::Transform::IDENTITY,
+            Motion::None,
+            Quarter::None,
+        ),
+        (
+            "fill free",
+            Fit::Cover,
+            free,
+            clipforge_core::Transform::IDENTITY,
+            Motion::None,
+            Quarter::None,
+        ),
+        (
+            "inside + transform",
+            Fit::Contain,
+            area,
+            clipforge_core::Transform {
+                zoom: 15_000,
+                x: 800,
+                angle: 900,
+                ..clipforge_core::Transform::IDENTITY
+            },
+            Motion::None,
+            Quarter::None,
+        ),
+        (
+            "fill + zoom",
+            Fit::Cover,
+            free,
+            clipforge_core::Transform {
+                zoom: 20_000,
+                ..clipforge_core::Transform::IDENTITY
+            },
+            Motion::None,
+            Quarter::None,
+        ),
+        (
+            "inside + ken burns",
+            Fit::Contain,
+            area,
+            clipforge_core::Transform::IDENTITY,
+            Motion::ZoomIn,
+            Quarter::None,
+        ),
+        (
+            "fill + pan + turn",
+            Fit::Cover,
+            free,
+            clipforge_core::Transform::IDENTITY,
+            Motion::PanLeft,
+            Quarter::Cw90,
+        ),
+    ];
+    for (name, fit, crop, transform, motion, rotate) in cases {
+        for ms in [200, 1_000, 1_900] {
+            let (mut p, provider) = scene(TransitionKind::Cut);
+            if let Some(m) = p.media.get_mut(&p.clips[0].media) {
+                m.crop = Some(crop);
+            }
+            Command::SetFit {
+                indices: vec![0],
+                fit,
+            }
+            .apply(&mut p)
+            .unwrap();
+            Command::SetRotate {
+                indices: vec![0],
+                rotate,
+            }
+            .apply(&mut p)
+            .unwrap();
+            p.clips[0].motion = motion;
+            set_transform(&mut p, transform);
+            assert_same(
+                &format!("{name} at {ms} ms"),
+                &p,
+                Ticks::from_millis(ms),
+                RenderQuality::Preview,
+                &provider,
+            );
+        }
+    }
 }
