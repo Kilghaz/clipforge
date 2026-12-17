@@ -1572,6 +1572,24 @@ msgstr "Ein Export läuft noch"
 msgid "Cancel export and quit"
 msgstr "Export abbrechen und beenden"
 
+msgid "Some photos look blurry"
+msgstr "Einige Fotos wirken unscharf"
+
+msgid "They may look soft in the video. Click a photo to find it on the timeline."
+msgstr "Im Video wirken sie vielleicht weich. Klicke auf ein Foto, um es auf der Zeitleiste zu finden."
+
+msgid "Export anyway"
+msgstr "Trotzdem exportieren"
+
+msgid "Show {} on the timeline"
+msgstr "{} auf der Zeitleiste zeigen"
+
+msgid "sharpness {}"
+msgstr "Schärfe {}"
+
+msgid "Checking sharpness…"
+msgstr "Schärfe wird geprüft…"
+
 msgid "Copy clips"
 msgstr "Clips kopieren"
 

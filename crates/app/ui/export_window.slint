@@ -68,6 +68,7 @@ export component BlurryPhotoList inherits ScrollView {
     callback shown(int);
     preferred-height: min(root.rows.length, 6) * (Theme.control-height + Theme.space-s);
     horizontal-scrollbar-policy: always-off;
+    vertical-scrollbar-policy: root.rows.length > 6 ? ScrollBarPolicy.as-needed : ScrollBarPolicy.always-off;
     VerticalLayout {
         padding-right: Theme.space-m;
         for row[i] in root.rows : BlurryPhotoRow {
@@ -163,7 +164,8 @@ export component ExportWindow inherits Window {
     background: Theme.surface-pane;
     preferred-width: 520px;
     min-width: 460px;
-    min-height: 320px;
+    // The blurry-photos question needs room for its list.
+    min-height: ExportState.blurry-open ? 460px : 320px;
     init => { Palette.color-scheme = ColorScheme.dark; }
 
     // Back from the blurry-photos question: the window keeps its keys.

@@ -438,6 +438,70 @@ fn closing_the_export_window_never_cancels_and_enter_after_success_closes() {
     assert!(!*started.borrow(), "no second export");
 }
 
+fn blurry_rows() -> slint::ModelRc<ui::BlurryRow> {
+    slint::ModelRc::new(slint::VecModel::from(vec![
+        ui::BlurryRow {
+            name: "IMG_0412".into(),
+            level: 2,
+            score: 18,
+        },
+        ui::BlurryRow {
+            name: "IMG_0413".into(),
+            level: 1,
+            score: 41,
+        },
+    ]))
+}
+
+#[test]
+fn the_blurry_question_exports_anyway_cancels_with_esc_and_names_its_rows() {
+    let w = export_window();
+    let s = w.global::<ExportState>();
+    s.set_blurry_rows(blurry_rows());
+    s.set_blurry_open(true);
+    let anyway = Rc::new(RefCell::new(0));
+    let a = anyway.clone();
+    s.on_blurry_export_anyway(move || *a.borrow_mut() += 1);
+    let cancels = Rc::new(RefCell::new(0));
+    let c = cancels.clone();
+    s.on_blurry_cancel(move || *c.borrow_mut() += 1);
+    let closes = Rc::new(RefCell::new(0));
+    let cl = closes.clone();
+    s.on_close(move || *cl.borrow_mut() += 1);
+
+    // The rows are buttons that say what they do.
+    let labels: Vec<String> =
+        ElementHandle::find_by_accessible_label(&w, "Show IMG_0412 on the timeline")
+            .map(|e| e.accessible_label().unwrap_or_default().to_string())
+            .collect();
+    assert_eq!(labels.len(), 1);
+
+    // Esc is Cancel and does not close the export window.
+    press_key(&w, Key::Escape);
+    assert_eq!(*cancels.borrow(), 1);
+    assert_eq!(*closes.borrow(), 0);
+    // Return takes the default, "Export anyway".
+    press_key(&w, Key::Return);
+    assert_eq!(*anyway.borrow(), 1);
+}
+
+#[test]
+fn clicking_a_blurry_row_reports_its_index() {
+    let w = export_window();
+    let s = w.global::<ExportState>();
+    s.set_blurry_rows(blurry_rows());
+    s.set_blurry_open(true);
+    let shown = Rc::new(RefCell::new(Vec::new()));
+    let sh = shown.clone();
+    s.on_blurry_show(move |i| sh.borrow_mut().push(i));
+    let row = only(
+        ElementHandle::find_by_accessible_label(&w, "Show IMG_0413 on the timeline"),
+        "second row",
+    );
+    row.mock_single_click(PointerEventButton::Left);
+    assert_eq!(*shown.borrow(), vec![1]);
+}
+
 #[test]
 fn the_toolbar_status_button_brings_the_export_window_back() {
     let w = window();

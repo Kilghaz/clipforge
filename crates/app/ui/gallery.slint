@@ -8,6 +8,7 @@ import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField,
 import { TransformOverlay } from "transform_overlay.slint";
 import { TextBlockTile } from "text_gallery.slint";
 import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView, CropEditor } from "library.slint";
+import { BlurryPhotoList } from "export_window.slint";
 import { ProjectCardView } from "projects_window.slint";
 import { ClipView, ValueSlider, TimelineClip, TimelineStrip, EditorState, MusicLane, TextLane, TextOverlay, CollageSlots } from "editor.slint";
 
@@ -185,6 +186,22 @@ export component GalleryWindow inherits Window {
                     BodyText { text: "Second line"; }
                     BodyText { text: "Third line"; }
                     BodyText { text: "Fourth line"; }
+                }
+            }
+        }
+        Row {
+            title: "BlurryPhotoList (export warning, #30): sharpness badge, name, score; whole row is a button; at most six rows show";
+            Rectangle {
+                width: 400px;
+                height: 124px;
+                BlurryPhotoList {
+                    width: parent.width;
+                    height: parent.height;
+                    rows: [
+                        { name: "IMG_0412.jpg", level: 2, score: 18 },
+                        { name: "Collage", level: 1, score: 41 },
+                        { name: "A very long file name from the holiday in the mountains.jpg", level: 1, score: 34 },
+                    ];
                 }
             }
         }

@@ -5,8 +5,8 @@
 use std::time::Duration;
 
 use clipforge_core::{ClipId, FrameRate, Project, Resolution};
-use clipforge_media::sharpness::Level;
 use clipforge_export::{Advanced, Codec, Container, EncodePlan, ExportOptions, Quality};
+use clipforge_media::sharpness::Level;
 
 /// Frame rates offered under Advanced, after "Project".
 pub(crate) const FRAME_RATES: [FrameRate; 5] = [
@@ -295,10 +295,16 @@ mod tests {
             |id| ids.iter().position(|&i| i == id).map(|k| scores[k]),
             "Collage",
         );
-        let summary: Vec<_> = got.iter().map(|b| (b.name.as_str(), b.level, b.score)).collect();
+        let summary: Vec<_> = got
+            .iter()
+            .map(|b| (b.name.as_str(), b.level, b.score))
+            .collect();
         assert_eq!(
             summary,
-            [("b", Level::SlightlyBlurry, 41), ("c", Level::TooBlurry, 10)]
+            [
+                ("b", Level::SlightlyBlurry, 41),
+                ("c", Level::TooBlurry, 10)
+            ]
         );
         assert_eq!(got[0].clip, ids[1]);
     }
@@ -330,7 +336,11 @@ mod tests {
         );
         let tid = title.id;
         p.clips.push(title);
-        let got = blurry_clips(&p, |id| if id == ids[0] { Some(90) } else { Some(20) }, "Collage");
+        let got = blurry_clips(
+            &p,
+            |id| if id == ids[0] { Some(90) } else { Some(20) },
+            "Collage",
+        );
         let names: Vec<_> = got.iter().map(|b| b.name.as_str()).collect();
         assert_eq!(names, ["b", "Collage"]);
         assert_eq!(got[1].clip, cid);

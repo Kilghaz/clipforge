@@ -3,7 +3,8 @@
 Status: draft 2026-09-25
 Implementation: `crates/app/ui/export_window.slint` → `ExportWindow`, state in `ExportState`
 Screenshot scenes: `export` (Advanced open), `export-running`, `export-done`,
-`export-small` (scrolling); toolbar: `export-background`
+`export-small` (scrolling), `export-blurry` (blurry-photos question, #30); toolbar: `export-background`
+Gallery row: `BlurryPhotoList`
 
 ## References (read, not remembered)
 
@@ -31,6 +32,8 @@ Screenshot scenes: `export` (Advanced open), `export-running`, `export-done`,
 | running | percent, time left, stop | progress, "about 3 min left", controls disabled; "Close" (hides, export continues) + "Cancel export" | ✅ | `export-running` |
 | done | say what happened | result row with "Show in Finder / Explorer"; "Close" default, "Export again…" | ✅ | `export-done` |
 | failed / warning | | error / warning icon with the message | ✅ | code |
+| checking sharpness (#30) | NN/G status visibility | "Checking sharpness…" (polite live region); "Export…" disabled; an option change or closing ends the wait | ✅ | code, tests |
+| blurry-photos question (#30) | Fluent: one dialog per window, safe button; Primer: say what to do | in-window `DialogFrame` "Some photos look blurry": text, list of up to six rows (`SharpnessBadge`, name, "sharpness N"; each row a button "Show … on the timeline", scrolls beyond six), "Export anyway" (default, Return) and "Cancel" (Esc); a row closes the window and selects the clip | ✅ | `export-blurry`, ui tests |
 | hidden while running | status stays visible | toolbar `ExportStatusButton`; click brings the window back | ✅ | `export-background` |
 
 ## Metrics

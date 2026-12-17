@@ -591,7 +591,10 @@ mod tests {
     use clipforge_core::{Resolution, Ticks};
     use slint::Model;
 
-    fn editor_with_photo() -> (crate::test_support::TestEnv, crate::editor_ui::EditorController) {
+    fn editor_with_photo() -> (
+        crate::test_support::TestEnv,
+        crate::editor_ui::EditorController,
+    ) {
         let e = env();
         let ids = e.import(&["photo_landscape.jpg"], None);
         let c = e.editor();

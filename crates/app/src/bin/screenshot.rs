@@ -62,10 +62,10 @@ use slint::{ComponentHandle, ModelRc, PhysicalSize, VecModel};
 use slint::{Model, Rgb8Pixel};
 
 use ui::{
-    Crumb, EditorState, ExportState, ExportWindow, FolderCell, GalleryWindow, GenerateMusicWindow,
-    GenerateState, GeneratedTrack, GridRow, InspectorInfo, LibraryState, MainWindow, MediaCell,
-    PreviewText, Shell, SongBlockView, SongItem, Strings, TagChip, TagView, TextBlockView,
-    TimelineClip,
+    BlurryRow, Crumb, EditorState, ExportState, ExportWindow, FolderCell, GalleryWindow,
+    GenerateMusicWindow, GenerateState, GeneratedTrack, GridRow, InspectorInfo, LibraryState,
+    MainWindow, MediaCell, PreviewText, Shell, SongBlockView, SongItem, Strings, TagChip, TagView,
+    TextBlockView, TimelineClip,
 };
 
 const SCENES: &[&str] = &[
@@ -85,6 +85,7 @@ const SCENES: &[&str] = &[
     "narrow",
     "export-small",
     "export-hevc",
+    "export-blurry",
     "library-download",
     "narrow-download",
     "recovered",
@@ -333,6 +334,9 @@ fn main() -> Result<()> {
             let content = export.get_content_height().clamp(320.0, 760.0) as u32;
             let h = if scene == "export-small" {
                 420
+            } else if scene == "export-blurry" {
+                // The window grows to the dialog's minimum height.
+                content.max(460)
             } else {
                 content
             };
@@ -364,6 +368,7 @@ const EXPORT_SCENES: &[&str] = &[
     "export-done",
     "export-small",
     "export-hevc",
+    "export-blurry",
 ];
 
 fn populate_export(export: &ExportWindow, scene: &str) {
@@ -379,6 +384,24 @@ fn populate_export(export: &ExportWindow, scene: &str) {
         "export" | "export-small" => s.set_export_advanced_open(true),
         // Windows without the HEVC extension: the Store hint.
         "export-hevc" => s.set_export_hevc_hint(true),
+        // Photos that will look soft at this size (#30).
+        "export-blurry" => {
+            let row = |name: &str, level: i32, score: i32| BlurryRow {
+                name: name.into(),
+                level,
+                score,
+            };
+            s.set_blurry_rows(slint::ModelRc::new(slint::VecModel::from(vec![
+                row("IMG_0412.jpg", 2, 18),
+                row("Collage", 1, 41),
+                row(
+                    "A very long file name from the holiday in the mountains 2019.jpg",
+                    1,
+                    34,
+                ),
+            ])));
+            s.set_blurry_open(true);
+        }
         "export-running" => {
             s.set_export_status(1);
             s.set_export_progress(0.42);

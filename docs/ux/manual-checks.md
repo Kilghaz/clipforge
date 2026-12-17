@@ -726,3 +726,12 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 - [ ] A collage card shows the worst of its photo cells; after cell framing (zoom) of one cell the badge may change; a video cell is ignored.
 - [ ] While scoring runs the cards simply show no badge (no spinner, no flicker); the editor stays responsive with hundreds of photos.
 - [ ] The badges judge against the project's reference size (1080p until an export remembers another resolution).
+
+### Export warning for blurry photos (#30)
+
+- [ ] Put a small (about 300 px) photo on the timeline and click "Export…" in the export window: "Some photos look blurry" opens inside the window, listing the photo with a red badge, its name and "sharpness N". Nothing is asked for yet.
+- [ ] "Cancel" or Esc closes the question; the export window stays open and nothing is exported. Return picks "Export anyway" and opens the file dialog.
+- [ ] Click a listed photo: the question and the export window close, and that clip is the only selected clip on the timeline and scrolled into view. No file dialog appears.
+- [ ] With only sharp photos (or videos and colour cards) "Export…" goes straight to the file dialog, as before.
+- [ ] Choose 4K, click "Export…": photos that were green at 1080p may now be listed; the project then judges its timeline badges at 4K (after saving and reopening too).
+- [ ] With hundreds of fresh photos "Export…" shows "Checking sharpness…" with a disabled button until all are scored, then continues; changing an option or closing the window during that cancels the wait.
