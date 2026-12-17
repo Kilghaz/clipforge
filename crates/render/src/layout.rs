@@ -184,13 +184,13 @@ pub fn cell_rect(src: (u32, u32), cell: CellRect, focus: Option<Focus>) -> RectF
 pub const NO_CAMERA: (f64, f64, f64) = (1.0, 0.0, 0.0);
 
 /// The fit's rectangle for a `w × h` window in a `tw × th` target, target
-/// local. An integral target uses the integer [`place`] (bit-exact with the
-/// goldens); a fractional one (a collage cell) the same maths in floats.
-fn fit_rect(w: f64, h: f64, tw: f64, th: f64, fit: Fit) -> Area {
-    let integral = tw.fract() == 0.0
+/// local. The whole picture in a target of whole pixels uses the integer
+/// [`place`] (bit-exact with the goldens); everything else (an area, a
+/// fractional collage cell) the same maths in floats.
+fn fit_rect(w: f64, h: f64, tw: f64, th: f64, fit: Fit, whole_picture: bool) -> Area {
+    let integral = whole_picture
+        && tw.fract() == 0.0
         && th.fract() == 0.0
-        && w.fract() == 0.0
-        && h.fract() == 0.0
         && [w, h, tw, th].iter().all(|v| *v <= f64::from(u32::MAX));
     if integral {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -249,9 +249,10 @@ pub fn frame_placement(
                 width: sw,
                 height: sh,
             },
-            fit_rect(sw, sh, tw, th, fit),
+            fit_rect(sw, sh, tw, th, fit, true),
         ),
         (Fit::Contain, Some(a)) => {
+            let a = a.clamped();
             let (x, y, width, height) = a.in_pixels(sw, sh);
             let window = Area {
                 x,
@@ -259,10 +260,10 @@ pub fn frame_placement(
                 width,
                 height,
             };
-            (window, fit_rect(width, height, tw, th, fit))
+            (window, fit_rect(width, height, tw, th, fit, false))
         }
         (Fit::Cover, Some(a)) => {
-            let w = area_window(sw, sh, tw / th, Some(a));
+            let w = area_window(sw, sh, tw / th, Some(a.clamped()));
             (
                 Area {
                     x: w.x,
@@ -318,36 +319,89 @@ pub fn frame_placement(
     let (lx, rx) = cut(cx0, cx1, x0, w0);
     let (ty, by) = cut(cy0, cy1, y0, h0);
     let old = p.dst;
+    let moved = |d: Area| Area {
+        x: d.x + target.x,
+        y: d.y + target.y,
+        ..d
+    };
+    let src_out = Area {
+        x: cx0,
+        y: cy0,
+        width: cx1 - cx0,
+        height: cy1 - cy0,
+    };
+    if lx == 0.0 && rx == 0.0 && ty == 0.0 && by == 0.0 {
+        // Nothing cut: `dst` is exactly what the fit and camera gave.
+        return Some(Placement {
+            dst: moved(old),
+            src: src_out,
+            rotation: p.rotation,
+        });
+    }
     let kept = Area {
         x: old.x + lx * old.width,
         y: old.y + ty * old.height,
         width: old.width * (1.0 - lx - rx).max(0.0),
         height: old.height * (1.0 - ty - by).max(0.0),
     };
-    let (ocx, ocy) = old.centre();
-    let (kcx, kcy) = kept.centre();
-    let (sin, cos) = p.rotation.sin_cos();
-    let (dx, dy) = (kcx - ocx, kcy - ocy);
-    let (ncx, ncy) = if p.rotation == 0.0 {
-        (kcx, kcy)
+    let dst = if p.rotation == 0.0 {
+        kept
     } else {
-        (ocx + dx * cos - dy * sin, ocy + dx * sin + dy * cos)
+        let (ocx, ocy) = old.centre();
+        let (kcx, kcy) = kept.centre();
+        let (sin, cos) = p.rotation.sin_cos();
+        let (dx, dy) = (kcx - ocx, kcy - ocy);
+        let (ncx, ncy) = (ocx + dx * cos - dy * sin, ocy + dx * sin + dy * cos);
+        Area {
+            x: ncx - kept.width / 2.0,
+            y: ncy - kept.height / 2.0,
+            ..kept
+        }
     };
     Some(Placement {
-        dst: Area {
-            x: ncx - kept.width / 2.0 + target.x,
-            y: ncy - kept.height / 2.0 + target.y,
-            width: kept.width,
-            height: kept.height,
-        },
-        src: Area {
-            x: cx0,
-            y: cy0,
-            width: cx1 - cx0,
-            height: cy1 - cy0,
-        },
+        dst: moved(dst),
+        src: src_out,
         rotation: p.rotation,
     })
+}
+
+/// The part of `p` that is on screen: `p.dst` cut to `target` (same
+/// coordinates as `dst`, e.g. the frame or a collage cell), `p.src` cut by
+/// the same share. Without rotation this is exact. With a rotation it is
+/// conservative: `p` is returned unchanged (the part may overstate what is
+/// visible, never understate it). A `dst` wholly outside `target` gives a
+/// zero-size `dst` and `src`.
+#[must_use]
+pub fn visible_in(p: Placement, target: Area) -> Placement {
+    if p.rotation != 0.0 || p.dst.width <= 0.0 || p.dst.height <= 0.0 {
+        return p;
+    }
+    let (x0, x1) = (
+        p.dst.x.max(target.x),
+        (p.dst.x + p.dst.width).min(target.x + target.width),
+    );
+    let (y0, y1) = (
+        p.dst.y.max(target.y),
+        (p.dst.y + p.dst.height).min(target.y + target.height),
+    );
+    let (x1, y1) = (x1.max(x0), y1.max(y0));
+    let (fx, fy) = ((x0 - p.dst.x) / p.dst.width, (y0 - p.dst.y) / p.dst.height);
+    let (fw, fh) = ((x1 - x0) / p.dst.width, (y1 - y0) / p.dst.height);
+    Placement {
+        dst: Area {
+            x: x0,
+            y: y0,
+            width: x1 - x0,
+            height: y1 - y0,
+        },
+        src: Area {
+            x: p.src.x + fx * p.src.width,
+            y: p.src.y + fy * p.src.height,
+            width: p.src.width * fw,
+            height: p.src.height * fh,
+        },
+        rotation: 0.0,
+    }
 }
 
 /// Output pixels per source pixel of the visible part (the larger of both
@@ -844,11 +898,169 @@ mod tests {
         assert!((e - 3.84).abs() < 0.01, "{e}");
     }
 
+    #[test]
+    fn frame_identity_with_a_camera_is_bit_exact_with_picture_rect() {
+        for fit in [Fit::Contain, Fit::Cover] {
+            for camera in [(1.15, 0.03, -0.02), Motion::PanDown.camera(0.3)] {
+                for s in [(4000, 3000), (3000, 4000), (1000, 1000)] {
+                    let r = picture_rect(s, (1920, 1080), fit, None, camera).unwrap();
+                    let p = frame_placement(s, TARGET, fit, None, &Transform::IDENTITY, camera)
+                        .unwrap();
+                    assert_eq!(
+                        (p.dst.x, p.dst.y, p.dst.width, p.dst.height),
+                        (r.x, r.y, r.width, r.height)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn frame_fill_with_an_edge_area_and_a_camera_always_covers_the_target() {
+        let area = Some(ca(2000, 0, 6000, 2500));
+        let motions = [
+            Motion::ZoomIn,
+            Motion::ZoomOut,
+            Motion::PanLeft,
+            Motion::PanRight,
+            Motion::PanUp,
+            Motion::PanDown,
+        ];
+        for m in motions {
+            for i in 0..=10 {
+                let camera = m.camera(f64::from(i) / 10.0);
+                let p = frame_placement(
+                    (3000, 4000),
+                    TARGET,
+                    Fit::Cover,
+                    area,
+                    &Transform::IDENTITY,
+                    camera,
+                )
+                .unwrap();
+                assert!(
+                    p.dst.x <= 1e-6 && p.dst.x + p.dst.width >= 1920.0 - 1e-6,
+                    "{m:?} {i}"
+                );
+                assert!(
+                    p.dst.y <= 1e-6 && p.dst.y + p.dst.height >= 1080.0 - 1e-6,
+                    "{m:?} {i}"
+                );
+                let w = area_window(3000.0, 4000.0, 1920.0 / 1080.0, area);
+                assert!(close(p.src.x, w.x.max(0.0) / 3000.0));
+            }
+        }
+    }
+
+    #[test]
+    fn visible_in_cuts_dst_to_the_target_and_src_by_the_same_share() {
+        let p = frame_placement(
+            (4000, 3000),
+            TARGET,
+            Fit::Cover,
+            None,
+            &Transform::IDENTITY,
+            NO_CAMERA,
+        )
+        .unwrap();
+        // 1920 x 1440 at y = -180 into the frame: the middle 3/4 of the height.
+        let v = visible_in(p, TARGET);
+        assert_area(v.dst, (0.0, 0.0, 1920.0, 1080.0));
+        assert_area(v.src, (0.0, 0.125, 1.0, 0.75));
+        // Inside already: unchanged.
+        let c = frame_placement(
+            (4000, 3000),
+            TARGET,
+            Fit::Contain,
+            None,
+            &Transform::IDENTITY,
+            NO_CAMERA,
+        )
+        .unwrap();
+        assert_eq!(visible_in(c, TARGET), c);
+        // Wholly outside: empty.
+        let out = visible_in(c, ta(5000.0, 0.0, 10.0, 10.0));
+        assert_eq!((out.dst.width, out.src.width), (0.0, 0.0));
+        // Turned: conservative, unchanged.
+        let t = Transform {
+            angle: 1000,
+            zoom: 30_000,
+            ..Transform::IDENTITY
+        };
+        let r = frame_placement((4000, 3000), TARGET, Fit::Contain, None, &t, NO_CAMERA).unwrap();
+        assert_eq!(visible_in(r, TARGET), r);
+    }
+
+    #[test]
+    fn frame_invalid_area_still_shows_the_picture() {
+        let p = frame_placement(
+            (4000, 3000),
+            TARGET,
+            Fit::Contain,
+            Some(ca(0, 0, 0, 0)),
+            &Transform::IDENTITY,
+            NO_CAMERA,
+        )
+        .unwrap();
+        assert!(p.dst.width > 0.0 && p.dst.height > 0.0);
+    }
+
     mod prop {
         use super::*;
         use proptest::prelude::*;
 
         proptest! {
+            #[test]
+            fn frame_placement_invariants(
+                sw in 1u32..8000, sh in 1u32..8000,
+                tx in -500.0f64..500.0, ty in -500.0f64..500.0,
+                tw in 20u32..3000, th in 20u32..3000,
+                ax in 0u16..10_000, ay in 0u16..10_000,
+                aw in 0u16..=10_000, ah in 0u16..=10_000,
+            ) {
+                let id = Transform::IDENTITY;
+                let t0 = ta(0.0, 0.0, f64::from(tw), f64::from(th));
+                // identity, no area, no camera == place()
+                for fit in [Fit::Contain, Fit::Cover] {
+                    let p = frame_placement((sw, sh), t0, fit, None, &id, NO_CAMERA).unwrap();
+                    let r = place(sw, sh, tw, th, fit);
+                    prop_assert_eq!(
+                        (p.dst.x, p.dst.y, p.dst.width, p.dst.height),
+                        (r.x as f64, r.y as f64, f64::from(r.width), f64::from(r.height))
+                    );
+                }
+                let area = ca(ax, ay, aw, ah).clamped();
+                for fit in [Fit::Contain, Fit::Cover] {
+                    let a = frame_placement((sw, sh), t0, fit, Some(area), &id, NO_CAMERA).unwrap();
+                    let b = frame_placement(
+                        (sw, sh),
+                        ta(tx, ty, f64::from(tw), f64::from(th)),
+                        fit,
+                        Some(area),
+                        &id,
+                        NO_CAMERA,
+                    ).unwrap();
+                    prop_assert!(a.dst.width >= 0.0 && a.dst.height >= 0.0);
+                    let e = enlargement((sw, sh), &a);
+                    prop_assert!(e.is_finite() && e >= 0.0);
+                    prop_assert!((b.dst.x - a.dst.x - tx).abs() < 1e-6);
+                    prop_assert!((b.dst.y - a.dst.y - ty).abs() < 1e-6);
+                    prop_assert!((b.dst.width - a.dst.width).abs() < 1e-6);
+                    if fit == Fit::Cover {
+                        // src contains the area when the window fits the picture on both axes.
+                        let (px, py, pw, ph) = area.in_pixels(f64::from(sw), f64::from(sh));
+                        let (fw, fh) = (a.src.width * f64::from(sw), a.src.height * f64::from(sh));
+                        if fw < f64::from(sw) - 1e-6 && fh < f64::from(sh) - 1e-6 {
+                            let e = 1e-6;
+                            prop_assert!(a.src.x * f64::from(sw) <= px + e);
+                            prop_assert!(a.src.y * f64::from(sh) <= py + e);
+                            prop_assert!((a.src.x + a.src.width) * f64::from(sw) >= px + pw - e);
+                            prop_assert!((a.src.y + a.src.height) * f64::from(sh) >= py + ph - e);
+                        }
+                    }
+                }
+            }
+
             #[test]
             fn frame_placement_stays_inside_the_picture(
                 sw in 1u32..8000, sh in 1u32..8000,
