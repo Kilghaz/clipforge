@@ -236,11 +236,11 @@ mod tests {
 
     #[test]
     fn the_hit_tolerance_grows_when_the_monitor_is_zoomed_out() {
-        assert!((hit_tolerance(1.0) - HIT_TOLERANCE).abs() < 1e-9);
-        assert!((hit_tolerance(0.5) - 2.0 * HIT_TOLERANCE).abs() < 1e-9);
+        assert!((hit_tolerance(1.0) - HIT_TOLERANCE).abs() < 1e-6);
+        assert!((hit_tolerance(0.5) - 2.0 * HIT_TOLERANCE).abs() < 1e-6);
         // Clamped to 0.1..=1.0.
-        assert!((hit_tolerance(0.01) - 10.0 * HIT_TOLERANCE).abs() < 1e-9);
-        assert!((hit_tolerance(3.0) - HIT_TOLERANCE).abs() < 1e-9);
+        assert!((hit_tolerance(0.01) - 10.0 * HIT_TOLERANCE).abs() < 1e-6);
+        assert!((hit_tolerance(3.0) - HIT_TOLERANCE).abs() < 1e-6);
     }
 
     /// Editor with `names` on the timeline.

@@ -193,8 +193,7 @@ fn press_at(w: &MainWindow, dx: f32, dy: f32) -> Vec<(i32, f32, f32)> {
         position: at,
         button: PointerEventButton::Left,
     });
-    let out = events.borrow().clone();
-    out
+    events.borrow().clone()
 }
 
 #[test]
