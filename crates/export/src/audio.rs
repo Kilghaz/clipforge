@@ -3,15 +3,17 @@
 //!
 //! Each video clip contributes its audio from `in_point`, scaled by the
 //! clip gain, with linear fades across transition overlaps so that
-//! dissolves also cross-fade the sound. The music playlist plays under it
-//! with the fades and ducking of [`MusicEnvelope`]. [`Mixer`] produces the
+//! dissolves also cross-fade the sound. The songs play under it where they
+//! sit on the music lane, each with its equal-power crossfades
+//! ([`SongSpan::crossfade_at`]) times the fades and ducking of
+//! [`MusicEnvelope`]. [`Mixer`] produces the
 //! result incrementally from any start time, so the preview can play it and
 //! the export can write it to a WAV file without holding it in memory.
 
 use std::io::Write;
 use std::path::Path;
 
-use clipforge_core::music::{MusicEnvelope, song_spans_from};
+use clipforge_core::music::{MusicEnvelope, SongSpan, song_spans_from};
 use clipforge_core::project::ClipSource;
 use clipforge_core::timeline::{effective_overlap, placements, total_duration};
 use clipforge_core::{MediaId, Project, Ticks};
@@ -50,8 +52,9 @@ enum Shape {
         fade_in: usize,
         fade_out: usize,
     },
-    /// A song: level from the music envelope.
-    Music,
+    /// A song: level from the music envelope times its own crossfades
+    /// (index into `Mixer::fades`; empty when it overlaps nothing).
+    Music { fades: usize },
 }
 
 /// One sound that plays over a range of the timeline.
@@ -76,6 +79,8 @@ pub struct Mixer<'a> {
     /// Voices not yet finished, ordered by start.
     voices: Vec<Voice>,
     envelope: MusicEnvelope,
+    /// Crossfade ramps of the songs, one entry per song voice.
+    fades: Vec<SongSpan>,
     /// Next timeline frame to produce, and the end of the show.
     pos: usize,
     end: usize,
@@ -138,23 +143,30 @@ impl<'a> Mixer<'a> {
                 opened: false,
             });
         }
+        let mut fades = Vec::new();
         for span in song_spans_from(project, show_end, from) {
+            // From the end time, so songs that touch (a split) share a frame
+            // boundary and play on without a gap or a doubled sample.
+            let start = samples_of(span.start);
+            let len = samples_of(span.end()).saturating_sub(start);
             voices.push(Voice {
                 media: span.media,
                 source_start: span.source_start,
-                start: samples_of(span.start),
-                len: samples_of(span.length),
+                start,
+                len,
                 skipped: 0,
-                shape: Shape::Music,
+                shape: Shape::Music { fades: fades.len() },
                 stream: None,
                 opened: false,
             });
+            fades.push(span);
         }
         voices.sort_by_key(|v| v.start);
         Mixer {
             sources,
             voices,
             envelope: MusicEnvelope::new(project, show_end),
+            fades,
             pos,
             end: samples_of(show_end),
             scratch: vec![0.0; BLOCK * AUDIO_CHANNELS],
@@ -238,9 +250,15 @@ impl<'a> Mixer<'a> {
                         }
                         g
                     }
-                    Shape::Music => {
+                    Shape::Music { fades } => {
                         let t = (frame - block_start) as f32 / n as f32;
-                        g0 + (g1 - g0) * t
+                        let level = g0 + (g1 - g0) * t;
+                        match self.fades.get(fades) {
+                            Some(span) if !span.fades.is_empty() => {
+                                level * span.crossfade_at(frame as f64 / rate)
+                            }
+                            _ => level,
+                        }
                     }
                 };
                 let o = (frame - block_start) * AUDIO_CHANNELS;
@@ -492,11 +510,11 @@ mod tests {
     fn with_music(mut p: Project, songs: &[i64]) -> (Project, Mixed) {
         let refs: Vec<MediaRef> = songs.iter().map(|s| audio_ref(*s)).collect();
         let ids: Vec<MediaId> = refs.iter().map(|r| r.id).collect();
-        let music = clipforge_core::Music {
-            songs: ids.iter().map(|m| clipforge_core::Song::new(*m)).collect(),
+        let base = clipforge_core::Music {
             fade_out: Ticks::ZERO,
             ..clipforge_core::Music::default()
         };
+        let music = clipforge_core::music::add_songs(&p, &base, &refs, None);
         Command::SetMusic { music, media: refs }
             .apply(&mut p)
             .unwrap();
@@ -581,6 +599,128 @@ mod tests {
         // Streams start where playback starts, not at their beginning.
         let opens = f.opens.lock().unwrap();
         assert!(opens.iter().any(|(_, t)| *t > Ticks::ZERO));
+    }
+
+    /// A show of photos lasting `secs` (no sound of its own).
+    fn photo_show(secs: i64) -> Project {
+        let mut p = Project::new();
+        let photo = MediaRef {
+            kind: RefKind::Photo,
+            duration: None,
+            ..audio_ref(0)
+        };
+        Command::InsertClips {
+            entries: vec![(0, Clip::photo(photo.id, Ticks::from_seconds(secs)))],
+            media: vec![photo],
+        }
+        .apply(&mut p)
+        .unwrap();
+        p
+    }
+
+    /// Moves song `i` to `start` and trims it to `from..to` of its file
+    /// (milliseconds).
+    fn place(p: &mut Project, i: usize, start: i64, from: i64, to: Option<i64>) {
+        let mut music = p.music.clone();
+        let s = &mut music.songs[i];
+        s.start = Ticks::from_millis(start);
+        s.source_in = Ticks::from_millis(from);
+        s.source_out = to.map(Ticks::from_millis);
+        Command::SetMusic {
+            music,
+            media: vec![],
+        }
+        .apply(p)
+        .unwrap();
+    }
+
+    #[test]
+    fn placed_songs_leave_gaps_silent_and_crossfade_where_they_overlap() {
+        let (mut p, _) = with_music(photo_show(12), &[4, 4]);
+        p.music.looped = false;
+        place(&mut p, 0, 1_000, 0, None); // 1..5 s
+        place(&mut p, 1, 4_000, 0, None); // 4..8 s
+        let out = mix(&p, &Factory);
+        assert!(at(&out, 500).abs() < 1e-6, "silent before the first song");
+        assert!((at(&out, 2_000) - 0.5).abs() < 1e-6);
+        // Equal power: at the middle of the overlap each song is at 1/√2.
+        let mid = 0.5 * 2.0 * std::f32::consts::FRAC_1_SQRT_2;
+        assert!((at(&out, 4_500) - mid).abs() < 1e-3, "{}", at(&out, 4_500));
+        assert!(
+            (at(&out, 4_010) - 0.5).abs() < 0.02,
+            "the first song still leads"
+        );
+        assert!((at(&out, 6_000) - 0.5).abs() < 1e-6);
+        assert!(at(&out, 9_000).abs() < 1e-6, "silent after the last song");
+    }
+
+    #[test]
+    fn a_trimmed_song_plays_its_part_of_the_file() {
+        let (mut p, f) = with_music(photo_show(6), &[10]);
+        place(&mut p, 0, 2_000, 3_000, Some(5_000)); // 2..4 s plays file 3..5 s
+        let out = mix(&p, &f);
+        assert!(at(&out, 1_000).abs() < 1e-6);
+        assert!(
+            (at(&out, 2_500) - 0.035).abs() < 1e-4,
+            "{}",
+            at(&out, 2_500)
+        );
+        assert!((at(&out, 3_900) - 0.049).abs() < 1e-4);
+        // Looped: the arrangement 2..4 s repeats from 4 s.
+        assert!(
+            (at(&out, 4_500) - 0.035).abs() < 1e-4,
+            "{}",
+            at(&out, 4_500)
+        );
+    }
+
+    #[test]
+    fn a_split_song_sounds_exactly_like_the_whole() {
+        let (mut p, f) = with_music(photo_show(10), &[6, 6]);
+        place(&mut p, 1, 4_000, 0, None); // 0..6 and 4..10 s
+        let whole = mix(&p, &f);
+        let a = p.music.songs[0].id;
+        let music =
+            clipforge_core::music::split_songs(&p, &p.music, &[a], Ticks::from_millis(4_500))
+                .unwrap();
+        Command::SetMusic {
+            music,
+            media: vec![],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let split = mix(&p, &f);
+        assert_eq!(whole.len(), split.len());
+        let worst = whole
+            .iter()
+            .zip(&split)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(worst < 1e-6, "worst difference {worst}");
+    }
+
+    #[test]
+    fn mixing_placed_songs_from_the_middle_matches_the_full_mix() {
+        let (mut p, f) = with_music(video_project(&[2, 3, 2], 700), &[3, 2, 4]);
+        place(&mut p, 1, 2_000, 500, None); // overlaps the first song
+        place(&mut p, 2, 5_000, 0, Some(1_000)); // after a gap
+        let full = mix(&p, &f);
+        for from_ms in [1_000, 2_250, 3_400] {
+            let from = Ticks::from_millis(from_ms);
+            let mut m = Mixer::new(&p, &f, from);
+            let mut tail = vec![0.0f32; m.remaining() * AUDIO_CHANNELS];
+            let mut done = 0;
+            while done < tail.len() {
+                done += m.fill(&mut tail[done..]);
+            }
+            let offset = samples_of(from) * AUDIO_CHANNELS;
+            let worst = tail
+                .iter()
+                .zip(&full[offset..])
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0f32, f32::max);
+            assert!(worst < 1e-3, "from {from_ms} ms: worst difference {worst}");
+        }
     }
 
     #[test]
