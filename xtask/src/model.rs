@@ -13,15 +13,16 @@ use anyhow::{Context, Result, bail};
 
 use crate::ffmpeg_bundle::sha256;
 
-/// Commit of `andraniksargsyan/migan` on Hugging Face (the pre-converted
-/// MI-GAN 512 Places2 ONNX pipeline linked from the MI-GAN README).
+/// Commit of `andraniksargsyan/migan` on Hugging Face (the authors'
+/// pre-converted MI-GAN 512 Places2 ONNX pipeline; the first upload,
+/// `migan.onnx`, because tract cannot translate `migan_pipeline_v2.onnx`).
 const REVISION: &str = "406830d0fa60666da0071c342ad2fbc8f30c5c64";
 /// (remote name, local name, SHA-256)
 const FILES: &[(&str, &str, &str)] = &[
     (
-        "migan_pipeline_v2.onnx",
         "migan.onnx",
-        "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b",
+        "migan.onnx",
+        "593eba0b7e04730f1b61c0a3cbca68d97d8d6a7ff5c6a44a7b9d7fcd880fc5ae",
     ),
     (
         "LICENSE",

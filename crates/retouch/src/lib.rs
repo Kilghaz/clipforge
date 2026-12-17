@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+mod model;
+
 use std::path::{Path, PathBuf};
 
 use clipforge_jobs::{JobContext, Progress};
@@ -389,13 +391,13 @@ fn find_model(exe: &Path, env_dir: Option<&Path>) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Loads the model. Stub until the runtime lands (ST-25): `ModelMissing`
-/// when the file is absent, `Model("no runtime yet")` otherwise.
+/// Loads the model: `ModelMissing` when the file is absent, `Model(..)` when
+/// it cannot be read or is not the expected pipeline.
 pub fn load_model(path: &Path) -> Result<Box<dyn Inpainter>, RetouchError> {
     if !path.is_file() {
         return Err(RetouchError::ModelMissing);
     }
-    Err(RetouchError::Model("no runtime yet".into()))
+    Ok(Box::new(model::Migan::load(path)?))
 }
 
 pub mod testing {
