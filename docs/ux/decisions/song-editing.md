@@ -35,7 +35,10 @@ Decisions:
   really sits on the target.
 - **Overlap.** Two overlapping songs crossfade across the whole overlap;
   the lane marks the overlap with an X (Premiere's crossfade mark). The
-  later song is drawn on top.
+  later song is drawn on top. A song lying entirely inside another crosses
+  over to it in the first half of the inner song and back in the second
+  half, while the lane draws one X over the whole overlap (the mark says
+  where both play, not how the two fades are shaped).
 - **Split.** Cmd/Ctrl+B, "Split at playhead" in a song's context menu and in
   the Edit menu cut the selected songs under the playhead, else every song
   under the playhead, into two songs that play on seamlessly. The menu items

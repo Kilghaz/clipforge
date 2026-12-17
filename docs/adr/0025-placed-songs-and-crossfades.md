@@ -30,8 +30,11 @@ sounding the same.
 - **What plays (`song_spans`).** The songs where they sit; gaps are silent.
   Where two songs overlap the music crossfades with equal power across the
   whole overlap (`sin` / `cos` ramps per song, so the summed power stays
-  constant). A song inside another crosses over to the inner song for its
-  first half and back for its second half. Crossfades belong to *runs*:
+  constant). A song lying entirely inside another crosses over to the inner
+  song across the first half of the inner song and back to the outer song
+  across its second half; the lane still draws one X over the whole
+  overlap, so the mark shows where both play, not the shape of the two
+  fades. Crossfades belong to *runs*:
   pieces of one file that follow each other seamlessly (same file, the next
   piece starts where the last ended, in time and in the file) count as one
   song, so "Split at playhead" never changes the sound, also inside a
