@@ -151,6 +151,8 @@ pub(crate) struct Drag {
     rect0: Rect01,
     /// Pixel aspect of the rectangle at press (the lock of Shift in free mode).
     aspect0: f64,
+    /// Dead zone (fractions of width and height) of an outside press.
+    dead: (f64, f64),
 }
 
 /// `v` within `lo..=hi`; `lo` wins when the range is empty. Never panics.
@@ -178,7 +180,11 @@ impl CropEdit {
             Some(rect) => {
                 let rect = rect.sanitised();
                 let aspect = rect.w * picture_aspect / rect.h;
-                let frame = (aspect - frame_aspect).abs() <= FRAME_TOLERANCE * frame_aspect;
+                // Saving rounds to the 1/10 000 grid: allow for it on both sides.
+                let grid =
+                    1.0 / (rect.w * f64::from(CROP_ONE)) + 1.0 / (rect.h * f64::from(CROP_ONE));
+                let frame =
+                    (aspect - frame_aspect).abs() <= (FRAME_TOLERANCE + grid) * frame_aspect;
                 edit.rect = rect;
                 edit.shape = if frame { Shape::Frame } else { Shape::Free };
             }
@@ -239,6 +245,8 @@ impl CropEdit {
     }
 
     /// Starts a gesture; pressing outside begins drawing a new rect at (x, y).
+    /// Moves of an outside press within `tolerance` of the press point are
+    /// ignored by `drag`, so a click without movement never replaces the crop.
     pub(crate) fn press(&self, x: f64, y: f64, tolerance: f64) -> Drag {
         let grip = self.hit(x, y, tolerance);
         let rect0 = if grip == Grip::Outside {
@@ -256,6 +264,7 @@ impl CropEdit {
             start: (x, y),
             rect0,
             aspect0: self.rect_aspect(),
+            dead: self.tolerance_xy(tolerance),
         }
     }
 
@@ -264,6 +273,9 @@ impl CropEdit {
     pub(crate) fn drag(&mut self, d: &Drag, x: f64, y: f64, m: Modifiers) {
         let (dx, dy) = (x - d.start.0, y - d.start.1);
         let r0 = d.rect0;
+        if d.grip == Grip::Outside && dx.abs() <= d.dead.0 && dy.abs() <= d.dead.1 {
+            return;
+        }
         let k = match (self.shape, m.shift) {
             (Shape::Frame, false) => self.k_for(self.frame_aspect),
             (Shape::Free, true) => self.k_for(d.aspect0),
@@ -311,7 +323,10 @@ impl CropEdit {
                     let w = fit(w, MIN.max(MIN / k), (1.0 - r.x).min((1.0 - r.y) / k));
                     Rect01 { w, h: w * k, ..r }
                 }
-                None => Rect01 { w, ..r },
+                None => Rect01 {
+                    w: fit(w, MIN, 1.0 - r.x),
+                    ..r
+                },
             }
         } else if dy != 0 {
             let h = r.h + f64::from(dy) * STEP;
@@ -320,7 +335,10 @@ impl CropEdit {
                     let h = fit(h, MIN.max(MIN * k), (1.0 - r.y).min((1.0 - r.x) * k));
                     Rect01 { w: h / k, h, ..r }
                 }
-                None => Rect01 { h, ..r },
+                None => Rect01 {
+                    h: fit(h, MIN, 1.0 - r.y),
+                    ..r
+                },
             }
         } else {
             r
@@ -972,14 +990,14 @@ mod tests {
     #[test]
     fn drawing_a_tiny_rect_gets_the_min_size_even_at_the_border() {
         let mut e = edit(1.5, Shape::Free, rect(0.7, 0.7, 0.2, 0.2));
-        drag_to(&mut e, (0.5, 0.5), (0.5, 0.5), NONE);
+        drag_to(&mut e, (0.5, 0.5), (0.5, 0.51), NONE);
         assert_close(e.rect.w, MIN);
         assert_close(e.rect.h, MIN);
         let mut e = free();
-        drag_to(&mut e, (1.0, 1.0), (1.0, 1.0), NONE);
+        drag_to(&mut e, (1.0, 1.0), (1.0, 0.99), NONE);
         assert_inside(e.rect);
         let mut e = framed();
-        drag_to(&mut e, (0.0, 0.0), (0.0, 0.0), NONE);
+        drag_to(&mut e, (0.0, 0.0), (0.0, 0.01), NONE);
         assert_inside(e.rect);
         assert!((aspect(&e) - FA).abs() < 1e-6);
     }
@@ -1024,6 +1042,67 @@ mod tests {
         e.nudge(0, 1, true);
         assert_close(e.rect.h, r.h + 0.01);
         assert!((aspect(&e) - FA).abs() < 1e-6);
+    }
+
+    #[test]
+    fn free_shift_arrows_at_the_border_keep_the_anchor() {
+        let mut e = edit(1.5, Shape::Free, rect(0.6, 0.6, 0.4, 0.4));
+        e.nudge(1, 0, true);
+        e.nudge(0, 1, true);
+        assert_close(e.rect.x, 0.6);
+        assert_close(e.rect.y, 0.6);
+        assert_close(e.rect.w, 0.4);
+        assert_close(e.rect.h, 0.4);
+    }
+
+    #[test]
+    fn a_minimum_size_frame_area_reopens_as_frame_for_all_turns() {
+        for (pa, fa) in [(1.0, 1.0), (1.5, FA), (0.75, 9.0 / 16.0)] {
+            for turn in [Quarter::None, Quarter::Cw90, Quarter::Cw180, Quarter::Cw270] {
+                for size in [0.0, 0.0013, 0.0057, 0.0211] {
+                    let mut e = CropEdit {
+                        rect: rect(0.3 + size, 0.3, 0.1, 0.1),
+                        shape: Shape::Frame,
+                        picture_aspect: pa,
+                        frame_aspect: fa,
+                    };
+                    // Shrink to the minimum size, locked, then save and reopen.
+                    let (x, y) = Grip::SE.position(e.rect);
+                    let d = e.press(x, y, 0.001);
+                    e.drag(&d, 0.0, 0.0, NONE);
+                    let stored = e.to_area(turn);
+                    let reopened = CropEdit::open(Some(shown_rect(stored, turn)), pa, fa);
+                    assert_eq!(reopened.shape, Shape::Frame, "{pa} {turn:?} {size}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_outside_without_movement_keeps_the_rect() {
+        let mut e = free();
+        let before = e.rect;
+        let d = e.press(0.05, 0.05, 0.02);
+        assert_eq!(d.grip, Grip::Outside);
+        e.drag(&d, 0.05, 0.05, NONE);
+        e.drag(&d, 0.051, 0.052, NONE);
+        assert_eq!(e.rect, before);
+        e.drag(&d, 0.2, 0.2, NONE);
+        assert_ne!(e.rect, before);
+    }
+
+    #[test]
+    fn releasing_alt_mid_drag_returns_at_once() {
+        let mut e = free();
+        let (x, y) = Grip::SE.position(e.rect);
+        let d = e.press(x, y, 0.001);
+        e.drag(&d, x + 0.05, y + 0.05, NONE);
+        let plain = e.rect;
+        e.drag(&d, x + 0.05, y + 0.05, ALT);
+        assert_ne!(e.rect, plain);
+        assert_close(e.rect.cx(), 0.5);
+        e.drag(&d, x + 0.05, y + 0.05, NONE);
+        assert_eq!(e.rect, plain);
     }
 
     #[test]
@@ -1220,7 +1299,8 @@ mod tests {
         fn locked_drags_keep_the_aspect(
             pa in 0.5_f64..3.0,
             fa in 0.6_f64..1.9,
-            grip in prop::sample::select(HANDLES.to_vec()),
+            grip in prop::sample::select(HANDLES.iter().copied().chain([Grip::Outside]).collect::<Vec<_>>()),
+            start in (0.0_f64..1.0, 0.0_f64..1.0),
             moves in prop::collection::vec(
                 (-0.5_f64..1.5, -0.5_f64..1.5, any::<bool>()), 1..8),
         ) {
@@ -1231,11 +1311,37 @@ mod tests {
                 frame_aspect: fa,
             };
             e.set_shape(Shape::Frame);
-            let (x, y) = grip.position(e.rect);
+            let (x, y) = if grip == Grip::Outside { start } else { grip.position(e.rect) };
             let d = e.press(x, y, 0.001);
             for (mx, my, alt) in moves {
                 e.drag(&d, mx, my, Modifiers { shift: false, alt });
                 prop_assert!((aspect(&e) - fa).abs() < 1e-6, "{} vs {fa}", aspect(&e));
+            }
+        }
+
+        #[test]
+        fn free_shift_drags_keep_the_press_aspect(
+            pa in 0.5_f64..3.0,
+            (rw, rh) in (0.1_f64..0.4, 0.1_f64..0.4),
+            grip in prop::sample::select(HANDLES.iter().copied().chain([Grip::Outside]).collect::<Vec<_>>()),
+            start in (0.0_f64..1.0, 0.0_f64..1.0),
+            moves in prop::collection::vec(
+                (-0.5_f64..1.5, -0.5_f64..1.5, any::<bool>()), 1..8),
+        ) {
+            let mut e = CropEdit {
+                rect: rect(0.2, 0.2, rw, rh),
+                shape: Shape::Free,
+                picture_aspect: pa,
+                frame_aspect: FA,
+            };
+            let before = aspect(&e);
+            let (x, y) = if grip == Grip::Outside { start } else { grip.position(e.rect) };
+            let d = e.press(x, y, 0.001);
+            for (mx, my, alt) in moves {
+                e.drag(&d, mx, my, Modifiers { shift: true, alt });
+                if d.grip != Grip::Body {
+                    prop_assert!((aspect(&e) - before).abs() < 1e-6, "{} vs {before}", aspect(&e));
+                }
             }
         }
 
