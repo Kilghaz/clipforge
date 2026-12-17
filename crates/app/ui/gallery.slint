@@ -7,7 +7,7 @@ import { Theme, Icons } from "theme.slint";
 import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, SharpnessBadge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar, PreviewTrackRow, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, PaneTabs, TimelineScrollBar, ZoomControl } from "components.slint";
 import { TransformOverlay } from "transform_overlay.slint";
 import { TextBlockTile } from "text_gallery.slint";
-import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView, CropEditor } from "library.slint";
+import { CellView, KindBadge, CleanedBadge, MediaCell, ListItemView, FolderView, TagChipView, CropEditor } from "library.slint";
 import { BlurryPhotoList } from "export_window.slint";
 import { RetouchCanvas } from "retouch_window.slint";
 import { ProjectCardView } from "projects_window.slint";
@@ -218,6 +218,7 @@ export component GalleryWindow inherits Window {
             SharpnessBadge { level: 0; score: 82; }
             SharpnessBadge { level: 1; score: 41; }
             SharpnessBadge { level: 2; score: 18; }
+            CleanedBadge { }
         }
         Row {
             title: "Library cells: photo with sharpness badge (sharp, slightly blurry, too blurry on the last), selected, video, audio (no thumb), pending, failed, cloud; selected + keyboard focus, focus only";
@@ -232,9 +233,10 @@ export component GalleryWindow inherits Window {
             CellView { show-focus: true; cell: { index: 8, id: "i", title: "IMG_4026.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, focused: true, sharpness: 2, sharpness-score: 18 }; }
         }
         Row {
-            title: "Library organisation: in this project + tags, missing file; folder tile; tag chips (plain, removable)";
+            title: "Library organisation: in this project + tags, missing file, objects removed (cleaned badge top right, sharpness bottom right); folder tile; tag chips (plain, removable)";
             CellView { cell: { index: 0, id: "a", title: "IMG_4021.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, used: true, tag-colors: [0, 3, 5], sharpness: -1 }; }
             CellView { cell: { index: 1, id: "b", title: "IMG_4022.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, missing: true, sharpness: -1 }; }
+            CellView { cell: { index: 2, id: "j", title: "IMG_4027.jpg", subtitle: "12 Jul 2026", image: root.sample, has-image: true, kind: 0, cleaned: true, sharpness: 0, sharpness-score: 82 }; }
             FolderView { folder: { id: 1, name: "Italy 2026", count: 124 }; }
             VerticalLayout {
                 spacing: Theme.space-s;

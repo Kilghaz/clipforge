@@ -603,6 +603,7 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                 pending: index == 11,
                 selected: index == 1 || index == 4,
                 focused: false,
+                cleaned: kind == 0 && index % 6 == 1,
                 sharpness: if kind == 0 {
                     [0, 1, 2][(index % 3) as usize]
                 } else {
@@ -641,6 +642,8 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
         status_kind: 1,
         error: "".into(),
         hdr: true,
+        cleaned: true,
+        can_retouch: true,
         ..Default::default()
     });
     library.set_inspector_image(landscape.clone());

@@ -186,6 +186,7 @@ All live in `crates/app/ui/components.slint` unless noted; tokens in
 | `SectionLabel`, `Caption`, `BodyText` | Spectrum typography | The three text roles; no other sizes in screens. |
 | `Divider`, `VDivider` | Fluent separators | 1 px `Palette.border`. |
 | `Badge` | Spectrum "Badge" | Icon or short-text status over thumbnails/clips, tinted by semantic colour, always with a tooltip naming its meaning. |
+| `CleanedBadge` | Spectrum "Badge" | "Objects removed" mark on library cells (#28): sparkle icon in the accent colour, tooltip and accessible name; top right, the kind badge wins. |
 | `SharpnessBadge` | Spectrum "Badge" + StatusLight vocabulary | Traffic-light sharpness of a photo (#30): own icon per level plus colour, tooltip and accessible name with word and score. |
 | `EmptyState` | Primer "Empty states", Spectrum "Illustrated message" | Icon, title, description, primary + secondary action. |
 | `DialogFrame`, `DialogButtons` | Fluent "Dialog", Apple HIG "Alerts" | Scrim, Escape to dismiss, platform button order via `Shell.macos`; the button row is part of the frame and stays fixed while taller content scrolls. |

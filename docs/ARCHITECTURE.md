@@ -242,6 +242,11 @@ when they close. Quitting with a running export asks first.
 - Cache: `<cache>/thumbs/<hh>/<fingerprint>/{256,640,1280}.jpg`; proxies from M3.
 - Project: single JSON file (`*.clipforge.json`) chosen by the user; unused media refs are pruned on save.
 - Autosave: `<data>/autosave.clipforge.json`, restored on start.
+- Cleaned photos (#28, ADR-0024): `<data>/cleaned/*.png`, written by the "Remove objects" window; `media.cleaned_path` in the catalogue points at the file and `MediaRecord::picture_path` prefers it, so thumbnails, preview and export show the cleaned copy while the original stays untouched. A start-up sweep (`sweep.rs`) deletes files in that folder no catalogue row refers to.
+
+### Object removal (#28, ADR-0024)
+
+The `clipforge-retouch` crate runs the local inpainting model. The app side (`library_ui/retouch.rs`, `retouch_run.rs`, `retouch_view.rs`) is the "Remove objects" window: brush strokes become a mask, a removal job (cancellable, off the UI thread) produces a preview, "Keep" chains passes, closing writes one PNG to `<data>/cleaned` and calls `Library::set_cleaned`. The write goes through the library fix hook, so the project gets one `UpdateMedia` command (one undo step; the editor writes undo and redo back to the library, `editor_ui/library_sync.rs`). Entry points: library context menu, app Library menu, library inspector, timeline Framing section and clip menu (photo clips). "Restore original" is `set_cleaned(ids, None)` through the same hook for all selected photos.
 
 ## GPU compositor (ADR-0010)
 

@@ -727,6 +727,17 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 - [ ] While scoring runs the cards simply show no badge (no spinner, no flicker); the editor stays responsive with hundreds of photos.
 - [ ] The badges judge against the project's reference size (1080p until an export remembers another resolution).
 
+### Remove objects (#28)
+
+- [ ] Right-click one photo in the library: "Remove objects…" opens the window; with a video, two items or an undownloaded photo selected it is disabled. The app's Library menu has the same two items.
+- [ ] Brush over an object, "Remove", look at the preview, "Keep", close the window: the library cell shows a sparkle badge (top right, not over the sharpness badge) and the thumbnail is cleaned. The same photo is cleaned on the timeline, in the monitor preview and in an export, also in a second project that uses it.
+- [ ] Ctrl+Z (or Edit > Undo) brings the original back everywhere; Redo cleans it again.
+- [ ] "Restore original" (context menu, Library menu, inspector button) brings the original back for all selected cleaned photos in one undo step; the badge goes away, undo restores the cleaned file.
+- [ ] Library inspector of one photo: "Objects removed: No / Yes", the brush button opens the window, "Restore original" shows only when cleaned.
+- [ ] Select one photo clip on the timeline: "Remove objects…" next to "Crop area…" in Framing, and in the clip's context menu. Two clips, a video or a collage: no button.
+- [ ] Cancel while a removal runs: nothing is written. An unreadable photo shows the message and stays editable.
+- [ ] Turn Wi-Fi off on a fresh install (no downloads yet): removal works, no network access is attempted.
+
 ### Export warning for blurry photos (#30)
 
 - [ ] Put a small (about 300 px) photo on the timeline and click "Export…" in the export window: "Some photos look blurry" opens inside the window, listing the photo with a red badge, its name and "sharpness N". Nothing is asked for yet.
