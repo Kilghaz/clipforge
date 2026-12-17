@@ -8,7 +8,7 @@ use clipforge_core::MediaId;
 use clipforge_media::Rotation;
 use rusqlite::{OptionalExtension, params};
 
-use crate::catalogue::{Catalogue, parse_id};
+use crate::catalogue::{Catalogue, db_to_path, parse_id, path_to_db};
 use crate::error::{LibraryError, Result};
 use crate::fingerprint::Fingerprint;
 use crate::record::{Folder, FolderId, TAG_COLORS, Tag, TagId};
@@ -433,7 +433,7 @@ impl Catalogue {
     /// sharpness score belongs to the old picture, so it is cleared.
     pub fn set_cleaned(&mut self, ids: &[MediaId], path: Option<&Path>) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
-        let p = path.map(|p| p.to_string_lossy().into_owned());
+        let p = path.map(path_to_db);
         for id in ids {
             tx.execute(
                 "UPDATE media SET cleaned_path = ?2, sharpness = NULL WHERE id = ?1",
@@ -444,11 +444,11 @@ impl Catalogue {
         Ok(())
     }
 
-    /// Stores the sharpness score (0..=100) of an item; `None` clears it.
+    /// Stores the sharpness score of an item (capped at 100); `None` clears it.
     pub fn set_sharpness(&mut self, id: MediaId, score: Option<u8>) -> Result<()> {
         let changed = self.conn.execute(
             "UPDATE media SET sharpness = ?2 WHERE id = ?1",
-            params![id.to_string(), score.map(i64::from)],
+            params![id.to_string(), score.map(|s| i64::from(s.min(100)))],
         )?;
         if changed == 0 {
             Err(LibraryError::NotFound(id))
@@ -466,7 +466,7 @@ impl Catalogue {
         Ok(rows
             .collect::<std::result::Result<Vec<_>, _>>()?
             .into_iter()
-            .map(PathBuf::from)
+            .map(db_to_path)
             .collect())
     }
 
@@ -474,7 +474,7 @@ impl Catalogue {
     pub fn photos_without_sharpness(&self) -> Result<Vec<MediaId>> {
         let mut stmt = self.conn.prepare(
             "SELECT id FROM media WHERE kind = 'photo' AND probe_state = 'done'
-             AND cloud_state <> 'placeholder' AND sharpness IS NULL ORDER BY seq",
+             AND cloud_state <> 'placeholder' AND missing = 0 AND sharpness IS NULL ORDER BY seq",
         )?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         rows.map(|r| r.map_err(LibraryError::from).and_then(|s| parse_id(&s)))
@@ -944,7 +944,15 @@ mod tests {
         assert_eq!(all[0].organise, crate::record::Organise::default());
     }
 
-    type V3Row<'a> = (&'a str, Option<i32>, Option<(u16, u16, u16, u16)>);
+    /// name, kind, size, file rotation, rotation override, focus.
+    type V3Row<'a> = (
+        &'a str,
+        &'a str,
+        Option<(u32, u32)>,
+        i32,
+        Option<i32>,
+        Option<(u16, u16, u16, u16)>,
+    );
 
     fn v3_database(path: &Path, rows: &[V3Row<'_>]) {
         let mut conn = rusqlite::Connection::open(path).unwrap();
@@ -952,19 +960,23 @@ mod tests {
         for m in &crate::schema::MIGRATIONS[..3] {
             tx.execute_batch(m).unwrap();
         }
-        for (i, (name, rot_override, focus)) in rows.iter().enumerate() {
+        for (i, (name, kind, size, rot, over, focus)) in rows.iter().enumerate() {
             let (fx, fy, frx, fry) = focus.map_or((None, None, None, None), |f| {
                 (Some(f.0), Some(f.1), Some(f.2), Some(f.3))
             });
             tx.execute(
                 "INSERT INTO media (id, path, file_name, folder, fp_hash, size, mtime_ms, kind, added_at_ms,
                     probe_state, width, height, rotation, rotation_override, focus_x, focus_y, focus_rx, focus_ry)
-                 VALUES (?1, ?2, ?2, '/p', ?3, 2, 3, 'photo', 4, 'done', 4000, 3000, 0, ?4, ?5, ?6, ?7, ?8)",
+                 VALUES (?1, ?2, ?2, '/p', ?3, 2, 3, ?4, 4, 'done', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 rusqlite::params![
                     format!("00000000-0000-4000-8000-00000000000{}", i + 1),
                     name,
                     i as i64 + 1,
-                    rot_override,
+                    kind,
+                    size.map(|s| s.0),
+                    size.map(|s| s.1),
+                    rot,
+                    over,
                     fx,
                     fy,
                     frx,
@@ -982,47 +994,46 @@ mod tests {
         use clipforge_core::CropArea;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("v3.sqlite");
+        let f = Some((5000, 5000, 2500, 2500));
+        let s = Some((4000, 3000));
         v3_database(
             &path,
             &[
-                ("a.jpg", None, Some((5000, 5000, 2500, 2500))),
-                ("b.jpg", Some(90), Some((5000, 5000, 2500, 2500))),
-                ("c.jpg", None, None),
+                ("a.jpg", "photo", s, 0, None, f),
+                ("b.jpg", "photo", s, 0, Some(90), f),
+                ("c.jpg", "photo", s, 0, None, None),
+                ("d.jpg", "photo", s, 90, None, f),
+                ("e.jpg", "photo", s, 90, Some(90), f),
+                ("f.jpg", "photo", None, 0, None, f),
+                ("g.mov", "video", s, 0, None, f),
+                ("h.jpg", "photo", Some((0, 0)), 0, None, f),
             ],
         );
         let cat = Catalogue::open(&path).unwrap();
         assert_eq!(cat.schema_version().unwrap(), 4);
         let by_name = |n: &str| cat.find_by_path(Path::new(n)).unwrap().unwrap().organise;
+        let around = |w: f64, h: f64, a: f64| {
+            Some(CropArea::around_ellipse(5000, 5000, 2500, 2500, w, h, a))
+        };
         let a = by_name("a.jpg");
-        assert_eq!(
-            a.crop,
-            Some(CropArea::around_ellipse(
-                5000,
-                5000,
-                2500,
-                2500,
-                4000.0,
-                3000.0,
-                16.0 / 9.0
-            ))
-        );
+        assert_eq!(a.crop, around(4000.0, 3000.0, 16.0 / 9.0));
         assert_eq!(a.focus, None);
         let b = by_name("b.jpg");
-        assert_eq!(
-            b.crop,
-            Some(CropArea::around_ellipse(
-                5000,
-                5000,
-                2500,
-                2500,
-                4000.0,
-                3000.0,
-                9.0 / 16.0
-            ))
-        );
+        assert_eq!(b.crop, around(4000.0, 3000.0, 9.0 / 16.0));
         assert_ne!(a.crop, b.crop);
         let c = by_name("c.jpg");
         assert_eq!((c.crop, c.focus, c.cleaned), (None, None, None));
+        // File turned by 90 degrees: the picture is shown as 3000 x 4000.
+        let d = by_name("d.jpg");
+        assert_eq!(d.crop, around(3000.0, 4000.0, 16.0 / 9.0));
+        assert_ne!(d.crop, a.crop);
+        let e = by_name("e.jpg");
+        assert_eq!(e.crop, around(3000.0, 4000.0, 9.0 / 16.0));
+        // No size, a video or a zero size: no crop, and the focus is dropped.
+        for n in ["f.jpg", "g.mov", "h.jpg"] {
+            let o = by_name(n);
+            assert_eq!((o.crop, o.focus), (None, None), "{n}");
+        }
     }
 
     #[test]
@@ -1076,11 +1087,7 @@ mod tests {
         cat.relink(a, Path::new("/elsewhere/a"), 6).unwrap();
         assert_eq!(cat.get(a).unwrap().sharpness, None);
         cat.set_sharpness(a, Some(150)).unwrap();
-        assert_eq!(
-            cat.get(a).unwrap().sharpness,
-            None,
-            "out of range reads as none"
-        );
+        assert_eq!(cat.get(a).unwrap().sharpness, Some(100), "capped at 100");
     }
 
     #[test]
@@ -1125,6 +1132,9 @@ mod tests {
         cat.set_info(video, &info(MediaKind::Video)).unwrap();
         cat.set_probe_failed(failed, "bad").unwrap();
         let _ = pending;
+        let gone = mk(&mut cat, "gone", 7, MediaKind::Photo, CloudState::Local);
+        cat.set_info(gone, &info(MediaKind::Photo)).unwrap();
+        cat.set_missing(&[gone], true).unwrap();
         cat.set_sharpness(scored, Some(10)).unwrap();
         assert_eq!(cat.photos_without_sharpness().unwrap(), vec![good]);
     }

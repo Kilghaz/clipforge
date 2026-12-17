@@ -125,6 +125,9 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     ",
 ];
 
+/// Index of the v4 migration, after which focus points become crop areas.
+const FOCUS_TO_CROP_MIGRATION: usize = 3;
+
 pub(crate) const CURRENT_VERSION: u32 = MIGRATIONS.len() as u32;
 
 pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
@@ -138,7 +141,7 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
     for (idx, sql) in MIGRATIONS.iter().enumerate().skip(found as usize) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
-        if idx == 3 {
+        if idx == FOCUS_TO_CROP_MIGRATION {
             focus_to_crop(&tx)?;
         }
         // user_version cannot be bound as a parameter.
@@ -158,7 +161,7 @@ fn focus_to_crop(tx: &rusqlite::Transaction<'_>) -> Result<()> {
             "SELECT seq, focus_x, focus_y, focus_rx, focus_ry, width, height, rotation, rotation_override
              FROM media
              WHERE focus_x IS NOT NULL AND focus_y IS NOT NULL AND focus_rx IS NOT NULL
-               AND focus_ry IS NOT NULL AND width IS NOT NULL AND height IS NOT NULL",
+               AND focus_ry IS NOT NULL AND kind = 'photo' AND width > 0 AND height > 0",
         )?;
         let mapped = stmt.query_map([], |r| {
             Ok((
@@ -200,5 +203,10 @@ fn focus_to_crop(tx: &rusqlite::Transaction<'_>) -> Result<()> {
             rusqlite::params![seq, c.x, c.y, c.width, c.height],
         )?;
     }
+    // Rows that could not be converted (no size, not a photo) lose their
+    // focus too, like on the project side.
+    tx.execute_batch(
+        "UPDATE media SET focus_x = NULL, focus_y = NULL, focus_rx = NULL, focus_ry = NULL",
+    )?;
     Ok(())
 }

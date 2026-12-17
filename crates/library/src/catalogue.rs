@@ -645,11 +645,11 @@ fn split_path(path: &Path) -> (String, String) {
     (file_name, folder)
 }
 
-fn path_to_db(path: &Path) -> String {
+pub(crate) fn path_to_db(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-fn db_to_path(s: String) -> PathBuf {
+pub(crate) fn db_to_path(s: String) -> PathBuf {
     PathBuf::from(s)
 }
 
