@@ -681,6 +681,7 @@ impl Inner {
         match stored {
             Ok(()) => {
                 self.retouch_hide();
+                self.images.remove(&id);
                 self.fixed(&[id]);
                 self.refresh();
             }
@@ -720,6 +721,9 @@ impl Inner {
         if let Err(e) = self.library.set_cleaned(ids, None) {
             warn!(error = %e, "cannot restore the original photos");
             return;
+        }
+        for id in ids {
+            self.images.remove(id);
         }
         self.fixed(ids);
         self.refresh();
@@ -1011,9 +1015,64 @@ mod tests {
         f.inner(Inner::retouch_close);
         f.settle();
         assert!(f.stored().is_some());
-        f.c.restore_original(&[f.id]);
+        f.inner(|i| i.restore_original(&[f.id]));
         assert!(f.stored().is_none());
         assert_eq!(f.fixed.get(), 2);
+    }
+
+    /// Puts a 1 x 1 picture into the grid's image cache for the photo.
+    fn stale_image(f: &Fixture) {
+        let id = f.id;
+        f.inner(|i| {
+            let px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(1, 1);
+            i.images.insert(id, slint::Image::from_rgba8(px));
+        });
+    }
+
+    fn image_is_stale(f: &Fixture) -> bool {
+        let id = f.id;
+        let mut stale = false;
+        f.inner(|i| {
+            stale = i
+                .images
+                .get(&id)
+                .is_some_and(|img| img.size().width == 1 && img.size().height == 1);
+        });
+        stale
+    }
+
+    #[test]
+    fn keep_and_close_refresh_the_grid_thumbnail() {
+        let f = fixture(true);
+        f.open();
+        f.brush();
+        f.inner(Inner::retouch_remove);
+        f.settle();
+        stale_image(&f);
+        f.inner(Inner::retouch_keep);
+        f.inner(Inner::retouch_close);
+        f.settle();
+        assert!(f.stored().is_some());
+        assert!(!image_is_stale(&f));
+    }
+
+    #[test]
+    fn restore_original_refreshes_the_grid_thumbnail() {
+        let f = fixture(true);
+        clean(&f, f.id);
+        stale_image(&f);
+        f.inner(|i| i.restore_original(&[f.id]));
+        assert!(!image_is_stale(&f));
+    }
+
+    #[test]
+    fn an_undo_in_the_editor_refreshes_the_grid_thumbnail() {
+        let f = fixture(true);
+        clean(&f, f.id);
+        stale_image(&f);
+        (f.c.fixes_restored_handle())(vec![f.id]);
+        f.settle();
+        assert!(!image_is_stale(&f));
     }
 
     fn lib(f: &Fixture) -> crate::ui::LibraryState<'_> {

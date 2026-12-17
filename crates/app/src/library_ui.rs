@@ -486,21 +486,9 @@ impl LibraryController {
 
     /// Opens the remove objects window for a photo (no-op for anything
     /// else).
-    #[allow(dead_code)] // The contract's by-id entry; the UI uses the selection and the handle.
-    pub(crate) fn open_retouch(&self, id: MediaId) {
-        run_or_defer(&self.inner, move |i| i.open_retouch_for(id));
-    }
-
     pub(crate) fn open_retouch_handle(&self) -> Rc<dyn Fn(MediaId)> {
         let inner = Rc::clone(&self.inner);
         Rc::new(move |id| run_or_defer(&inner, move |i| i.open_retouch_for(id)))
-    }
-
-    /// Takes the cleaned file away from these photos (one undo step).
-    #[allow(dead_code)] // The contract's by-id entry; the UI uses the selection.
-    pub(crate) fn restore_original(&self, ids: &[MediaId]) {
-        let ids = ids.to_vec();
-        run_or_defer(&self.inner, move |i| i.restore_original(&ids));
     }
 
     /// Whether the remove objects window can open for this photo.
@@ -556,8 +544,12 @@ impl LibraryController {
     /// what shows them. Deferred when the library is busy.
     pub(crate) fn fixes_restored_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
         let inner = Rc::clone(&self.inner);
-        Rc::new(move |_ids| {
-            run_or_defer(&inner, |i| {
+        Rc::new(move |ids| {
+            run_or_defer(&inner, move |i| {
+                // A cleaned copy changed: the grid's cached pictures are stale.
+                for id in &ids {
+                    i.images.remove(id);
+                }
                 i.mark_dirty();
                 i.refresh_inspector();
             });

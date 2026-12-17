@@ -7,14 +7,14 @@
 //! editor tick, like music generation: the window keeps `Rc` state that a
 //! `Send` callback could not reach.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use clipforge_core::project::Quarter;
 use clipforge_jobs::{
     CancellationToken, JobContext, JobError, JobHandle, Priority, Progress, Scheduler,
 };
-use clipforge_media::{Backends, Rotation, StillDecoder as _};
+use clipforge_media::{Backends, StillDecoder as _};
 use clipforge_retouch::{Inpainter, Mask, Picture, RetouchError};
 use crossbeam_channel::Sender;
 use tracing::{info, warn};
@@ -296,23 +296,6 @@ pub(crate) fn set_test_model(model: Arc<dyn Inpainter>) {
     *model_cell().lock().unwrap_or_else(PoisonError::into_inner) = Some(model);
 }
 
-/// Upright size of the picture (file orientation applied) without decoding it.
-#[allow(dead_code)] // Part of the contract; the job reads the size itself.
-pub(crate) fn picture_size(backends: &Backends, source: &Path) -> Result<(u32, u32), FailKind> {
-    use clipforge_media::Prober as _;
-    let info = backends.probe(source).map_err(|e| {
-        warn!(path = %source.display(), error = %e, "cannot read the picture size");
-        FailKind::Unreadable
-    })?;
-    let (Some(w), Some(h)) = (info.width, info.height) else {
-        return Err(FailKind::Unreadable);
-    };
-    Ok(match info.rotation {
-        Rotation::Cw90 | Rotation::Cw270 => (h, w),
-        _ => (w, h),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::panic)]
@@ -391,7 +374,7 @@ mod tests {
         let RemovalOutcome::Done(p) = outcome(events) else {
             panic!("not done");
         };
-        let (w, h) = picture_size(&e.backends, &fixture("photo_landscape.jpg")).unwrap();
+        let (w, h) = image::image_dimensions(fixture("photo_landscape.jpg")).unwrap();
         assert_eq!((p.width, p.height), (w, h));
     }
 
@@ -600,17 +583,6 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), Err(FailKind::Save));
         assert!(rx.try_recv().is_err());
         assert!(!dir.exists());
-    }
-
-    #[test]
-    fn picture_size_of_the_portrait_png() {
-        let e = env();
-        let (w, h) = picture_size(&e.backends, &fixture("photo_portrait.png")).unwrap();
-        assert!(h > w);
-        assert_eq!(
-            picture_size(&e.backends, &fixture("broken_truncated.jpg")),
-            Err(FailKind::Unreadable)
-        );
     }
 
     #[test]
