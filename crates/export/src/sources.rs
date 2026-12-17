@@ -101,7 +101,13 @@ impl FileSources {
         let paths = project
             .media
             .values()
-            .map(|m| (m.id, m.path.clone()))
+            .map(|m| {
+                // A cleaned photo is exported instead of the original while
+                // its file exists.
+                let picture = m.picture_path();
+                let path = if picture.is_file() { picture } else { &m.path };
+                (m.id, path.to_path_buf())
+            })
             .collect();
         let (max_readers, max_stills) = reader_limit(project);
         FileSources {
@@ -485,6 +491,51 @@ mod tests {
         assert_eq!((img.width, img.height), (320, 180));
         assert!(s.still(MediaId::new(), 100).is_none());
         assert_eq!(s.cache.lock().unwrap().len(), 1);
+    }
+
+    fn centre_rgb(img: &SourceImage) -> [u8; 3] {
+        let i = ((img.height / 2 * img.width + img.width / 2) * 4) as usize;
+        [img.rgba[i], img.rgba[i + 1], img.rgba[i + 2]]
+    }
+
+    #[test]
+    fn a_cleaned_photo_is_decoded_instead_of_the_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let cleaned = dir.path().join("cleaned.jpg");
+        let bytes = clipforge_media::DecodedImage {
+            width: 320,
+            height: 180,
+            rgba: [255u8, 0, 255, 255].repeat(320 * 180),
+        }
+        .to_jpeg(95)
+        .unwrap();
+        std::fs::write(&cleaned, bytes).unwrap();
+        let mut a = media_ref(fixture("photo_landscape.jpg"));
+        a.cleaned = Some(cleaned);
+        let mut p = Project::new();
+        Command::InsertClips {
+            entries: vec![(0, Clip::photo(a.id, Ticks::SECOND))],
+            media: vec![a.clone()],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let s = FileSources::for_project(&p, Backends::new(None));
+        let [r, g, b] = centre_rgb(&s.still(a.id, 4000).unwrap());
+        assert!(r > 200 && g < 60 && b > 200, "magenta, got {r},{g},{b}");
+
+        // The cleaned file is gone: the original comes back.
+        let mut gone = a.clone();
+        gone.cleaned = Some(dir.path().join("missing.png"));
+        let mut p2 = Project::new();
+        Command::InsertClips {
+            entries: vec![(0, Clip::photo(gone.id, Ticks::SECOND))],
+            media: vec![gone.clone()],
+        }
+        .apply(&mut p2)
+        .unwrap();
+        let s2 = FileSources::for_project(&p2, Backends::new(None));
+        let [r, g, b] = centre_rgb(&s2.still(gone.id, 4000).unwrap());
+        assert!(!(r > 200 && g < 60 && b > 200), "original, got {r},{g},{b}");
     }
 
     /// Music path: a real song under photos, looped past its end.
