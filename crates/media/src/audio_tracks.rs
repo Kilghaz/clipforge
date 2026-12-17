@@ -6,72 +6,90 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::{LazyLock, Mutex};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use crate::FfmpegCli;
+use crate::{FfmpegCli, MediaError};
 
-type Key = (PathBuf, u64, Option<SystemTime>);
+/// Upper bound for the probe and for each 0.2 s trial decode.
+const STEP_TIMEOUT: Duration = Duration::from_secs(5);
 
-static MEMO: LazyLock<Mutex<HashMap<Key, Vec<u32>>>> = LazyLock::new(Mutex::default);
+type Entry = (u64, Option<SystemTime>, Vec<u32>);
+
+/// One entry per path; replaced when the file's size or mtime changes.
+static MEMO: LazyLock<Mutex<HashMap<PathBuf, Entry>>> = LazyLock::new(Mutex::default);
 
 /// Indexes (`0:a:<i>`) of the audio tracks of `path` that ffmpeg can decode, in file order.
-/// One ffprobe call lists the audio streams; with more than one, each is trial-decoded
+/// One ffprobe call lists the audio streams; each track is then trial-decoded
 /// (`-map 0:a:<i> -t 0.2 -f null -`, stderr captured). Undecodable tracks are skipped with
-/// a warning. The result is memoised per (path, file size, mtime) for the process lifetime.
-/// A file without audio or a failed probe returns an empty Vec (warned once).
+/// `tracing::warn!(file = %path.display(), track = i, error = %stderr_tail, "audio track cannot be played")`.
+/// Every process is limited to a few seconds. The result is memoised per path and replaced
+/// when the file's size or mtime changes; results caused by a timeout, a spawn error or a
+/// failed probe are not memoised. A missing file, a file without audio or a failed probe
+/// returns an empty Vec.
 #[must_use]
 pub fn decodable_audio_tracks(cli: &FfmpegCli, path: &Path) -> Vec<u32> {
-    let key = std::fs::metadata(path)
-        .ok()
-        .map(|m| (path.to_path_buf(), m.len(), m.modified().ok()));
-    if let Some(key) = &key
-        && let Ok(memo) = MEMO.lock()
-        && let Some(hit) = memo.get(key)
+    let Ok(meta) = std::fs::metadata(path) else {
+        tracing::debug!(file = %path.display(), "no audio tracks: file unreadable");
+        return Vec::new();
+    };
+    let stamp = (meta.len(), meta.modified().ok());
+    if let Ok(memo) = MEMO.lock()
+        && let Some((size, mtime, tracks)) = memo.get(path)
+        && (*size, *mtime) == stamp
     {
-        return hit.clone();
+        return tracks.clone();
     }
-    let tracks = scan(cli, path);
-    if let Some(key) = key
-        && let Ok(mut memo) = MEMO.lock()
-    {
-        memo.insert(key, tracks.clone());
+    let (tracks, is_final) = scan(cli, path);
+    if is_final && let Ok(mut memo) = MEMO.lock() {
+        memo.insert(path.to_path_buf(), (stamp.0, stamp.1, tracks.clone()));
     }
     tracks
 }
 
-fn scan(cli: &FfmpegCli, path: &Path) -> Vec<u32> {
-    let count = match probe_count(cli, path) {
+/// The tracks and whether the verdict may be remembered.
+fn scan(cli: &FfmpegCli, path: &Path) -> (Vec<u32>, bool) {
+    let mut cli = cli.clone();
+    cli.timeout = STEP_TIMEOUT;
+    let count = match probe_count(&cli, path) {
         Ok(n) => n,
         Err(error) => {
             tracing::warn!(file = %path.display(), %error, "audio tracks cannot be listed");
-            return Vec::new();
+            return (Vec::new(), false);
         }
     };
-    if count <= 1 {
-        return (0..count).collect();
-    }
     let mut ok = Vec::new();
+    let mut is_final = true;
     for i in 0..count {
-        match trial_decode(cli, path, i) {
+        match trial_decode(&cli, path, i) {
             Ok(()) => ok.push(i),
             Err(error) => {
                 tracing::warn!(
                     file = %path.display(),
                     track = i,
-                    error = %error,
+                    %error,
                     "audio track cannot be played"
                 );
+                is_final &= !is_transient(&error);
             }
         }
     }
-    ok
+    (ok, is_final)
 }
 
-fn probe_count(cli: &FfmpegCli, path: &Path) -> Result<u32, String> {
-    let out = quiet(&cli.location().ffprobe)
-        .args([
+/// A timeout or a spawn failure says nothing about the file.
+fn is_transient(error: &MediaError) -> bool {
+    match error {
+        MediaError::ToolFailed { detail, .. } => detail.starts_with("timed out"),
+        _ => true,
+    }
+}
+
+fn probe_count(cli: &FfmpegCli, path: &Path) -> Result<u32, MediaError> {
+    let p = path.to_string_lossy();
+    let out = cli.run(
+        &cli.location().ffprobe,
+        &[
             "-v",
             "error",
             "-select_streams",
@@ -81,56 +99,30 @@ fn probe_count(cli: &FfmpegCli, path: &Path) -> Result<u32, String> {
             "-of",
             "json",
             "-i",
-        ])
-        .arg(path)
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err(tail(&out.stderr));
-    }
-    let json: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+            &p,
+        ],
+        path,
+    )?;
+    let json: serde_json::Value =
+        serde_json::from_slice(&out).map_err(|e| MediaError::corrupt("ffprobe json", e))?;
     let n = json
         .get("streams")
         .and_then(serde_json::Value::as_array)
         .map_or(0, Vec::len);
-    u32::try_from(n).map_err(|e| e.to_string())
+    Ok(u32::try_from(n).unwrap_or(0))
 }
 
-fn trial_decode(cli: &FfmpegCli, path: &Path, track: u32) -> Result<(), String> {
-    let out = quiet(&cli.location().ffmpeg)
-        .args(["-v", "error", "-nostdin", "-i"])
-        .arg(path)
-        .args([
-            "-map",
-            &format!("0:a:{track}"),
-            "-t",
-            "0.2",
-            "-f",
-            "null",
-            "-",
-        ])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(tail(&out.stderr))
-    }
-}
-
-fn quiet(program: &Path) -> std::process::Command {
-    let mut cmd = crate::quiet_command(program);
-    cmd.stdin(Stdio::null());
-    cmd
-}
-
-fn tail(stderr: &[u8]) -> String {
-    String::from_utf8_lossy(stderr)
-        .lines()
-        .rev()
-        .find(|l| !l.trim().is_empty())
-        .unwrap_or("no output")
-        .to_owned()
+fn trial_decode(cli: &FfmpegCli, path: &Path, track: u32) -> Result<(), MediaError> {
+    let p = path.to_string_lossy();
+    let map = format!("0:a:{track}");
+    cli.run(
+        &cli.location().ffmpeg,
+        &[
+            "-v", "error", "-nostdin", "-i", &p, "-map", &map, "-t", "0.2", "-f", "null", "-",
+        ],
+        path,
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -228,5 +220,79 @@ esac"#,
         std::fs::write(&media, b"x").unwrap();
         let cli = fake(dir.path(), "echo boom >&2; exit 1");
         assert!(decodable_audio_tracks(&cli, &media).is_empty());
+    }
+
+    #[cfg(unix)]
+    fn calls(dir: &Path) -> usize {
+        std::fs::read_to_string(dir.join("calls.log")).map_or(0, |s| s.lines().count())
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_hung_tool_gives_no_tracks_quickly_and_is_not_memoised() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path().join("clip.mov");
+        std::fs::write(&media, b"x").unwrap();
+        let cli = fake(dir.path(), "echo . >> calls.log; exec sleep 10");
+        let started = std::time::Instant::now();
+        assert!(decodable_audio_tracks(&cli, &media).is_empty());
+        assert!(started.elapsed() < Duration::from_secs(8));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_failed_probe_is_not_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path().join("clip.mov");
+        std::fs::write(&media, b"x").unwrap();
+        let flag = dir.path().join("up");
+        let script = format!(
+            r#"case "$*" in
+  *show_entries*) if [ -f {flag} ]; then echo '{{"streams":[{{"index":1}}]}}'; exit 0; else echo boom >&2; exit 1; fi;;
+  *) exit 0;;
+esac"#,
+            flag = flag.display()
+        );
+        let cli = fake(dir.path(), &script);
+        assert!(decodable_audio_tracks(&cli, &media).is_empty());
+        std::fs::write(&flag, b"").unwrap();
+        assert_eq!(decodable_audio_tracks(&cli, &media), vec![0]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_single_undecodable_track_is_not_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path().join("clip.mov");
+        std::fs::write(&media, b"x").unwrap();
+        let script = r#"case "$*" in
+  *show_entries*) echo '{"streams":[{"index":1}]}'; exit 0;;
+  *) echo "Decoder not found" >&2; exit 1;;
+esac"#;
+        let cli = fake(dir.path(), script);
+        assert!(decodable_audio_tracks(&cli, &media).is_empty());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_missing_file_spawns_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = fake(dir.path(), &two_track_script(dir.path()));
+        assert!(decodable_audio_tracks(&cli, &dir.path().join("gone.mov")).is_empty());
+        assert_eq!(calls(dir.path()), 0);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_changed_file_is_scanned_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = dir.path().join("clip.mov");
+        std::fs::write(&media, b"x").unwrap();
+        let cli = fake(dir.path(), &two_track_script(dir.path()));
+        assert_eq!(decodable_audio_tracks(&cli, &media), vec![0]);
+        assert_eq!(calls(dir.path()), 3);
+        std::fs::write(&media, b"longer content").unwrap();
+        assert_eq!(decodable_audio_tracks(&cli, &media), vec![0]);
+        assert_eq!(calls(dir.path()), 6);
     }
 }

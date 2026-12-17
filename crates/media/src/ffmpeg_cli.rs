@@ -96,7 +96,7 @@ impl FfmpegCli {
         &self.location
     }
 
-    fn run(&self, program: &Path, args: &[&str], input: &Path) -> Result<Vec<u8>> {
+    pub(crate) fn run(&self, program: &Path, args: &[&str], input: &Path) -> Result<Vec<u8>> {
         let tool = program
             .file_stem()
             .and_then(|s| s.to_str())
