@@ -179,26 +179,111 @@ pub(crate) fn audible_from(project: &Project, from: Ticks) -> bool {
     from < total_duration(&project.clips) && clipforge_export::audio::has_audio(project)
 }
 
+/// Media whose sound could not be played; each is logged once.
+type Reported = Arc<Mutex<std::collections::HashSet<MediaId>>>;
+
+/// True the first time `media` is reported.
+fn first_report(reported: &Reported, media: MediaId) -> bool {
+    reported.lock().is_ok_and(|mut r| r.insert(media))
+}
+
 /// Opens preview audio streams with the ffmpeg sidecar.
 struct ReaderFactory {
     cli: FfmpegCli,
     paths: HashMap<MediaId, std::path::PathBuf>,
+    reported: Reported,
+}
+
+impl ReaderFactory {
+    fn new(cli: FfmpegCli, paths: HashMap<MediaId, std::path::PathBuf>) -> ReaderFactory {
+        ReaderFactory {
+            cli,
+            paths,
+            reported: Reported::default(),
+        }
+    }
 }
 
 impl AudioSourceFactory for ReaderFactory {
     fn open(&self, media: MediaId, start: Ticks) -> Option<Box<dyn AudioStream>> {
         let path = self.paths.get(&media)?;
-        let reader = AudioReader::open(&self.cli, path, start).ok()?;
-        Some(Box::new(ReaderStream(reader)))
+        match AudioReader::open(&self.cli, path, start) {
+            Ok(reader) => Some(Box::new(ReaderStream {
+                reader,
+                media,
+                reported: Arc::clone(&self.reported),
+            })),
+            Err(e) => {
+                if first_report(&self.reported, media) {
+                    warn!(%media, error = %e, "cannot play the sound of this clip");
+                }
+                None
+            }
+        }
     }
 }
 
-struct ReaderStream(AudioReader);
+struct ReaderStream {
+    reader: AudioReader,
+    media: MediaId,
+    reported: Reported,
+}
 
 impl AudioStream for ReaderStream {
     fn read(&mut self, buf: &mut [f32]) -> usize {
-        self.0.read(buf).unwrap_or(0)
+        match self.reader.read(buf) {
+            Ok(n) => n,
+            Err(e) => {
+                if first_report(&self.reported, self.media) {
+                    warn!(media = %self.media, error = %e, "cannot play the sound of this clip");
+                }
+                0
+            }
+        }
     }
+}
+
+/// Scans the audio tracks of the clips from `from` on in the background, so a
+/// multi-track clip opens without a gap at its boundary. Bounded; the scan
+/// results are memoised by `decodable_audio_tracks`.
+fn warm_audio_tracks(
+    cli: &FfmpegCli,
+    paths: &HashMap<MediaId, std::path::PathBuf>,
+    project: &Project,
+    from: Ticks,
+) {
+    const MAX_WARMED: usize = 32;
+    let places = clipforge_core::timeline::placements(&project.clips);
+    let mut seen = std::collections::HashSet::new();
+    let mut todo = Vec::new();
+    for (clip, place) in project.clips.iter().zip(&places) {
+        if !matches!(
+            clip.source,
+            clipforge_core::project::ClipSource::Video { .. }
+        ) || place.start + clip.duration() <= from
+        {
+            continue;
+        }
+        if let Some(path) = paths.get(&clip.media)
+            && seen.insert(clip.media)
+        {
+            todo.push(path.clone());
+        }
+        if todo.len() >= MAX_WARMED {
+            break;
+        }
+    }
+    if todo.is_empty() {
+        return;
+    }
+    let cli = cli.clone();
+    let _ = std::thread::Builder::new()
+        .name("audio-track-scan".into())
+        .spawn(move || {
+            for path in todo {
+                let _ = clipforge_media::audio_tracks::decodable_audio_tracks(&cli, &path);
+            }
+        });
 }
 
 struct AudioOutput {
@@ -434,7 +519,8 @@ impl Player {
                 .values()
                 .map(|m| (m.id, m.path.clone()))
                 .collect();
-            out.start_feeder(ReaderFactory { cli, paths }, project.clone(), from);
+            warm_audio_tracks(&cli, &paths, project, from);
+            out.start_feeder(ReaderFactory::new(cli, paths), project.clone(), from);
         }
     }
 
@@ -486,6 +572,16 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_media_is_reported_once() {
+        let reported = Reported::default();
+        let media = MediaId::new();
+        assert!(first_report(&reported, media));
+        assert!(!first_report(&reported, media));
+        assert!(first_report(&reported, MediaId::new()));
+    }
+
     use clipforge_core::project::{ClipSource, MediaRef, RefKind, Transition, TransitionKind};
     use clipforge_core::{Clip, Command};
 

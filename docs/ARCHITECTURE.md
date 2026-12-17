@@ -341,6 +341,8 @@ GpuCompositor::render_hlg ─► Frame16 ─► Yuv420::from_frame16 (10-bit BT.
 - **Installer:** `cargo xtask ffmpeg-bundle` → `target/ffmpeg-bundle/` →
   cargo-packager resource `ffmpeg\` next to `clipforge.exe`; CI installs
   the NSIS package silently and runs the bundled `ffprobe`.
+- **Audio tracks:** preview and export mix every decodable audio track of a
+  video (`AudioReader`, `amix=normalize=0`); ffmpeg ≥ 4.4 required (amix normalize=0).
 - **Look:** `build.rs` honours `CLIPFORGE_SLINT_STYLE` so the Fluent style
   can be rendered on a Mac; `window_chrome::dark_title_bar` asks winit for a
   dark title bar on both windows.

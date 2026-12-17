@@ -48,6 +48,8 @@ pub struct FileSources {
     /// Videos given up after `MAX_DECODE_FAILURES`: rendered black, not
     /// reopened for every frame (a hung decoder costs the watchdog limit).
     undecodable: Mutex<std::collections::BTreeSet<MediaId>>,
+    /// Media whose sound could not be played; each is logged once.
+    audio_reported: Arc<Mutex<std::collections::BTreeSet<MediaId>>>,
     /// Readers and stills kept at most: enough for the two busiest
     /// neighbouring clips (collages show several at once).
     max_readers: usize,
@@ -122,6 +124,7 @@ impl FileSources {
             reader_clock: std::sync::atomic::AtomicU64::new(0),
             failures: Mutex::new(HashMap::new()),
             undecodable: Mutex::new(std::collections::BTreeSet::new()),
+            audio_reported: Arc::default(),
         }
     }
 
@@ -174,16 +177,47 @@ impl AudioSourceFactory for FileSources {
         if !self.info(media)?.has_audio {
             return None;
         }
-        let reader = AudioReader::open(cli, path, start).ok()?;
-        Some(Box::new(ReaderStream(reader)))
+        match AudioReader::open(cli, path, start) {
+            Ok(reader) => Some(Box::new(ReaderStream {
+                reader,
+                media,
+                reported: Arc::clone(&self.audio_reported),
+            })),
+            Err(error) => {
+                if first_audio_report(&self.audio_reported, media) {
+                    tracing::warn!(%media, %error, "cannot play the sound of this clip");
+                }
+                None
+            }
+        }
     }
 }
 
-struct ReaderStream(AudioReader);
+/// True the first time the sound of `media` is reported.
+fn first_audio_report(
+    reported: &Mutex<std::collections::BTreeSet<MediaId>>,
+    media: MediaId,
+) -> bool {
+    reported.lock().is_ok_and(|mut r| r.insert(media))
+}
+
+struct ReaderStream {
+    reader: AudioReader,
+    media: MediaId,
+    reported: Arc<Mutex<std::collections::BTreeSet<MediaId>>>,
+}
 
 impl AudioStream for ReaderStream {
     fn read(&mut self, buf: &mut [f32]) -> usize {
-        self.0.read(buf).unwrap_or(0)
+        match self.reader.read(buf) {
+            Ok(n) => n,
+            Err(error) => {
+                if first_audio_report(&self.reported, self.media) {
+                    tracing::warn!(media = %self.media, %error, "cannot play the sound of this clip");
+                }
+                0
+            }
+        }
     }
 }
 
@@ -655,6 +689,105 @@ mod tests {
         );
         let px = mid.pixel(480, 270);
         assert_ne!(&px[..3], &[40, 42, 48], "video frame decoded");
+    }
+
+    fn tone_power(samples: &[f32], freq: f64) -> f64 {
+        let mono: Vec<f64> = samples.chunks(2).map(|c| f64::from(c[0])).collect();
+        let w = 2.0 * std::f64::consts::PI * freq / 48_000.0;
+        let coeff = 2.0 * w.cos();
+        let (mut s1, mut s2) = (0.0f64, 0.0f64);
+        for x in &mono {
+            let s0 = x + coeff * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        (s1 * s1 + s2 * s2 - coeff * s1 * s2) / (mono.len() as f64).powi(2)
+    }
+
+    fn assert_both_tones(samples: &[f32], what: &str) {
+        let (a, b, ctl) = (
+            tone_power(samples, 440.0),
+            tone_power(samples, 880.0),
+            tone_power(samples, 660.0),
+        );
+        assert!(a > ctl * 50.0, "{what}: 440 Hz missing ({a} vs {ctl})");
+        assert!(b > ctl * 50.0, "{what}: 880 Hz missing ({b} vs {ctl})");
+    }
+
+    /// Ticket #31: every audio track of a .mov is mixed into the export.
+    #[test]
+    fn exports_every_audio_track_of_a_mov() {
+        let Some(loc) = FfmpegLocation::discover() else {
+            eprintln!("ffmpeg not installed; skipping");
+            return;
+        };
+        let mut v = media_ref(fixture("video_two_audio_tracks.mov"));
+        v.kind = RefKind::Video;
+        v.duration = Some(Ticks::from_seconds(2));
+        let mut p = Project::new();
+        p.settings.frame_rate = FrameRate::FPS_25;
+        let mut clip = Clip::video(v.id, Ticks::from_seconds(2));
+        clip.source = clipforge_core::ClipSource::Video {
+            in_point: Ticks::ZERO,
+            out_point: Ticks::SECOND,
+        };
+        Command::InsertClips {
+            entries: vec![(0, clip)],
+            media: vec![v],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let sources = FileSources::for_project(&p, Backends::discover());
+        let samples = crate::audio::mix(&p, &sources);
+        assert_both_tones(&samples, "the mix");
+
+        let dir = tempfile::tempdir().unwrap();
+        let wav = dir.path().join("mix.wav");
+        crate::audio::write_wav(&wav, &samples).unwrap();
+        let out = dir.path().join("video.mp4");
+        let mut plan = EncodePlan::build(
+            &ExportOptions::default(),
+            Aspect::Landscape16x9,
+            FrameRate::FPS_25,
+        );
+        plan.width = 960;
+        plan.height = 540;
+        plan.video_bitrate_kbps = 800;
+        let mut exporter = Exporter::new(loc.ffmpeg.clone()).unwrap();
+        exporter.prefer_hardware = false;
+        let compositor = Compositor::new();
+        let mut frames = TimelineFrames::new(&p, &compositor, &sources, RenderQuality::Preview);
+        exporter
+            .run(
+                &plan,
+                &mut frames,
+                Some(&wav),
+                &out,
+                &CancellationToken::new(),
+                |_| {},
+            )
+            .unwrap();
+        let cli = clipforge_media::FfmpegCli::new(loc);
+        assert!(cli.probe(&out).unwrap().has_audio, "audio track muxed");
+        let mut reader = AudioReader::open(&cli, &out, Ticks::ZERO).unwrap();
+        let mut decoded = Vec::new();
+        let mut buf = vec![0.0f32; 4096];
+        loop {
+            let n = reader.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            decoded.extend_from_slice(&buf[..n]);
+        }
+        assert_both_tones(&decoded, "the exported file");
+    }
+
+    #[test]
+    fn a_media_is_reported_once() {
+        let reported = Mutex::new(std::collections::BTreeSet::new());
+        let m = MediaId::new();
+        assert!(first_audio_report(&reported, m));
+        assert!(!first_audio_report(&reported, m));
     }
 
     /// The whole photo path: real JPEG/PNG files → compositor → yuv → ffmpeg → mp4.

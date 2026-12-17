@@ -778,11 +778,13 @@ mod tests {
         // A crash after some samples is an error...
         let (_dir2, cli2, _) =
             fake_ffmpeg("printf '\\000\\000\\000\\000\\000\\000\\000\\000'; exit 2");
-        let mut crashed = AudioReader::open_tracks(&cli2, Path::new("x.m4a"), Ticks::ZERO, &[0]).unwrap();
+        let mut crashed =
+            AudioReader::open_tracks(&cli2, Path::new("x.m4a"), Ticks::ZERO, &[0]).unwrap();
         assert!(crashed.read(&mut buf).is_err(), "crash is an error");
         // ...a failed exit without any data means "no audio stream".
         let (_dir3, cli3, _) = fake_ffmpeg("exit 234");
-        let mut silent = AudioReader::open_tracks(&cli3, Path::new("x.m4a"), Ticks::ZERO, &[0]).unwrap();
+        let mut silent =
+            AudioReader::open_tracks(&cli3, Path::new("x.m4a"), Ticks::ZERO, &[0]).unwrap();
         assert_eq!(silent.read(&mut buf).unwrap(), 0);
     }
 
@@ -820,7 +822,11 @@ mod tests {
         for start in [Ticks::ZERO, Ticks::from_millis(300)] {
             let mut r = AudioReader::open(&cli, &path, start).unwrap();
             let pcm = read_all(&mut r, 96_000);
-            assert!(pcm.len() >= 48_000, "at least 0.5 s of stereo: {}", pcm.len());
+            assert!(
+                pcm.len() >= 48_000,
+                "at least 0.5 s of stereo: {}",
+                pcm.len()
+            );
             let (p440, p880, ctl) = (
                 tone_power(&pcm, 440.0),
                 tone_power(&pcm, 880.0),
@@ -834,8 +840,9 @@ mod tests {
     #[test]
     fn a_file_without_decodable_tracks_is_silent() {
         let Some(cli) = cli() else { return };
-        let mut r = AudioReader::open_tracks(&cli, &fixture("video_hlg_hevc.mp4"), Ticks::ZERO, &[])
-            .unwrap();
+        let mut r =
+            AudioReader::open_tracks(&cli, &fixture("video_hlg_hevc.mp4"), Ticks::ZERO, &[])
+                .unwrap();
         let mut buf = [0f32; 64];
         assert_eq!(r.read(&mut buf).unwrap(), 0);
     }
