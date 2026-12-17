@@ -715,6 +715,9 @@ pub(crate) fn check_collage(project: &Project, collage: &Collage) -> Result<(), 
     if collage.framing.len() > collage.slots.len() {
         return Err(CommandError::InvalidCollage("more framing than cells"));
     }
+    if collage.framing.last().is_some_and(|f| f.is_plain()) {
+        return Err(CommandError::InvalidCollage("untrimmed framing"));
+    }
     for (f, id) in collage.framing.iter().zip(&collage.slots) {
         if !f.transform.is_valid() {
             return Err(CommandError::InvalidCollage("invalid cell transform"));
@@ -1668,7 +1671,6 @@ mod tests {
             );
         }
         assert!(p.clips.is_empty());
-        let _ = b;
     }
 
     #[test]
@@ -1757,7 +1759,7 @@ mod tests {
     fn cell_framing_is_checked_and_set_collage_undoes_it() {
         use crate::collage::CellFraming;
         let mut p = Project::new();
-        let (a, b, v) = collage_media(&mut p);
+        let (a, _, v) = collage_media(&mut p);
         Command::InsertClips {
             entries: vec![(
                 0,
@@ -1783,14 +1785,29 @@ mod tests {
             },
         };
         let mut c = collage_of(vec![a, v]);
-        c.framing = vec![CellFraming::PLAIN; 3];
-        assert!(set(&mut p, c).is_err());
+        c.framing = vec![zoom(20_000); 3];
+        assert_eq!(
+            set(&mut p, c).unwrap_err(),
+            CommandError::InvalidCollage("more framing than cells")
+        );
+        let mut c = collage_of(vec![a, v]);
+        c.framing = vec![zoom(20_000), CellFraming::PLAIN];
+        assert_eq!(
+            set(&mut p, c).unwrap_err(),
+            CommandError::InvalidCollage("untrimmed framing")
+        );
         let mut c = collage_of(vec![a, v]);
         c.set_framing(0, zoom(1));
-        assert!(set(&mut p, c).is_err(), "zoom out of range");
+        assert_eq!(
+            set(&mut p, c).unwrap_err(),
+            CommandError::InvalidCollage("invalid cell transform")
+        );
         let mut c = collage_of(vec![a, v]);
         c.set_framing(1, zoom(20_000));
-        assert!(set(&mut p, c).is_err(), "transform on a video");
+        assert_eq!(
+            set(&mut p, c).unwrap_err(),
+            CommandError::InvalidCollage("a video cell can only be turned")
+        );
         assert_eq!(p, before);
         let mut c = collage_of(vec![a, v]);
         c.set_framing(0, zoom(20_000));
@@ -1805,7 +1822,6 @@ mod tests {
         assert_eq!(p.clips[0].as_collage(), Some(&c));
         inv.apply(&mut p).unwrap();
         assert_eq!(p, before);
-        let _ = b;
     }
 
     /// Three photos of 1 s, 2 s, 3 s (starting at 0, 1 s, 3 s) and a text

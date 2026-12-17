@@ -146,7 +146,7 @@ impl MediaRef {
     }
 }
 
-fn is_no_turn(q: &Quarter) -> bool {
+pub(crate) fn is_no_turn(q: &Quarter) -> bool {
     *q == Quarter::None
 }
 
@@ -1272,6 +1272,30 @@ mod tests {
         p.media.insert(vm.id, vm);
         p.clips = vec![video];
         assert!(p.validate().unwrap_err().contains("not a photo"));
+    }
+
+    #[test]
+    fn validate_rejects_a_loaded_file_with_bad_collage_framing() {
+        use crate::collage::{CellFraming, Collage, CollageLayout, CollageSpacing};
+        let mut p = Project::new();
+        let m = MediaRef::new(MediaId::new(), RefKind::Photo, "/a.jpg");
+        let n = MediaRef::new(MediaId::new(), RefKind::Photo, "/b.jpg");
+        let slots = vec![m.id, n.id];
+        p.media.insert(m.id, m);
+        p.media.insert(n.id, n);
+        let collage = Collage {
+            layout: CollageLayout::for_count(2)[0],
+            slots,
+            background: TitleBackground::Black,
+            spacing: CollageSpacing::Thin,
+            framing: vec![CellFraming::PLAIN; 3],
+        };
+        p.clips.push(Clip::collage(collage, Ticks::from_seconds(2)));
+        let json = serde_json::to_string(&p).unwrap();
+        assert!(matches!(
+            Project::from_json(&json),
+            Err(crate::persist::PersistError::Invalid(_))
+        ));
     }
 
     #[test]

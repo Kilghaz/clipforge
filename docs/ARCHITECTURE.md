@@ -6,7 +6,7 @@ Redrawn from the code after each milestone. Last update: collages and focus poin
 
 | Crate | Purpose | Key types today |
 |---|---|---|
-| `clipforge-core` | Model, commands, undo, time | `Project`, `Clip` (photo / video / colour card / collage), `Collage` (`CollageLayout`, `CollageSpacing`, `arrange`), `Focus` (`crop_window`), `TextItem` (text track), `text_preset` (gallery blocks), `TransitionKind`, `Motion`, `Music` (`Song`, `song_spans`, `MusicEnvelope`), `Command`, `History` (with merge groups), `shuffle`, `timeline::{placements, frame_at, opening_overlap, entry_overlap}`, `Ticks`, `FrameRate` |
+| `clipforge-core` | Model, commands, undo, time | `Project`, `Clip` (photo / video / colour card / collage), `Collage` (`CollageLayout`, `CollageSpacing`, `CellFraming`, `arrange`), `Focus` (`crop_window`), `TextItem` (text track), `text_preset` (gallery blocks), `TransitionKind`, `Motion`, `Music` (`Song`, `song_spans`, `MusicEnvelope`), `Command`, `History` (with merge groups), `shuffle`, `timeline::{placements, frame_at, opening_overlap, entry_overlap}`, `Ticks`, `FrameRate` |
 | `clipforge-media` | Probing, stills, streaming decode | `MediaInfo`, `Prober`, `StillDecoder`, `ImageBackend`, `FfmpegCli` (+`frame_at`), `VideoReader`, `AudioReader`, `Backends` |
 | `clipforge-library` | Catalogue, cache, import jobs | `Catalogue`, `Query`, `MediaRecord`, `ThumbCache`, `Library`, `LibraryEvent` |
 | `clipforge-render` | GPU compositor (wgpu) with CPU fallback (ADR-0010), caption text | `FrameRenderer` (`render`, `render_hlg`), `best_renderer`, `GpuCompositor`, `colour` (transfer functions, tone map), `Frame16`, `Compositor`, `text::TextRenderer`, `text_motion::{text_draw, TextDraw}`, `draw::draw`, `transition::apply`, `Frame`, `SourceProvider`, `layout::{place, picture_rect, cell_rect}`, `RenderQuality` |
@@ -167,7 +167,8 @@ reopening the session's project and showing the browser.
 ClipSource::Collage { duration, collage: Collage { layout, slots, background, spacing } }
    Clip::media_ids / uses          every media a clip shows (prune, used badge, HDR, export)
    Project::collage_limit          shortest video = longest duration (validate, commands, trim)
-   Command::SetCollage             layout / cell order / spacing / background, one undo step
+   Command::SetCollage             layout / cell order / spacing / background / cell framing, one undo step
+   Collage.framing                 per-cell turn + transform, parallel to slots (ADR-0023)
    make / split (app editor_view)  Batch[RemoveClips, InsertClips]; Collage::arrange picks
                                    the layout and order that crop least
 render: Collage::rects(w, h) ─► per cell: source (photo or video frame at local time,

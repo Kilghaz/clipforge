@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::MediaId;
-use crate::project::{Quarter, TitleBackground};
+use crate::project::{Quarter, TitleBackground, is_no_turn};
 use crate::transform::Transform;
 
 /// Fewest pictures "Make collage" combines, and most a collage holds. A
@@ -319,10 +319,6 @@ pub struct Collage {
     pub framing: Vec<CellFraming>,
 }
 
-fn is_no_turn(q: &Quarter) -> bool {
-    *q == Quarter::None
-}
-
 fn identity() -> Transform {
     Transform::IDENTITY
 }
@@ -415,6 +411,14 @@ impl Collage {
         self.framing[a] = fb;
         self.framing[b] = fa;
         self.normalise_framing();
+    }
+
+    /// Makes room for a new cell at `cell`: later entries shift up.
+    pub fn insert_framing(&mut self, cell: usize) {
+        if cell < self.framing.len() {
+            self.framing.insert(cell, CellFraming::PLAIN);
+            self.normalise_framing();
+        }
     }
 
     /// Removes the framing of `cell`; later entries shift down.
@@ -721,6 +725,11 @@ mod tests {
         c.remove_framing(1);
         assert_eq!((c.framing_of(0), c.framing_of(2)), (zoomed(), turned()));
         assert_eq!(c.framing.len(), 3);
+        c.insert_framing(1);
+        assert_eq!(c.framing_of(1), CellFraming::PLAIN);
+        assert_eq!(c.framing_of(3), turned());
+        c.insert_framing(9);
+        assert_eq!(c.framing.len(), 4);
         c.slots.truncate(1);
         c.normalise_framing();
         assert_eq!(c.framing, vec![zoomed()]);
