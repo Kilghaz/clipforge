@@ -870,86 +870,153 @@ fn collage_cells_swap_on_two_clicks_and_on_a_drag() {
     assert_eq!(s.get_collage_picked(), -1);
 }
 
-#[test]
-fn the_focus_canvas_moves_the_point_and_its_handles_resize() {
+type PointerLog = Rc<RefCell<Vec<(i32, f32, f32, bool, bool)>>>;
+
+/// The crop window with its canvas; the rectangle fills 0.2..0.6 x 0.25..0.75
+/// of a 3:2 photo. Returns the window, the pointer log and a mapper from
+/// photo fractions to window positions.
+fn crop_window() -> (
+    ui::CropAreaWindow,
+    PointerLog,
+    impl Fn(f32, f32) -> LogicalPosition,
+) {
     i_slint_backend_testing::init_no_event_loop();
-    let w = ui::FocusWindow::new().unwrap();
+    let w = ui::CropAreaWindow::new().unwrap();
     slint::select_bundled_translation("en").unwrap();
     w.window().set_size(slint::LogicalSize::new(760.0, 680.0));
     w.show().unwrap();
-    let l = &w;
-    l.set_aspect(1.5);
-    l.set_focus_x(0.5);
-    l.set_focus_y(0.5);
-    l.set_focus_w(0.3);
-    l.set_focus_h(0.45);
-    let events = Rc::new(RefCell::new(Vec::new()));
+    w.set_aspect(1.5);
+    w.set_crop_x(0.2);
+    w.set_crop_y(0.25);
+    w.set_crop_w(0.4);
+    w.set_crop_h(0.5);
+    let events: PointerLog = Rc::new(RefCell::new(Vec::new()));
     let e = Rc::clone(&events);
-    l.on_pointer(move |kind, x, y| e.borrow_mut().push((kind, x, y)));
-    let saved = Rc::new(RefCell::new(0));
-    let sv = Rc::clone(&saved);
-    l.on_save(move || *sv.borrow_mut() += 1);
-    let canvas = ElementHandle::find_by_accessible_label(&w, "Focus point")
-        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Slider))
-        .expect("focus canvas");
+    w.on_crop_pointer(move |kind, x, y, shift, alt| e.borrow_mut().push((kind, x, y, shift, alt)));
+    let canvas = ElementHandle::find_by_accessible_label(&w, "Crop area")
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Groupbox))
+        .expect("crop canvas");
     let p = canvas.absolute_position();
     let size = canvas.size();
-    // The photo fitted in the canvas (same maths as FocusEditor).
     let pic_w = size.width.min(size.height * 1.5);
     let pic_h = pic_w / 1.5;
     let (px, py) = (
         p.x + (size.width - pic_w) / 2.0,
         p.y + (size.height - pic_h) / 2.0,
     );
-    let at = |fx: f32, fy: f32| LogicalPosition::new(px + fx * pic_w, py + fy * pic_h);
-    // Press on the photo: the centre moves there.
+    (w, events, move |fx, fy| {
+        LogicalPosition::new(px + fx * pic_w, py + fy * pic_h)
+    })
+}
+
+#[test]
+fn the_crop_canvas_reports_presses_drags_and_modifiers_as_fractions() {
+    let (w, events, at) = crop_window();
     w.window().dispatch_event(WindowEvent::PointerMoved {
-        position: at(0.25, 0.3),
+        position: at(0.4, 0.5),
     });
     w.window().dispatch_event(WindowEvent::PointerPressed {
-        position: at(0.25, 0.3),
+        position: at(0.4, 0.5),
         button: PointerEventButton::Left,
+    });
+    w.window().dispatch_event(WindowEvent::PointerMoved {
+        position: at(0.5, 0.55),
     });
     w.window().dispatch_event(WindowEvent::PointerReleased {
-        position: at(0.25, 0.3),
+        position: at(0.5, 0.55),
         button: PointerEventButton::Left,
     });
-    {
-        let ev = events.borrow();
-        let (kind, x, y) = *ev.last().expect("pointer reported");
-        assert_eq!(kind, 0);
-        assert!((x - 0.25).abs() < 0.02 && (y - 0.3).abs() < 0.02, "{x} {y}");
-    }
-    // The width handle sits on the right edge of the ellipse (drawn from
-    // the properties, which the app would update; here they stay).
-    let handle = at(0.5 + 0.15, 0.5);
-    events.borrow_mut().clear();
-    w.window()
-        .dispatch_event(WindowEvent::PointerMoved { position: handle });
+    let ev = events.borrow();
+    let down = ev.iter().find(|e| e.0 == 0).expect("down");
+    assert!(
+        (down.1 - 0.4).abs() < 0.02 && (down.2 - 0.5).abs() < 0.02,
+        "{down:?}"
+    );
+    let moved = ev
+        .iter()
+        .rev()
+        .find(|e| e.0 == 1)
+        .expect("move while pressed");
+    assert!(
+        (moved.1 - 0.5).abs() < 0.02 && (moved.2 - 0.55).abs() < 0.02,
+        "{moved:?}"
+    );
+    assert!(ev.iter().any(|e| e.0 == 2), "up");
+}
+
+#[test]
+fn a_corner_handle_press_lands_on_the_corner_and_hover_is_reported() {
+    let (w, events, at) = crop_window();
+    // The south-east handle sits at (0.6, 0.75).
+    w.window().dispatch_event(WindowEvent::PointerMoved {
+        position: at(0.6, 0.75),
+    });
     w.window().dispatch_event(WindowEvent::PointerPressed {
-        position: handle,
+        position: at(0.6, 0.75),
         button: PointerEventButton::Left,
     });
-    for dx in [10.0, 20.0, 40.0] {
+    for dx in [0.02, 0.05, 0.1] {
         w.window().dispatch_event(WindowEvent::PointerMoved {
-            position: LogicalPosition::new(handle.x + dx, handle.y),
+            position: at(0.6 + dx, 0.75 + dx),
         });
     }
     w.window().dispatch_event(WindowEvent::PointerReleased {
-        position: LogicalPosition::new(handle.x + 40.0, handle.y),
+        position: at(0.7, 0.85),
         button: PointerEventButton::Left,
     });
     let ev = events.borrow();
     assert!(
-        ev.iter().all(|(k, ..)| *k == 1),
-        "the handle, not the centre: {ev:?}"
+        ev.iter().any(|e| e.0 == 3),
+        "hover before the press: {ev:?}"
     );
-    let (_, x, _) = *ev.last().expect("handle drag reported");
-    assert!(x > 0.65 + 30.0 / pic_w, "{x}");
-    drop(ev);
-    // Enter saves.
+    let down = ev.iter().find(|e| e.0 == 0).expect("down");
+    assert!(
+        (down.1 - 0.6).abs() < 0.02 && (down.2 - 0.75).abs() < 0.02,
+        "{down:?}"
+    );
+    let last = ev.iter().rev().find(|e| e.0 == 1).expect("drag");
+    assert!(last.1 > 0.68 && last.2 > 0.83, "{last:?}");
+}
+
+#[test]
+fn the_crop_window_arrows_nudge_the_buttons_and_keys_work() {
+    let (w, _events, _at) = crop_window();
+    let nudges = Rc::new(RefCell::new(Vec::new()));
+    let n = Rc::clone(&nudges);
+    w.on_crop_nudge(move |dx, dy, shift| n.borrow_mut().push((dx, dy, shift)));
+    press_key(&w, Key::LeftArrow);
+    press_key(&w, Key::DownArrow);
+    assert_eq!(*nudges.borrow(), vec![(-1, 0, false), (0, 1, false)]);
+    let shapes = Rc::new(RefCell::new(Vec::new()));
+    let sh = Rc::clone(&shapes);
+    w.on_shape_chosen(move |frame| sh.borrow_mut().push(frame));
+    let free = ElementHandle::find_by_accessible_label(&w, "Free")
+        .next()
+        .expect("Free segment");
+    free.invoke_accessible_default_action();
+    let frame = ElementHandle::find_by_accessible_label(&w, "Frame shape (16:9)")
+        .next()
+        .expect("Frame shape segment");
+    frame.invoke_accessible_default_action();
+    assert_eq!(*shapes.borrow(), vec![false, true]);
+    let whole = Rc::new(RefCell::new(0));
+    let wh = Rc::clone(&whole);
+    w.on_whole_photo(move || *wh.borrow_mut() += 1);
+    ElementHandle::find_by_accessible_label(&w, "Whole photo")
+        .next()
+        .expect("Whole photo")
+        .invoke_accessible_default_action();
+    assert_eq!(*whole.borrow(), 1);
+    let saved = Rc::new(RefCell::new(0));
+    let sv = Rc::clone(&saved);
+    w.on_save(move || *sv.borrow_mut() += 1);
     press_key(&w, Key::Return);
     assert_eq!(*saved.borrow(), 1);
+    let cancelled = Rc::new(RefCell::new(0));
+    let c = Rc::clone(&cancelled);
+    w.on_cancel(move || *c.borrow_mut() += 1);
+    press_key(&w, Key::Escape);
+    assert_eq!(*cancelled.borrow(), 1);
 }
 
 #[test]

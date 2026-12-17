@@ -1453,20 +1453,33 @@ msgstr "Collage aus ausgewählten Clips erstellen"
 msgid "Split collage into clips"
 msgstr "Collage in Clips aufteilen"
 
-msgid "Click the most important part of \"{}\". The marked area stays visible when the photo fills the frame or is cropped, for example in a collage."
-msgstr "Den wichtigsten Teil von „{}“ anklicken. Der markierte Bereich bleibt sichtbar, wenn das Foto das Bild füllt oder zugeschnitten wird, zum Beispiel in einer Collage."
+# Crop area window (#32, ADR-0022)
+msgid "Crop area"
+msgstr "Bildausschnitt"
 
-msgid "Area width"
-msgstr "Breite des Bereichs"
+msgid "Choose the part of \"{}\" that is shown when the photo fills the frame or a collage cell."
+msgstr "Den Teil von „{}“ wählen, der gezeigt wird, wenn das Foto das Bild oder eine Collage-Zelle füllt."
 
-msgid "Area height"
-msgstr "Höhe des Bereichs"
+msgid "Shape of the crop area"
+msgstr "Form des Bildausschnitts"
 
-msgid "Sizes are shares of the photo's shorter side. Arrow keys move the point."
-msgstr "Größen beziehen sich auf die kürzere Seite des Fotos. Pfeiltasten verschieben den Punkt."
+msgid "Frame shape ({})"
+msgstr "Bildformat ({})"
 
-msgid "Remove focus point"
-msgstr "Fokuspunkt entfernen"
+msgid "Keep the shape of the video frame"
+msgstr "Die Form des Videobilds beibehalten"
+
+msgid "Free"
+msgstr "Frei"
+
+msgid "Whole photo"
+msgstr "Ganzes Foto"
+
+msgid "Resize crop area"
+msgstr "Bildausschnitt skalieren"
+
+msgid "{0} % from the left, {1} % from the top, {2} % wide, {3} % high"
+msgstr "{0} % von links, {1} % von oben, {2} % breit, {3} % hoch"
 
 msgid "Add to collage"
 msgstr "Zur Collage hinzufügen"

@@ -1,0 +1,110 @@
+// The crop area of a photo in its own window (#32, ADR-0022): the photo with
+// a rectangle and eight handles, the frame shape / free choice, Whole photo,
+// Remove, Cancel, Save. Owned by the main window (kept above it); sized to
+// its content so nothing scrolls.
+
+import { Palette } from "std-widgets.slint";
+import { Shell } from "shell.slint";
+import { Theme, Icons } from "theme.slint";
+import { BodyText, ActionButton, DialogButtons, ChoiceButton } from "components.slint";
+import { CropEditor } from "library.slint";
+
+export component CropAreaWindow inherits Window {
+    in property <image> image;
+    in property <bool> has-image;
+    /// Width / height of the photo as shown.
+    in property <float> aspect: 1.5;
+    /// The rectangle as fractions of the shown photo.
+    in property <float> crop-x: 0;
+    in property <float> crop-y: 0;
+    in property <float> crop-w: 1;
+    in property <float> crop-h: 1;
+    /// The rectangle keeps the shape of the video frame.
+    in property <bool> frame-locked: true;
+    /// The project's frame shape, e.g. "16:9".
+    in property <string> frame-label: "16:9";
+    /// The photo had a crop area when the window opened.
+    in property <bool> had;
+    in property <string> photo-name;
+    /// Under the pointer (for the cursor), see CropEditor.
+    in property <int> cursor-grip: 9;
+    callback crop-pointer(int, float, float, bool, bool);
+    callback crop-nudge(int, int, bool);
+    callback shape-chosen(bool);
+    callback whole-photo();
+    callback save();
+    callback cancel();
+    callback remove();
+    /// Height the content asks for (the screenshot tool sizes to it).
+    out property <float> content-height: body.preferred-height / 1px;
+    title: @tr("Crop area");
+    icon: @image-url("../../../assets/icons/256x256.png");
+    default-font-size: Theme.font-body;
+    background: Theme.surface-pane;
+    preferred-width: 760px;
+    min-width: 520px;
+    init => { Palette.color-scheme = ColorScheme.dark; }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            if event.text == Key.Return { root.save(); return accept; }
+            if (event.modifiers.meta || event.modifiers.control) && (event.text == "w" || event.text == "W") { root.cancel(); return accept; }
+            return reject;
+        }
+        body := VerticalLayout {
+            padding: Theme.space-xl;
+            spacing: Theme.space-l;
+            BodyText {
+                text: @tr("Choose the part of \"{}\" that is shown when the photo fills the frame or a collage cell.", root.photo-name);
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.space-xs;
+                accessible-role: groupbox;
+                accessible-label: @tr("Shape of the crop area");
+                ChoiceButton {
+                    text: @tr("Frame shape ({})", root.frame-label);
+                    tooltip: @tr("Keep the shape of the video frame");
+                    selected: root.frame-locked;
+                    clicked => { root.shape-chosen(true); }
+                }
+                ChoiceButton {
+                    text: @tr("Free");
+                    selected: !root.frame-locked;
+                    clicked => { root.shape-chosen(false); }
+                }
+            }
+            canvas := CropEditor {
+                min-height: 240px;
+                preferred-height: max(240px, min(460px, (root.width - 2 * Theme.space-xl) / max(0.1, root.aspect)));
+                vertical-stretch: 1;
+                label: @tr("Crop area");
+                source: root.image;
+                has-image: root.has-image;
+                aspect: root.aspect;
+                crop-x: root.crop-x;
+                crop-y: root.crop-y;
+                crop-w: root.crop-w;
+                crop-h: root.crop-h;
+                cursor-grip: root.cursor-grip;
+                crop-pointer(kind, x, y, shift, alt) => { root.crop-pointer(kind, x, y, shift, alt); }
+                crop-nudge(dx, dy, shift) => { root.crop-nudge(dx, dy, shift); }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-m;
+                ActionButton { text: @tr("Whole photo"); clicked => { root.whole-photo(); } }
+                ActionButton { text: @tr("Remove"); icon: Icons.delete; enabled: root.had; clicked => { root.remove(); } }
+                DialogButtons {
+                    horizontal-stretch: 1;
+                    macos: Shell.macos;
+                    primary-text: @tr("Save");
+                    secondary-text: @tr("Cancel");
+                    primary => { root.save(); }
+                    secondary => { root.cancel(); }
+                }
+            }
+        }
+    }
+}

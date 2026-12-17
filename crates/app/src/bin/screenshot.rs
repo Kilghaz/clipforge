@@ -8,8 +8,8 @@
 //! Scenes: `empty`, `populated`, the export window (`export` with Advanced
 //! open, `export-running`, `export-done`, `export-small` scrolling),
 //! `export-background` (toolbar progress), `settings`, `narrow` (900 × 560),
-//! `collage` / `narrow-collage` (a selected collage), `focus` (the focus
-//! point dialog), "Generate music" (`generate`, `generate-no-key`,
+//! `collage` / `narrow-collage` (a selected collage), `crop` (the crop area
+//! window, also `crop-free.png`), "Generate music" (`generate`, `generate-no-key`,
 //! `generate-running`, `generate-result`, `generate-error`), `settings-key`
 //! (an ElevenLabs key stored), `delete-folder` (the folder delete
 //! confirmation), `transform` (transform mode with its handles)
@@ -104,7 +104,7 @@ const SCENES: &[&str] = &[
     "narrow-collage",
     "collage-empty",
     "quit-export",
-    "focus",
+    "crop",
     "delete-folder",
     "gallery",
     "texts",
@@ -217,36 +217,53 @@ fn main() -> Result<()> {
             pw.hide()?;
             continue;
         }
-        if scene == "focus" {
-            // The focus point window on its own, at its natural size.
-            let fw = ui::FocusWindow::new()?;
-            fw.global::<Shell>().set_macos(false);
+        if scene == "crop" {
+            // The crop area window on its own, at its natural size: the
+            // frame shape (16:9 on the photo) and the free shape.
+            let cw = ui::CropAreaWindow::new()?;
+            cw.global::<Shell>().set_macos(false);
             let landscape = load(&fixtures, "photo_landscape.jpg")?;
             let size = landscape.size();
-            #[allow(clippy::cast_precision_loss)]
-            let aspect = size.width as f32 / size.height.max(1) as f32;
-            fw.set_image(landscape);
-            fw.set_has_image(true);
-            fw.set_aspect(aspect);
-            fw.set_focus_x(0.62);
-            fw.set_focus_y(0.42);
-            // Radii 18 % / 30 % of the shorter side (the height here).
-            fw.set_focus_w(2.0 * 0.18 / aspect);
-            fw.set_focus_h(0.6);
-            fw.set_rx_percent(18.0);
-            fw.set_ry_percent(30.0);
-            fw.set_had(true);
-            fw.set_photo_name("IMG_4022.jpg".into());
-            fw.show()?;
+            // A 4:3 photo (the fixture is wider; the picture is only stretched).
+            let _ = size;
+            let aspect = 4.0_f32 / 3.0;
+            cw.set_image(landscape);
+            cw.set_has_image(true);
+            cw.set_aspect(aspect);
+            cw.set_had(true);
+            cw.set_photo_name("IMG_4022.jpg".into());
+            cw.set_frame_label("16:9".into());
+            cw.show()?;
             let w = 760;
-            window.set_size(PhysicalSize::new(w, 900));
-            render(&window, w, 900, &path)?;
-            // Again at the height the window opens with.
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let h = fw.get_content_height().clamp(300.0, 900.0).ceil() as u32;
-            window.set_size(PhysicalSize::new(w, h));
-            render(&window, w, h, &path)?;
-            fw.hide()?;
+            for (free, file) in [
+                (false, path.clone()),
+                (true, path.with_file_name("crop-free.png")),
+            ] {
+                cw.set_frame_locked(!free);
+                if free {
+                    cw.set_crop_x(0.18);
+                    cw.set_crop_y(0.12);
+                    cw.set_crop_w(0.5);
+                    cw.set_crop_h(0.7);
+                    cw.set_cursor_grip(3);
+                } else {
+                    // The largest 16:9 rectangle, lower than the middle.
+                    let h = (aspect / (16.0 / 9.0)).min(1.0);
+                    cw.set_crop_x(0.0);
+                    cw.set_crop_y((1.0 - h) * 0.6);
+                    cw.set_crop_w(1.0);
+                    cw.set_crop_h(h);
+                    cw.set_cursor_grip(0);
+                }
+                window.set_size(PhysicalSize::new(w, 900));
+                render(&window, w, 900, &file)?;
+                // Again at the height the window opens with.
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let h = cw.get_content_height().clamp(300.0, 900.0).ceil() as u32;
+                window.set_size(PhysicalSize::new(w, h));
+                render(&window, w, h, &file)?;
+            }
+            cw.hide()?;
             continue;
         }
         if scene == "about" {

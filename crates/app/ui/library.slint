@@ -1471,49 +1471,56 @@ export component LibraryPage inherits Rectangle {
 }
 
 
-/// The focus point of a photo over the photo itself
-/// (docs/ux/components/focus-editor.md): a crosshair and an ellipse. Press
-/// or drag on the photo to move the centre; the round handles on the right
-/// and bottom of the ellipse change its width and height. Arrow keys move
-/// the centre (Shift: further). All geometry is reported to the app as
-/// fractions of the photo; the app answers with the new values.
-export component FocusEditor inherits Rectangle {
+/// The crop area of a photo over the photo itself
+/// (docs/ux/components/crop-editor.md): a rectangle with eight handles,
+/// drawn with Rectangle borders (a string-built Path does not show in the
+/// running app, #35), the rest of the photo dimmed. One TouchArea reports
+/// the pointer as fractions of the photo (kind 0 down, 1 move, 2 up,
+/// 3 hover) with the Shift and Alt state; the app answers with the new
+/// rectangle and the grip under the pointer (for the cursor). Arrow keys
+/// move the rectangle (Shift: resize).
+export component CropEditor inherits Rectangle {
     in property <image> source;
     in property <bool> has-image;
-    /// Width / height of the photo.
+    /// Width / height of the photo as shown.
     in property <float> aspect: 1.5;
-    /// Centre and ellipse size as fractions of the photo.
-    in property <float> fx: 0.5;
-    in property <float> fy: 0.5;
-    in property <float> fw: 0.3;
-    in property <float> fh: 0.3;
+    /// The rectangle as fractions of the photo.
+    in property <float> crop-x: 0;
+    in property <float> crop-y: 0;
+    in property <float> crop-w: 1;
+    in property <float> crop-h: 1;
+    /// Under the pointer: 0 body, 1..8 handles N, NE, E, SE, S, SW, W, NW, 9 outside.
+    in property <int> cursor-grip: 9;
     in property <string> label;
-    callback pointer(int, float, float);
-    callback nudge(float, float);
+    callback crop-pointer(int, float, float, bool, bool);
+    callback crop-nudge(int, int, bool);
     property <length> pic-w: min(root.width, root.height * root.aspect);
     property <length> pic-h: self.pic-w / max(0.1, root.aspect);
     property <length> pic-x: (root.width - self.pic-w) / 2;
     property <length> pic-y: (root.height - self.pic-h) / 2;
-    property <length> cx: self.pic-x + root.fx * self.pic-w;
-    property <length> cy: self.pic-y + root.fy * self.pic-h;
-    property <length> ew: root.fw * self.pic-w;
-    property <length> eh: root.fh * self.pic-h;
+    property <length> rx: self.pic-x + root.crop-x * self.pic-w;
+    property <length> ry: self.pic-y + root.crop-y * self.pic-h;
+    property <length> rw: root.crop-w * self.pic-w;
+    property <length> rh: root.crop-h * self.pic-h;
+    // Handle positions as shares of the rectangle: N, NE, E, SE, S, SW, W, NW.
+    property <[float]> hx: [0.5, 1, 1, 1, 0.5, 0, 0, 0];
+    property <[float]> hy: [0, 0, 0.5, 1, 1, 1, 0.5, 0];
     background: Theme.surface-canvas;
     border-radius: Theme.radius-m;
     clip: true;
     forward-focus: keys;
-    accessible-role: slider;
+    accessible-role: groupbox;
     accessible-label: root.label;
-    accessible-value: @tr("{0} % from the left, {1} % from the top", round(root.fx * 100), round(root.fy * 100));
+    accessible-description: @tr("{0} % from the left, {1} % from the top, {2} % wide, {3} % high", round(root.crop-x * 100), round(root.crop-y * 100), round(root.crop-w * 100), round(root.crop-h * 100));
     function to-x(x: length) -> float { return (x - root.pic-x) / max(1px, root.pic-w); }
     function to-y(y: length) -> float { return (y - root.pic-y) / max(1px, root.pic-h); }
     keys := FocusScope {
         init => { self.focus(); }
         key-pressed(event) => {
-            if event.text == Key.LeftArrow { root.nudge(event.modifiers.shift ? -0.1 : -0.01, 0); return accept; }
-            if event.text == Key.RightArrow { root.nudge(event.modifiers.shift ? 0.1 : 0.01, 0); return accept; }
-            if event.text == Key.UpArrow { root.nudge(0, event.modifiers.shift ? -0.1 : -0.01); return accept; }
-            if event.text == Key.DownArrow { root.nudge(0, event.modifiers.shift ? 0.1 : 0.01); return accept; }
+            if event.text == Key.LeftArrow { root.crop-nudge(-1, 0, event.modifiers.shift); return accept; }
+            if event.text == Key.RightArrow { root.crop-nudge(1, 0, event.modifiers.shift); return accept; }
+            if event.text == Key.UpArrow { root.crop-nudge(0, -1, event.modifiers.shift); return accept; }
+            if event.text == Key.DownArrow { root.crop-nudge(0, 1, event.modifiers.shift); return accept; }
             return reject;
         }
     }
@@ -1525,67 +1532,61 @@ export component FocusEditor inherits Rectangle {
         source: root.source;
         image-fit: fill;
     }
-    move-touch := TouchArea {
+    // Outside the rectangle: four dimming layers.
+    Rectangle { x: root.pic-x; y: root.pic-y; width: root.pic-w; height: root.ry - root.pic-y; background: Theme.badge-backdrop.with-alpha(0.5); }
+    Rectangle { x: root.pic-x; y: root.ry + root.rh; width: root.pic-w; height: root.pic-y + root.pic-h - root.ry - root.rh; background: Theme.badge-backdrop.with-alpha(0.5); }
+    Rectangle { x: root.pic-x; y: root.ry; width: root.rx - root.pic-x; height: root.rh; background: Theme.badge-backdrop.with-alpha(0.5); }
+    Rectangle { x: root.rx + root.rw; y: root.ry; width: root.pic-x + root.pic-w - root.rx - root.rw; height: root.rh; background: Theme.badge-backdrop.with-alpha(0.5); }
+    touch := TouchArea {
         x: root.pic-x;
         y: root.pic-y;
         width: root.pic-w;
         height: root.pic-h;
-        mouse-cursor: MouseCursor.crosshair;
+        mouse-cursor: root.cursor-grip == 0 ? MouseCursor.move
+            : (root.cursor-grip == 1 || root.cursor-grip == 5) ? MouseCursor.ns-resize
+            : (root.cursor-grip == 3 || root.cursor-grip == 7) ? MouseCursor.ew-resize
+            : (root.cursor-grip == 2 || root.cursor-grip == 6) ? MouseCursor.nesw-resize
+            : (root.cursor-grip == 4 || root.cursor-grip == 8) ? MouseCursor.nwse-resize
+            : MouseCursor.crosshair;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                 keys.focus();
-                root.pointer(0, root.to-x(self.x + self.mouse-x), root.to-y(self.y + self.mouse-y));
+                root.crop-pointer(0, root.to-x(self.x + self.mouse-x), root.to-y(self.y + self.mouse-y), e.modifiers.shift, e.modifiers.alt);
+            } else if e.kind == PointerEventKind.move {
+                root.crop-pointer(self.pressed ? 1 : 3, root.to-x(self.x + self.mouse-x), root.to-y(self.y + self.mouse-y), e.modifiers.shift, e.modifiers.alt);
+            } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                root.crop-pointer(2, root.to-x(self.x + self.mouse-x), root.to-y(self.y + self.mouse-y), e.modifiers.shift, e.modifiers.alt);
             }
-        }
-        moved => {
-            if self.pressed { root.pointer(0, root.to-x(self.x + self.mouse-x), root.to-y(self.y + self.mouse-y)); }
         }
     }
-    // The marked area: a tinted ellipse with an outline that reads on light
-    // and dark photos (dark halo under the light line). The path is drawn
-    // in pixels: a scaled viewbox would keep the circle's aspect.
-    for halo[k] in [true, false] : Path {
-        x: root.cx - root.ew / 2;
-        y: root.cy - root.eh / 2;
-        width: root.ew;
-        height: root.eh;
-        viewbox-width: self.width / 1px;
-        viewbox-height: self.height / 1px;
-        commands: "M 0 \{self.height / 2px} A \{self.width / 2px} \{self.height / 2px} 0 1 1 \{self.width / 1px} \{self.height / 2px} A \{self.width / 2px} \{self.height / 2px} 0 1 1 0 \{self.height / 2px} Z";
-        fill: halo ? Theme.selection-tint : transparent;
-        stroke: halo ? Theme.badge-backdrop : Theme.text;
-        stroke-width: halo ? 4px : 2px;
+    // The rectangle: a dark outer line under an accent line, readable on
+    // light and dark photos.
+    Rectangle {
+        x: root.rx - 1px;
+        y: root.ry - 1px;
+        width: root.rw + 2px;
+        height: root.rh + 2px;
+        border-width: 1px;
+        border-color: Theme.badge-backdrop;
     }
-    // Crosshair at the centre.
-    Rectangle { x: root.cx - 8px; y: root.cy - 1px; width: 16px; height: 2px; background: Theme.text; }
-    Rectangle { x: root.cx - 1px; y: root.cy - 8px; width: 2px; height: 16px; background: Theme.text; }
-    // Size handles: 12 px dots in a 24 px hit area.
-    for handle[k] in [1, 2] : Rectangle {
-        x: (handle == 1 ? root.cx + root.ew / 2 : root.cx) - 12px;
-        y: (handle == 1 ? root.cy : root.cy + root.eh / 2) - 12px;
-        width: 24px;
-        height: 24px;
-        Rectangle {
-            x: 6px;
-            y: 6px;
-            width: 12px;
-            height: 12px;
-            border-radius: self.width / 2;
-            background: handle-touch.has-hover || handle-touch.pressed ? Theme.accent : Theme.text;
-            border-width: 1px;
-            border-color: Theme.badge-backdrop;
-        }
-        handle-touch := TouchArea {
-            mouse-cursor: handle == 1 ? MouseCursor.ew-resize : MouseCursor.ns-resize;
-            pointer-event(e) => {
-                if e.kind == PointerEventKind.down { keys.focus(); }
-            }
-            moved => {
-                if self.pressed {
-                    root.pointer(handle, root.to-x(parent.x + self.mouse-x), root.to-y(parent.y + self.mouse-y));
-                }
-            }
-        }
+    Rectangle {
+        x: root.rx;
+        y: root.ry;
+        width: root.rw;
+        height: root.rh;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+    for k in 8 : Rectangle {
+        x: root.rx + root.hx[k] * root.rw - 5px;
+        y: root.ry + root.hy[k] * root.rh - 5px;
+        width: 10px;
+        height: 10px;
+        background: Theme.accent;
+        border-width: 1px;
+        border-color: Theme.badge-backdrop;
+        accessible-role: none;
+        accessible-label: @tr("Resize crop area");
     }
     if keys.has-focus : Rectangle {
         border-radius: Theme.radius-m;

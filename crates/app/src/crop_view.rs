@@ -5,8 +5,6 @@
 //! Coordinates are fractions (0..=1) of the picture as shown in the window,
 //! i.e. with the library turn applied. The locked shape is the project's
 //! frame aspect in PIXELS: `w * picture_aspect / h == frame_aspect`.
-// Used by the crop window (ST-11); until then only the tests call it.
-#![allow(dead_code)]
 
 use clipforge_core::crop::CROP_ONE;
 use clipforge_core::project::Quarter;

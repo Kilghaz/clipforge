@@ -114,6 +114,8 @@ export component ChoiceButton inherits Rectangle {
     in property <bool> show-focus;
     /// Tighter side padding, for four options in a narrow inspector.
     in property <bool> compact;
+    /// Hover text (empty: none).
+    in property <string> tooltip;
     callback clicked;
     height: Theme.control-height;
     min-width: max(40px, label.preferred-width + 2 * (root.compact ? Theme.space-s : Theme.space-m));
@@ -172,6 +174,7 @@ export component ChoiceButton inherits Rectangle {
         border-width: 2px;
         border-color: Theme.focus-ring;
     }
+    if root.tooltip != "" : Tooltip { text: @markdown("\{root.tooltip}"); }
 }
 
 /// Search field (Fluent "TextBox" metrics and focus line, Spectrum "Search

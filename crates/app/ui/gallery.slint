@@ -7,7 +7,7 @@ import { Theme, Icons } from "theme.slint";
 import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, SearchField, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, Disclosure, ExportStatusButton, InfoBar, PreviewTrackRow, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, PaneTabs, TimelineScrollBar } from "components.slint";
 import { TransformOverlay } from "transform_overlay.slint";
 import { TextBlockTile } from "text_gallery.slint";
-import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView, FocusEditor } from "library.slint";
+import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView, CropEditor } from "library.slint";
 import { ProjectCardView } from "projects_window.slint";
 import { ClipView, ValueSlider, TimelineClip, TimelineStrip, EditorState, MusicLane, TextLane, TextOverlay, CollageSlots } from "editor.slint";
 
@@ -654,16 +654,16 @@ export component GalleryWindow inherits Window {
             TextBlockTile { width: 160px; height: 118px; name: "A very long block name that elides"; tile: { index: 3, has-image: false }; }
         }
         Row {
-            title: "FocusEditor: landscape photo with a default circle (keyboard focus ring); portrait photo with a wide ellipse near the top";
+            title: "CropEditor: 4:3 photo with a 16:9 frame-shaped rectangle (keyboard focus ring); free rectangle on a portrait photo";
             Rectangle {
                 width: 420px;
                 height: 280px;
-                FocusEditor { width: parent.width; height: parent.height; label: "Focus point"; source: root.sample; has-image: true; aspect: 1.5; fx: 0.5; fy: 0.5; fw: 0.333; fh: 0.5; }
+                CropEditor { width: parent.width; height: parent.height; label: "Crop area"; source: root.sample; has-image: true; aspect: 1.3333; crop-x: 0; crop-y: 0.125; crop-w: 1; crop-h: 0.75; cursor-grip: 0; }
             }
             Rectangle {
                 width: 280px;
                 height: 280px;
-                FocusEditor { width: parent.width; height: parent.height; label: "Focus point"; source: root.sample; has-image: true; aspect: 0.75; fx: 0.4; fy: 0.25; fw: 0.8; fh: 0.2; }
+                CropEditor { width: parent.width; height: parent.height; label: "Crop area"; source: root.sample; has-image: true; aspect: 0.75; crop-x: 0.15; crop-y: 0.1; crop-w: 0.55; crop-h: 0.4; cursor-grip: 9; }
             }
         }
     }

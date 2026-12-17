@@ -35,7 +35,7 @@ const THUMB_WINDOW: usize = 800;
 /// Minimum interval between grid rebuilds while events stream in.
 const REFRESH_INTERVAL: Duration = Duration::from_millis(150);
 
-mod focus;
+mod crop;
 mod folder_delete;
 mod organise;
 mod picker;
@@ -105,10 +105,12 @@ struct Inner {
     /// download done, rescan); it goes back to the selection count after
     /// `RESULT_VISIBLE` or on the next selection change.
     result_since: Option<Instant>,
-    /// The focus point window is open for this photo.
-    focus_edit: Option<focus::FocusEdit>,
-    /// The focus point window (created hidden at start).
-    focus_window: Option<crate::ui::FocusWindow>,
+    /// The crop area window is open for this photo.
+    crop_edit: Option<crop::CropWindowEdit>,
+    /// The crop area window (created hidden at start).
+    crop_window: Option<crate::ui::CropAreaWindow>,
+    /// Editor hook: the open project's frame shape (16:9 when unset).
+    frame_aspect: Option<Rc<dyn Fn() -> clipforge_core::Aspect>>,
 }
 
 /// Rubber-band selection in progress.
@@ -180,12 +182,13 @@ impl LibraryController {
             collage_hover: None,
             show_in_timeline: None,
             pending_folder_delete: None,
-            focus_edit: None,
-            focus_window: None,
+            crop_edit: None,
+            crop_window: None,
+            frame_aspect: None,
             result_since: None,
         }));
-        let focus_window = focus::create_window(&inner);
-        inner.borrow_mut().focus_window = focus_window;
+        let crop_window = crop::create_window(&inner);
+        inner.borrow_mut().crop_window = crop_window;
         let state = window.global::<LibraryState>();
         state.set_rows(ModelRc::from(rows));
 
@@ -446,6 +449,11 @@ impl LibraryController {
     /// rotation) so clips of the open project follow.
     pub(crate) fn connect_media_fixed(&self, hook: Rc<dyn Fn(Vec<clipforge_core::MediaRef>)>) {
         self.inner.borrow_mut().media_fixed = Some(hook);
+    }
+
+    /// The crop area window asks the editor for the project's frame shape.
+    pub(crate) fn connect_frame_aspect(&self, hook: Rc<dyn Fn() -> clipforge_core::Aspect>) {
+        self.inner.borrow_mut().frame_aspect = Some(hook);
     }
 
     /// "Add as collage" goes to the editor.
@@ -1021,7 +1029,7 @@ impl Inner {
                         }
                     }
                     ThumbLevel::Preview => {
-                        self.focus_preview_ready(id, &path);
+                        self.crop_preview_ready(id, &path);
                         if let Some(hook) = self.preview_ready.clone() {
                             hook(id, Some(path));
                         }

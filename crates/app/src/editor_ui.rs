@@ -777,6 +777,18 @@ impl EditorController {
         Rc::new(move |ids, at| run_or_defer(&inner, move |i| i.add_to_selected_collage(&ids, at)))
     }
 
+    /// The open project's frame shape, for the library's crop area window.
+    pub(crate) fn frame_aspect_handle(&self) -> Rc<dyn Fn() -> clipforge_core::Aspect> {
+        let inner = Rc::clone(&self.inner);
+        Rc::new(move || {
+            inner
+                .try_borrow()
+                .map_or(clipforge_core::Aspect::default(), |i| {
+                    i.project.settings.aspect
+                })
+        })
+    }
+
     /// Library "Show in timeline": select the clips using the items.
     pub(crate) fn show_in_timeline_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
         let inner = Rc::clone(&self.inner);

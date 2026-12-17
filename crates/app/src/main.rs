@@ -322,6 +322,7 @@ fn main() -> Result<()> {
     library_controller.connect_media_fixed(editor_controller.media_fixed_handle());
     library_controller.connect_show_in_timeline(editor_controller.show_in_timeline_handle());
     editor_controller.connect_picture_menu(library_controller.picture_menu_handle());
+    library_controller.connect_frame_aspect(editor_controller.frame_aspect_handle());
     editor_controller.connect_open_focus(library_controller.open_focus_handle());
     editor_controller.connect_focus_restored(library_controller.focus_restored_handle());
     library_controller.connect_collage(

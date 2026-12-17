@@ -146,8 +146,11 @@ While the monitor shows the transform handles (one photo clip selected, Transfor
 | Enter (generate music window) | Generate; with a result: Add to slideshow | #18 |
 | Esc, Cmd/Ctrl+W (generate music window) | Close the window; a running generation keeps going, a result stays | #18 |
 | Enter (Settings, API key field) | Save the ElevenLabs API key | #18 |
-| ← → ↑ ↓ (focus point window) | Move the focus point by 1 % of the photo; with Shift 10 % | Collage |
-| Enter / Esc, Cmd/Ctrl+W (focus point window) | Save / cancel, close (cancel) | Collage |
+| ← → ↑ ↓ (crop area window) | Move the crop area by 1 % | Collage |
+| Shift+← → ↑ ↓ (crop area window) | Resize the crop area by 1 % (keeps the shape when locked) | Collage |
+| Shift while dragging a handle (crop area window) | Flip the shape lock for this drag | Collage |
+| Alt/Option while dragging a handle (crop area window) | Resize from the centre | Collage |
+| Enter / Esc, Cmd/Ctrl+W (crop area window) | Save / cancel, close (cancel) | Collage |
 
 ## Project browser
 

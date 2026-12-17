@@ -5,7 +5,7 @@
 use clipforge_library::TagId;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::focus::can_set_focus;
+use super::crop::can_set_focus;
 use super::{Inner, tag_int};
 use crate::library_view;
 use crate::ui::{LibraryState, Shell, TagView};

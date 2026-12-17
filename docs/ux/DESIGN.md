@@ -114,13 +114,13 @@ not belong in a desktop app.
   A dialog is used for irreversible confirmations. Export and Settings have
   their own non-modal windows (`ui/export_window.slint`,
   `ui/settings_window.slint`) so the editor stays usable next to them;
-  the focus point editor has its own window too (`ui/focus_window.slint`);
+  the crop area editor has its own window too (`ui/crop_area_window.slint`);
   every tool window (Settings, Projects, Project settings, Export, Generate
-  music, Focus point, About) is owned by the main window (it stays above it, not above
+  music, Crop area, About) is owned by the main window (it stays above it, not above
   other apps; `clipforge_platform::window::keep_above`). **Tool window
   rule:** Esc, Ctrl/Cmd+W and the title-bar close button close the window
   and keep what already applied (a typed title too); Enter triggers the
-  default button; windows with explicit Save / Cancel (Focus point) treat
+  default button; windows with explicit Save / Cancel (Crop area) treat
   Esc and the close button as Cancel. Button order follows the platform: Windows `[OK] [Cancel]`,
   macOS `[Cancel] [OK]`; the primary action is named after the verb
   ("Export", not "OK").
@@ -215,7 +215,7 @@ All live in `crates/app/ui/components.slint` unless noted; tokens in
 | `AccordionSection` | Spectrum "Accordion" (`allowsMultipleExpanded`), Fluent "Expander" | Collapsible inspector section: divider, full-width header (chevron right / down, title), the current value summarised on the right while collapsed; several open at once; Enter / Space; hidden content leaves the tab order. Open state per section in `InspectorSections` (session). |
 | `CollageLayoutPicker` | Spectrum "ActionGroup" (single selection), Fluent radio buttons | Tiles drawing each collage layout for the current picture count at the project's shape; accent ring and accent cells when selected, hover tint, tooltip, the chosen layout's name visible below; one tab stop, arrows stop at the ends, Home / End; disabled. |
 | `CollageSlots` (`editor.slint`) | NN/G drag and drop, Fluent GridView keyboard | The collage's pictures in their cells at the frame's shape with numbers, video badges and a remove button each: click-click or drag to swap (ghost, drop highlight), Escape puts a picked cell down or cancels a drag; arrows in cell order, Space / Enter pick and swap, Delete removes; drop target for library items (highlight), empty state "Drop photos or videos here"; a picture menu on right-click or Menu key / Shift+F10. |
-| `FocusEditor` (`library.slint`) + `FocusWindow` (`focus_window.slint`) | NN/G direct manipulation, Fluent dialogs | The photo with a crosshair and an ellipse (halo + light line); press or drag moves the point, two handles size the ellipse (resize cursors, 24 px targets), arrows nudge; in its own window above the main window, sized to its content, with width / height sliders, Remove focus point, Save / Cancel. |
+| `CropEditor` (`library.slint`) + `CropAreaWindow` (`crop_area_window.slint`) | NN/G direct manipulation, Fluent dialogs | The photo with a crop rectangle (dark outer + accent line, rest dimmed) and eight square handles; drag the body to move, a handle to resize, outside to draw a new one; arrows move, Shift+arrows resize; "Frame shape (16:9) / Free" segmented control; Whole photo, Remove, Save / Cancel; own window above the main window, sized to its content. |
 | `PaneTabs` | Spectrum "Tabs" (quiet), Fluent "SelectorBar" | Media / Texts switch in the library pane header: 16 px labels, neutral 2 px line under the selected one, one tab stop, ← / → and Home / End switch at once. |
 | `TextBlockTile`, `TextGalleryPage` (`text_gallery.slint`) | Fluent GridView item, Spectrum "Card" (quiet), NN/G drag and drop | Text block gallery (#16): 16:9 pictures drawn by the real text renderer over neutral grey, the hovered (else focused) tile plays its animation; single selection, arrows, Enter / double-click add at the playhead; drag to the timeline adds or restyles (target texts outlined); "Apply to N texts" in the footer bar. |
 | Drop overlay / drag ghost | Fluent drag-and-drop visuals | Tinted zone + border while hovering; ghost shows icon and count (a text block: text icon and what the drop does), accent when droppable. |
