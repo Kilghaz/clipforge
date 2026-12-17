@@ -63,9 +63,14 @@ jobs:
       - name: Install ffmpeg (macOS)
         if: runner.os == 'macOS'
         run: brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+      # The same pinned, checksum-verified build the installer ships
+      # (ADR-0012). setup-ffmpeg's "latest release" lookup broke on 2026-12-17.
       - name: Install ffmpeg (Windows)
         if: runner.os == 'Windows'
-        uses: FedericoCarboni/setup-ffmpeg@v3
+        shell: bash
+        run: |
+          cargo run --quiet -p xtask -- ffmpeg-bundle
+          echo "$GITHUB_WORKSPACE/target/ffmpeg-bundle" >> "$GITHUB_PATH"
       - name: ffmpeg version
         run: ffprobe -version
       - name: Format
