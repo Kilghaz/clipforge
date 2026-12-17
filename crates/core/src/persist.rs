@@ -71,9 +71,10 @@ impl Project {
         // Volumes above 100 % (allowed before 2026-09-29) become 100 %.
         cap_volumes(&mut project);
         // Old songs play back to back, as they did; trims follow files that
-        // got shorter. Before validating: songs all at zero would overlap.
+        // got shorter and songs that files made stack move to the end.
+        // Before validating: songs all at zero would overlap.
         crate::music::place_back_to_back(&mut project, &unplaced_songs);
-        crate::music::clamp_trims(&mut project);
+        crate::music::repair(&mut project);
         // The migrations compute timeline positions: only on a project that
         // is sound (found by fuzzing: a huge duration overflowed here).
         project.validate().map_err(PersistError::Invalid)?;
@@ -331,6 +332,30 @@ mod tests {
             serde_json::to_value(Ticks::from_seconds(5)).unwrap();
         let back = Project::from_json(&v.to_string()).unwrap();
         assert_eq!(back.music.songs[0].source_out, Some(Ticks::from_seconds(5)));
+    }
+
+    #[test]
+    fn a_longer_file_that_stacks_three_songs_opens_with_one_moved_to_the_end() {
+        let mut p = Project::new();
+        let mut first = None;
+        for start in [0, 6, 9] {
+            let m = crate::project::MediaRef {
+                duration: Some(Ticks::from_seconds(6)),
+                ..crate::project::MediaRef::new(crate::MediaId::new(), crate::RefKind::Audio, "/a")
+            };
+            first.get_or_insert(m.id);
+            p.music
+                .songs
+                .push(crate::Song::at(m.id, Ticks::from_seconds(start)));
+            p.media.insert(m.id, m);
+        }
+        let mut v: serde_json::Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
+        let first = first.unwrap();
+        v["media"][first.to_string()]["duration"] =
+            serde_json::to_value(Ticks::from_seconds(20)).unwrap();
+        let back = Project::from_json(&v.to_string()).unwrap();
+        let starts: Vec<Ticks> = back.music.songs.iter().map(|s| s.start).collect();
+        assert_eq!(starts, [0, 6, 20].map(Ticks::from_seconds));
     }
 
     #[test]

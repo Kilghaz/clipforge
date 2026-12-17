@@ -711,8 +711,13 @@ pub fn add_songs(project: &Project, music: &Music, refs: &[MediaRef], at: Option
         let mut m = music.clone();
         let mut cursor = from;
         for r in refs {
-            let song = Song::at(r.id, cursor);
-            cursor = cursor.saturating_add(d.length(&song));
+            let mut song = Song::at(r.id, cursor);
+            // A known length is pinned, so a file that grows later cannot
+            // push the song into the next ones; an unknown one still takes
+            // its own place, so songs added together never stack.
+            song.source_out = d.of(r.id).filter(|len| *len > Ticks::ZERO);
+            let len = d.length(&song).max(Music::MIN_SONG_LENGTH);
+            cursor = cursor.saturating_add(len);
             m.songs.push(song);
         }
         m
@@ -744,9 +749,49 @@ pub(crate) fn place_back_to_back(project: &mut Project, unplaced: &[usize]) {
     }
 }
 
+/// Makes music that files changed under (or an old version wrote) valid
+/// again: trims end with their file ([`clamp_trims`]) and songs that would
+/// make a third play at once move back to back after the others
+/// ([`unstacked`]). Returns whether the music changed.
+pub(crate) fn repair(project: &mut Project) -> bool {
+    let before = project.music.clone();
+    clamp_trims(project);
+    if let Some(m) = unstacked(project, &project.music) {
+        project.music = m;
+    }
+    project.music != before
+}
+
+/// `music` with every song that would make a third play at once moved
+/// back to back after the end of the others (in their order); `None` when
+/// no three play at once.
+#[must_use]
+pub fn unstacked(project: &Project, music: &Music) -> Option<Music> {
+    let d = durations(project);
+    let mut kept: Vec<(Ticks, Ticks)> = Vec::new();
+    let mut moved = Vec::new();
+    for (i, start, len) in placed(d, music) {
+        kept.push((start, start.saturating_add(len)));
+        if three_at_once(&kept) {
+            kept.pop();
+            moved.push((i, len));
+        }
+    }
+    if moved.is_empty() {
+        return None;
+    }
+    let mut m = music.clone();
+    let mut cursor = kept.iter().map(|k| k.1).max().unwrap_or(Ticks::ZERO);
+    for (i, len) in moved {
+        m.songs[i].start = cursor.min(Ticks::MAX_SPAN);
+        cursor = cursor.saturating_add(len);
+    }
+    Some(m)
+}
+
 /// Trims that reach past the end of a file (it was replaced by a shorter
 /// one) end with the file, so the project still opens.
-pub(crate) fn clamp_trims(project: &mut Project) {
+fn clamp_trims(project: &mut Project) {
     let ends: Vec<Option<Ticks>> = project
         .music
         .songs
@@ -1327,6 +1372,70 @@ mod tests {
             starts(&add_songs(&p, &p.music, &refs[1..], at(5))),
             [3, 4, 9]
         );
+    }
+
+    #[test]
+    fn songs_added_together_never_stack_even_without_a_known_length() {
+        let p = show(5, &[]);
+        let refs: Vec<MediaRef> = (0..3).map(|_| media(RefKind::Audio, None)).collect();
+        let m = add_songs(&p, &p.music, &refs, Some(Ticks::ZERO));
+        let starts: Vec<Ticks> = m.songs.iter().map(|s| s.start).collect();
+        let min = Music::MIN_SONG_LENGTH;
+        assert_eq!(starts, [Ticks::ZERO, min, min * 2]);
+        // Known lengths are pinned, so a file that grows cannot reach on.
+        let known = media(RefKind::Audio, Some(6));
+        let m = add_songs(&p, &p.music, std::slice::from_ref(&known), None);
+        assert_eq!(m.songs[0].source_out, Some(Ticks::from_seconds(6)));
+    }
+
+    #[test]
+    fn a_file_that_grows_moves_the_song_it_stacks_to_the_end_in_one_step() {
+        let mut p = show(10, &[6, 6, 6]);
+        place(&mut p, 0, 0, 0, None); // 0..6, untrimmed
+        place(&mut p, 1, 6, 0, None); // 6..12
+        place(&mut p, 2, 9, 0, None); // 9..15
+        let before = p.clone();
+        let mut longer = p.media_ref(p.music.songs[0].media).unwrap().clone();
+        longer.duration = Some(Ticks::from_seconds(20)); // now 0..20
+        let undo = Command::UpdateMedia { refs: vec![longer] }
+            .apply(&mut p)
+            .unwrap();
+        assert!(!too_many_at_once(&p, &p.music));
+        let starts: Vec<i64> = p.music.songs.iter().map(|s| secs(s.start)).collect();
+        assert_eq!(starts, [0, 6, 20], "the third song moves after the end");
+        // Music edits still validate afterwards.
+        let moved = move_songs(&p, &p.music, &[p.music.songs[1].id], Ticks::SECOND);
+        Command::SetMusic {
+            music: moved,
+            media: vec![],
+        }
+        .apply(&mut p.clone())
+        .unwrap();
+        undo.apply(&mut p).unwrap();
+        assert_eq!(p, before, "one undo restores the file and the music");
+    }
+
+    #[test]
+    fn crossfades_repeat_in_every_looped_pass() {
+        let mut p = show(10, &[6, 6]); // show 40 s
+        place(&mut p, 1, 4, 0, None); // a 0..6, b 4..10, pass 1 from 10 s
+        let spans = song_spans(&p, Ticks::from_seconds(40));
+        let pass = |song: usize| {
+            spans
+                .iter()
+                .find(|s| s.pass == 1 && s.song == song)
+                .unwrap()
+        };
+        let (a, b) = (pass(0), pass(1));
+        assert_eq!((secs(a.start), secs(b.start)), (10, 14));
+        assert!((a.crossfade_at(14.0) - 1.0).abs() < 1e-6);
+        assert!(b.crossfade_at(14.0).abs() < 1e-6);
+        assert!(a.crossfade_at(15.9) < 0.1 && b.crossfade_at(15.9) > 0.99);
+        // The same fade as in the first pass, ten seconds later.
+        let first = spans.iter().find(|s| s.pass == 0 && s.song == 0).unwrap();
+        assert!((first.crossfade_at(5.0) - a.crossfade_at(15.0)).abs() < 1e-6);
+        let power = a.crossfade_at(15.0).powi(2) + b.crossfade_at(15.0).powi(2);
+        assert!((power - 1.0).abs() < 1e-5);
     }
 
     #[test]
