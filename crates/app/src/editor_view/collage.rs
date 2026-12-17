@@ -11,7 +11,8 @@ use clipforge_core::{
 
 use super::clips_for;
 
-/// Width / height of a picture as it is drawn (its library turn applied).
+/// Width / height of the part of a picture that is drawn: its crop area when
+/// set, else the whole picture (its library turn applied).
 fn drawn_aspect(r: &MediaRef) -> f64 {
     match r.pixel_size {
         Some((w, h)) if w > 0 && h > 0 => {
@@ -20,7 +21,11 @@ fn drawn_aspect(r: &MediaRef) -> f64 {
             } else {
                 (w, h)
             };
-            f64::from(w) / f64::from(h)
+            let (w, h) = (f64::from(w), f64::from(h));
+            match r.crop {
+                Some(a) => a.rotated(r.rotate).pixel_aspect(w, h),
+                None => w / h,
+            }
         }
         _ => 1.5,
     }
@@ -452,13 +457,18 @@ mod tests {
         let id = p.clips[0].media;
         let mut fresh = p.media[&id].clone();
         fresh.path = "/moved/elsewhere.jpg".into();
-        fresh.focus = Some(clipforge_core::Focus::at(1_000, 1_000));
+        fresh.crop = Some(clipforge_core::CropArea {
+            x: 0,
+            y: 0,
+            width: 5_000,
+            height: 5_000,
+        });
         fresh.rotate = clipforge_core::project::Quarter::Cw90;
         let fresh_c = fresh.clone();
         let n = adopt_library_fixes(&mut p, |m| (m == id).then(|| fresh_c.clone()));
         assert_eq!(n, 1);
         let r = &p.media[&id];
-        assert_eq!(r.focus, fresh.focus);
+        assert_eq!(r.crop, fresh.crop);
         assert_eq!(r.rotate, fresh.rotate);
         assert_eq!(
             r.path,

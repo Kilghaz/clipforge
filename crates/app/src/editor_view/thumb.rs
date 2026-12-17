@@ -1,12 +1,11 @@
 //! Which part of a stored thumbnail a cell shows, and how it is placed and
 //! turned, so the timeline and collage cells match the monitor
-//! (`render::layout::picture_rect` / `cell_rect` use the same
-//! `core::focus::crop_window`). Pure; only `clipforge_core` and `std`, so the
+//! (both use `render::layout::frame_placement`). Pure; only `clipforge_core` and `std`, so the
 //! screenshot binary can include this file with `#[path]`.
 
-use clipforge_core::focus::crop_window;
 use clipforge_core::transform::Area;
-use clipforge_core::{Clip, Fit, Focus, Project, Quarter, Transform};
+use clipforge_core::{Clip, CropArea, Fit, Project, Quarter, Transform};
+use clipforge_render::{NO_CAMERA, frame_placement, visible_in};
 
 /// Picture area of a timeline card: `clip-height` 100 px − 3 px type stripe
 /// − 24 px footer (`Theme.control-height-s`), see `ClipView` in editor.slint.
@@ -37,75 +36,21 @@ pub(crate) struct ThumbCrop {
 /// library fix, `MediaRef.rotate`) drawn turned clockwise by `extra` into a
 /// cell whose on-screen aspect is `cell_aspect` (w / h).
 ///
-/// 1. Turned size `(rw, rh)` is `thumb`, swapped for quarter turns of 90/270.
-/// 2. `Fit::Cover`: the window is `crop_window(rw, rh, cell_aspect, focus)`
-///    (`focus` is in the turned picture's space; `None` = centre crop).
-///    `Fit::Contain`: the whole picture, letterboxed in the cell.
-/// 3. The visible part is the window clipped to the picture; where the window
-///    reaches past the picture only that part is drawn.
-/// 4. The visible part is mapped back to stored pixels (rounded outward,
-///    clamped) and the element box is un-turned for 90/270.
+/// The part of the picture that shows and where it lands come from
+/// `frame_placement`, the renderer's own geometry (ADR-0022), with the cell as
+/// the target. `area` is the crop area in the turned picture's space
+/// (`Project::crop_for`); `None` = whole picture. The visible part is mapped
+/// back to stored pixels (rounded outward, clamped) and the element box is
+/// un-turned for 90/270.
 #[must_use]
 pub(crate) fn thumb_crop(
     thumb: (u32, u32),
     extra: Quarter,
-    focus: Option<Focus>,
+    area: Option<CropArea>,
     fit: Fit,
     cell_aspect: f64,
 ) -> ThumbCrop {
-    let (tw, th) = (f64::from(thumb.0), f64::from(thumb.1));
-    if !(tw > 0.0 && th > 0.0 && cell_aspect > 0.0 && cell_aspect.is_finite()) {
-        return ThumbCrop::default();
-    }
-    let (rw, rh) = if extra.swaps_dimensions() {
-        (th, tw)
-    } else {
-        (tw, th)
-    };
-    // Visible part in turned pixels and its box in the cell (fractions).
-    let (ix0, iy0, ix1, iy1, dx, dy, dw, dh);
-    match fit {
-        Fit::Cover => {
-            let win = crop_window(rw, rh, cell_aspect, focus);
-            if !(win.width > 0.0 && win.height > 0.0) {
-                return ThumbCrop::default();
-            }
-            ix0 = win.x.max(0.0);
-            iy0 = win.y.max(0.0);
-            ix1 = (win.x + win.width).min(rw);
-            iy1 = (win.y + win.height).min(rh);
-            if ix1 <= ix0 || iy1 <= iy0 {
-                return ThumbCrop::default();
-            }
-            dx = (ix0 - win.x) / win.width;
-            dy = (iy0 - win.y) / win.height;
-            dw = (ix1 - ix0) / win.width;
-            dh = (iy1 - iy0) / win.height;
-        }
-        Fit::Contain => {
-            (ix0, iy0, ix1, iy1) = (0.0, 0.0, rw, rh);
-            let pa = rw / rh;
-            if pa > cell_aspect {
-                dw = 1.0;
-                dh = cell_aspect / pa;
-                dx = 0.0;
-                dy = (1.0 - dh) / 2.0;
-            } else {
-                dh = 1.0;
-                dw = pa / cell_aspect;
-                dy = 0.0;
-                dx = (1.0 - dw) / 2.0;
-            }
-        }
-    }
-    finish(
-        thumb,
-        extra,
-        (ix0, iy0, ix1, iy1),
-        (dx, dy, dw, dh),
-        cell_aspect,
-        0.0,
-    )
+    thumb_crop_transformed(thumb, extra, area, fit, cell_aspect, &Transform::IDENTITY)
 }
 
 /// Maps a visible part of the turned picture (`vis`, turned pixels) drawn in
@@ -130,10 +75,12 @@ fn finish(
         Quarter::Cw270 => (tw - iy1, tw - iy0, ix0, ix1, 270.0),
     };
     let clamp = |v: f64, max: f64| v.clamp(0.0, max);
-    let cx0 = clamp(sx0.floor(), tw);
-    let cy0 = clamp(sy0.floor(), th);
-    let cx1 = clamp(sx1.ceil(), tw);
-    let cy1 = clamp(sy1.ceil(), th);
+    // Float noise must not widen a section that lies on whole pixels.
+    const EPS: f64 = 1e-6;
+    let cx0 = clamp((sx0 + EPS).floor(), tw);
+    let cy0 = clamp((sy0 + EPS).floor(), th);
+    let cx1 = clamp((sx1 - EPS).ceil(), tw);
+    let cy1 = clamp((sy1 - EPS).ceil(), th);
     // Element box before turning.
     let (ex, ey, ew, eh) = if extra.swaps_dimensions() {
         let w = dh / cell_aspect;
@@ -161,14 +108,11 @@ fn finish(
 pub(crate) fn thumb_crop_transformed(
     thumb: (u32, u32),
     extra: Quarter,
-    focus: Option<Focus>,
+    area: Option<CropArea>,
     fit: Fit,
     cell_aspect: f64,
     transform: &Transform,
 ) -> ThumbCrop {
-    if transform.is_identity() {
-        return thumb_crop(thumb, extra, focus, fit, cell_aspect);
-    }
     let (tw, th) = (f64::from(thumb.0), f64::from(thumb.1));
     if !(tw > 0.0 && th > 0.0 && cell_aspect > 0.0 && cell_aspect.is_finite()) {
         return ThumbCrop::default();
@@ -178,40 +122,29 @@ pub(crate) fn thumb_crop_transformed(
     } else {
         (tw, th)
     };
-    // The card as a frame of height 1; where the fit puts the whole picture.
-    let frame = (cell_aspect, 1.0);
-    let base = match fit {
-        Fit::Cover => {
-            let win = crop_window(rw, rh, cell_aspect, focus);
-            if !(win.width > 0.0 && win.height > 0.0) {
-                return ThumbCrop::default();
-            }
-            let k = 1.0 / win.height;
-            Area {
-                x: -win.x * k,
-                y: -win.y * k,
-                width: rw * k,
-                height: rh * k,
-            }
-        }
-        Fit::Contain => {
-            let pa = rw / rh;
-            let (w, h) = if pa > cell_aspect {
-                (cell_aspect, cell_aspect / pa)
-            } else {
-                (pa, 1.0)
-            };
-            Area {
-                x: (cell_aspect - w) / 2.0,
-                y: (1.0 - h) / 2.0,
-                width: w,
-                height: h,
-            }
-        }
+    // The card as a frame of height `SCALE` px (a size the renderer's whole
+    // pixel maths is exact enough for); results are divided by `SCALE` again.
+    const SCALE: f64 = 1000.0;
+    let target = Area {
+        x: 0.0,
+        y: 0.0,
+        width: cell_aspect * SCALE,
+        height: SCALE,
     };
-    let p = transform.place(base, frame);
-    let (dx, dy) = (p.dst.x / cell_aspect, p.dst.y);
-    let (dw, dh) = (p.dst.width / cell_aspect, p.dst.height);
+    let Some(p) = frame_placement(
+        (thumb_side(rw), thumb_side(rh)),
+        target,
+        fit,
+        area,
+        transform,
+        NO_CAMERA,
+    ) else {
+        return ThumbCrop::default();
+    };
+    // Only what lies inside the card is drawn.
+    let p = visible_in(p, target);
+    let (dx, dy) = (p.dst.x / target.width, p.dst.y / SCALE);
+    let (dw, dh) = (p.dst.width / target.width, p.dst.height / SCALE);
     if !(dw > 0.0 && dh > 0.0 && dw.is_finite() && dh.is_finite()) {
         return ThumbCrop::default();
     }
@@ -231,6 +164,13 @@ pub(crate) fn thumb_crop_transformed(
     )
 }
 
+/// A thumbnail side as whole pixels for `frame_placement` (never zero).
+fn thumb_side(v: f64) -> u32 {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let n = v.round() as u32;
+    n.max(1)
+}
+
 /// On-screen aspect of a collage cell (fractions `w`, `h` of the frame) when
 /// the collage is drawn at the project's frame aspect (monitor, inspector).
 #[must_use]
@@ -247,7 +187,7 @@ pub(crate) fn card_cell_aspect(w: f64, h: f64, card_width: f32) -> f64 {
 
 /// The crop of a single photo or video clip's card. The stored thumbnail is
 /// already turned by the library fix, so only the clip's own turn is added;
-/// the focus turns with the full rotation (`Project::clip_rotation`).
+/// the crop area turns with the full rotation (`Project::clip_rotation`).
 #[must_use]
 pub(crate) fn clip_card_crop(
     project: &Project,
@@ -258,7 +198,7 @@ pub(crate) fn clip_card_crop(
     thumb_crop_transformed(
         thumb,
         clip.rotate,
-        project.focus_for(clip.media, project.clip_rotation(clip)),
+        project.crop_for(clip.media, project.clip_rotation(clip)),
         clip.fit,
         f64::from(card_width) / f64::from(CARD_PICTURE_HEIGHT),
         if clip.is_photo() {
@@ -273,9 +213,15 @@ pub(crate) fn clip_card_crop(
 mod tests {
     use super::*;
     use clipforge_core::Crop;
+    use clipforge_core::crop::crop_window;
 
-    fn focus(x: u16, y: u16, rx: u16, ry: u16) -> Focus {
-        Focus { x, y, rx, ry }
+    fn area(x: u16, y: u16, width: u16, height: u16) -> CropArea {
+        CropArea {
+            x,
+            y,
+            width,
+            height,
+        }
     }
 
     fn near(a: f32, b: f32) -> bool {
@@ -287,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn without_a_focus_cover_crops_the_centre() {
+    fn without_an_area_cover_crops_the_centre() {
         let c = thumb_crop((256, 128), Quarter::None, None, Fit::Cover, 1.0);
         assert_eq!((c.clip_x, c.clip_width), (64, 128));
         assert_eq!((c.clip_y, c.clip_height), (0, 128));
@@ -296,23 +242,25 @@ mod tests {
     }
 
     #[test]
-    fn an_off_centre_focus_moves_the_crop_in_a_tall_collage_cell() {
-        let f = focus(1_000, 5_000, 500, 500);
+    fn an_off_centre_area_moves_the_crop_in_a_tall_collage_cell() {
+        let f = area(0, 3_000, 2_000, 4_000);
         let c = thumb_crop((256, 144), Quarter::None, Some(f), Fit::Cover, 0.5);
         let w = crop_window(256.0, 144.0, 0.5, Some(f));
         assert_eq!(c.clip_x, 0);
-        assert!((c.clip_width - 72).abs() <= 1, "{}", c.clip_width);
+        assert!((c.clip_width - 52).abs() <= 1, "{}", c.clip_width);
         assert_eq!(c.clip_x, w.x.floor() as i32);
         assert_eq!(c.clip_width, (w.x + w.width).ceil() as i32);
     }
 
     #[test]
-    fn a_fill_frame_card_crops_around_the_focus() {
-        let f = focus(5_000, 800, 500, 500);
+    fn a_fill_frame_card_crops_around_the_area() {
+        let f = area(3_000, 0, 4_000, 1_600);
         let c = thumb_crop((120, 160), Quarter::None, Some(f), Fit::Cover, 160.0 / 73.0);
         assert_eq!(c.clip_y, 0);
         assert!(c.clip_height < 160);
-        assert_eq!((c.clip_x, c.clip_width), (0, 120));
+        // The window is the smallest card-shaped one around the area (x 36..84).
+        assert!(c.clip_x <= 36 && c.clip_x + c.clip_width >= 84, "{c:?}");
+        assert!(c.clip_width < 120);
     }
 
     #[test]
@@ -338,7 +286,7 @@ mod tests {
         assert!(near(c.angle, 90.0));
 
         // Cover: turned 128x256, square cell, focus near the top of the turned picture.
-        let f = focus(5_000, 1_000, 500, 500);
+        let f = area(3_500, 0, 3_000, 2_000);
         let c = thumb_crop((256, 128), Quarter::Cw90, Some(f), Fit::Cover, 1.0);
         let w = crop_window(128.0, 256.0, 1.0, Some(f));
         let (ix0, iy0, ix1, iy1) = (w.x, w.y, w.x + w.width, w.y + w.height);
@@ -368,9 +316,9 @@ mod tests {
     }
 
     #[test]
-    fn a_focus_window_past_the_picture_shows_only_the_picture_part() {
+    fn an_area_window_past_the_picture_shows_only_the_picture_part() {
         // Huge ellipse in a tall cell: the window is wider than the picture.
-        let f = focus(5_000, 5_000, 10_000, 10_000);
+        let f = area(0, 0, 10_000, 10_000);
         let c = thumb_crop((256, 128), Quarter::None, Some(f), Fit::Cover, 0.5);
         assert!(c.width < 1.0 || c.height < 1.0);
         assert!(c.clip_x >= 0 && c.clip_x + c.clip_width <= 256);
@@ -393,7 +341,7 @@ mod tests {
 
     #[test]
     fn crops_are_cheap() {
-        let f = focus(3_000, 4_000, 1_500, 1_500);
+        let f = area(2_000, 3_000, 3_000, 3_000);
         let mut last = ThumbCrop::default();
         for i in 0..10_000 {
             let q = [Quarter::None, Quarter::Cw90, Quarter::Cw180, Quarter::Cw270][i % 4];
@@ -411,17 +359,17 @@ mod tests {
     }
 
     #[test]
-    fn a_turned_clip_uses_the_full_rotation_for_the_focus_and_the_extra_turn_for_the_image() {
+    fn a_turned_clip_uses_the_full_rotation_for_the_area_and_the_extra_turn_for_the_image() {
         use clipforge_core::project::{MediaRef, RefKind};
         use clipforge_core::{MediaId, Ticks};
         let id = MediaId::new();
-        let f = focus(2_000, 3_000, 500, 500);
+        let f = area(1_000, 2_000, 2_000, 2_000);
         let mut p = Project::new();
         p.media.insert(
             id,
             MediaRef {
                 rotate: Quarter::Cw90,
-                focus: Some(f),
+                crop: Some(f),
                 ..MediaRef::new(id, RefKind::Photo, "/a.jpg")
             },
         );
@@ -431,7 +379,7 @@ mod tests {
         let got = clip_card_crop(&p, &clip, (120, 160), 160.0);
         // Image: only the clip's own turn on top of the library fix.
         assert!(near(got.angle, 90.0));
-        // Focus: library fix plus the clip's turn, i.e. 180 degrees.
+        // Crop area: library fix plus the clip's turn, i.e. 180 degrees.
         let want = thumb_crop(
             (120, 160),
             Quarter::Cw90,
@@ -458,16 +406,16 @@ mod tests {
 
     #[test]
     fn identity_transform_gives_the_plain_crop() {
-        let f = focus(3_000, 6_000, 700, 700);
+        let f = area(2_000, 5_000, 3_000, 3_000);
         for fit in [Fit::Contain, Fit::Cover] {
             for aspect in [0.5, 1.0, 160.0 / 73.0, 4.0] {
-                for focus in [None, Some(f)] {
+                for area in [None, Some(f)] {
                     for q in [Quarter::None, Quarter::Cw90, Quarter::Cw180, Quarter::Cw270] {
-                        let want = thumb_crop((256, 144), q, focus, fit, aspect);
+                        let want = thumb_crop((256, 144), q, area, fit, aspect);
                         let got = thumb_crop_transformed(
                             (256, 144),
                             q,
-                            focus,
+                            area,
                             fit,
                             aspect,
                             &Transform::IDENTITY,
@@ -483,14 +431,11 @@ mod tests {
     fn zoomed_card_shows_the_centre() {
         let t = tr(|t| t.zoom = 20_000);
         let c = thumb_crop_transformed((256, 128), Quarter::None, None, Fit::Cover, 1.0, &t);
-        // Whole picture is 4x2 cells wide / 2 cells high... box 2x the Cover box.
-        assert!(near(c.height, 2.0) && near(c.width, 4.0), "{c:?}");
-        // Centred on the cell.
-        assert!(near(c.x + c.width / 2.0, 0.5) && near(c.y + c.height / 2.0, 0.5));
-        // The whole thumbnail is the section; the cell centre is its centre.
+        // Zoomed 2x the picture would be 4x2 cells; only the centre cell shows.
+        assert!(box_is(&c, 0.0, 0.0, 1.0, 1.0), "{c:?}");
         assert_eq!(
             (c.clip_x, c.clip_y, c.clip_width, c.clip_height),
-            (0, 0, 256, 128)
+            (96, 32, 64, 64)
         );
     }
 
@@ -506,8 +451,9 @@ mod tests {
         );
         let t = tr(|t| t.x = 2_500);
         let c = thumb_crop_transformed((256, 128), Quarter::None, None, Fit::Contain, 2.0, &t);
+        // Moved right by a quarter of the card; the part past the edge is cut.
         assert!(near(c.x - plain.x, 0.25), "{c:?} {plain:?}");
-        assert!(near(c.y, plain.y) && near(c.width, plain.width));
+        assert!(near(c.y, plain.y) && near(c.width, plain.width - 0.25));
     }
 
     #[test]
@@ -557,5 +503,80 @@ mod tests {
             out_point: Ticks::from_seconds(3),
         };
         assert_eq!(clip_card_crop(&p, &v, (120, 160), 160.0), plain);
+    }
+
+    /// The card shows what `frame_placement` says for the card as the target.
+    fn expected(
+        thumb: (u32, u32),
+        fit: Fit,
+        a: Option<CropArea>,
+        aspect: f64,
+        t: &Transform,
+    ) -> (f64, f64, f64, f64) {
+        let target = Area {
+            x: 0.0,
+            y: 0.0,
+            width: aspect * 1000.0,
+            height: 1000.0,
+        };
+        let Some(p) = frame_placement(thumb, target, fit, a, t, NO_CAMERA) else {
+            return (f64::NAN, f64::NAN, f64::NAN, f64::NAN); // fails the comparison
+        };
+        let p = visible_in(p, target);
+        (p.src.x, p.src.y, p.src.width, p.src.height)
+    }
+
+    fn shown(c: &ThumbCrop, thumb: (u32, u32)) -> (f64, f64, f64, f64) {
+        let (w, h) = (f64::from(thumb.0), f64::from(thumb.1));
+        (
+            f64::from(c.clip_x) / w,
+            f64::from(c.clip_y) / h,
+            f64::from(c.clip_width) / w,
+            f64::from(c.clip_height) / h,
+        )
+    }
+
+    fn within_a_pixel(got: (f64, f64, f64, f64), want: (f64, f64, f64, f64), thumb: (u32, u32)) {
+        let px = 1.5 / f64::from(thumb.0.min(thumb.1));
+        assert!(
+            (got.0 - want.0).abs() <= px
+                && (got.1 - want.1).abs() <= px
+                && (got.2 - want.2).abs() <= 2.0 * px
+                && (got.3 - want.3).abs() <= 2.0 * px,
+            "{got:?} vs {want:?}"
+        );
+    }
+
+    #[test]
+    fn a_card_crop_equals_frame_placement() {
+        let thumb = (256, 144);
+        let a = area(1_000, 2_000, 4_000, 5_000);
+        let free = area(500, 500, 3_000, 6_000);
+        let mut zoomed = Transform::IDENTITY;
+        zoomed.zoom = 15_000;
+        zoomed.x = 1_000;
+        for (fit, ar, aspect, t) in [
+            (Fit::Contain, Some(a), 160.0 / 73.0, Transform::IDENTITY),
+            (Fit::Cover, Some(free), 160.0 / 73.0, Transform::IDENTITY),
+            (Fit::Cover, Some(a), 160.0 / 73.0, zoomed),
+            (Fit::Cover, Some(free), 0.5, Transform::IDENTITY),
+        ] {
+            let c = thumb_crop_transformed(thumb, Quarter::None, ar, fit, aspect, &t);
+            within_a_pixel(
+                shown(&c, thumb),
+                expected(thumb, fit, ar, aspect, &t),
+                thumb,
+            );
+        }
+    }
+
+    #[test]
+    fn a_contain_card_with_an_area_letterboxes_only_the_area() {
+        // 256x144 picture, the right half as area (aspect 128:144) in a square card.
+        let a = area(5_000, 0, 5_000, 10_000);
+        let c = thumb_crop((256, 144), Quarter::None, Some(a), Fit::Contain, 1.0);
+        assert_eq!((c.clip_x, c.clip_width), (128, 128));
+        assert_eq!((c.clip_y, c.clip_height), (0, 144));
+        assert!(near(c.width, 128.0 / 144.0) && near(c.height, 1.0), "{c:?}");
     }
 }

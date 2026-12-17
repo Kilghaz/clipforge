@@ -1098,8 +1098,17 @@ fn populate_collage(app: &MainWindow, fixtures: &Path) -> Result<()> {
             .collect::<Vec<_>>()
     };
     let names = ["IMG_4022.jpg", "IMG_4023.jpg", "Clip 4.mov"];
-    // The portrait's focus is off centre (as in the preview rendered below).
-    let focuses = [Some(clipforge_core::Focus::at(5_000, 3_000)), None, None];
+    // The portrait's crop area is off centre (as in the preview rendered below).
+    let focuses = [
+        Some(clipforge_core::CropArea {
+            x: 1_500,
+            y: 1_000,
+            width: 7_000,
+            height: 5_000,
+        }),
+        None,
+        None,
+    ];
     let frame = fractions(CollageLayout::ThreeBigLeft, CollageSpacing::Thin);
     let make_cells = |card_width: Option<f32>| -> Vec<CollageCellView> {
         frame
@@ -1180,15 +1189,23 @@ fn populate_collage(app: &MainWindow, fixtures: &Path) -> Result<()> {
 /// The collage of `populate_collage` rendered by the CPU compositor.
 fn render_collage(fixtures: &Path) -> Result<slint::Image> {
     use clipforge_core::{
-        Clip, Collage, CollageLayout, CollageSpacing, Command, Focus, MediaId, MediaRef, Project,
-        RefKind, Ticks,
+        Clip, Collage, CollageLayout, CollageSpacing, Command, CropArea, MediaId, MediaRef,
+        Project, RefKind, Ticks,
     };
     use clipforge_render::source::MapProvider;
     use clipforge_render::{Compositor, RenderQuality, SourceImage};
     let mut provider = MapProvider::default();
     let mut refs = Vec::new();
     for (name, focus) in [
-        ("photo_portrait.png", Some(Focus::at(5_000, 3_000))),
+        (
+            "photo_portrait.png",
+            Some(CropArea {
+                x: 1_500,
+                y: 1_000,
+                width: 7_000,
+                height: 5_000,
+            }),
+        ),
         ("photo_landscape.jpg", None),
         ("photo_square.tif", None),
     ] {
@@ -1206,7 +1223,7 @@ fn render_collage(fixtures: &Path) -> Result<slint::Image> {
         refs.push(MediaRef {
             pixel_size: Some((w, h)),
             name: name.into(),
-            focus,
+            crop: focus,
             ..MediaRef::new(id, RefKind::Photo, "/fixture")
         });
     }

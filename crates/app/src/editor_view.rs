@@ -613,14 +613,19 @@ pub(crate) fn media_ref_for(record: &MediaRecord) -> Option<MediaRef> {
         },
         // The user's fixes in the library win over the file (ADR-0013).
         captured_at_ms: record.captured_at_ms(),
-        // Focus points are for photos (ADR-0015).
-        focus: if kind == RefKind::Photo {
-            record.organise.focus
+        // The old focus point is gone: the library migrated it to a crop area.
+        focus: None,
+        // Crop areas and cleaned copies are for photos (ADR-0022, ADR-0024).
+        crop: if kind == RefKind::Photo {
+            record.organise.crop
         } else {
             None
         },
-        crop: None,
-        cleaned: None,
+        cleaned: if kind == RefKind::Photo {
+            record.organise.cleaned.clone()
+        } else {
+            None
+        },
         // HLG / PQ video. Gain-map photos show as SDR for now.
         hdr: kind == RefKind::Video
             && matches!(
@@ -633,21 +638,22 @@ pub(crate) fn media_ref_for(record: &MediaRecord) -> Option<MediaRef> {
 }
 
 /// What the library owns of a media reference (ADR-0013, ADR-0015): the
-/// capture date, the rotation fix and the focus point. `Some` with the
+/// capture date, the rotation fix, the crop area and the cleaned copy. `Some` with the
 /// project's copy updated from `fresh` when any of them differs.
 #[must_use]
 pub(crate) fn merge_library_fixes(own: &MediaRef, fresh: &MediaRef) -> Option<MediaRef> {
     let merged = MediaRef {
         captured_at_ms: fresh.captured_at_ms,
         rotate: fresh.rotate,
-        focus: fresh.focus,
+        crop: fresh.crop,
+        cleaned: fresh.cleaned.clone(),
         ..own.clone()
     };
     (merged != *own).then_some(merged)
 }
 
 /// Brings the library's fixes into a project that was saved before they
-/// were made (a focus point set while another project was open). Returns
+/// were made (a crop area set while another project was open). Returns
 /// how many references changed.
 pub(crate) fn adopt_library_fixes(
     project: &mut Project,
@@ -663,17 +669,18 @@ pub(crate) fn adopt_library_fixes(
     changed
 }
 
-/// Media whose focus differs between two media tables, with the focus in
-/// `after` (None = removed). Only media present in `after` count.
+/// Media whose crop area differs between two media tables, with the area in
+/// `after` (None = removed). Only media present in `after` count. (The
+/// cleaned copy is written back by the removal runner, not here.)
 #[must_use]
-pub(crate) fn focus_changes(
+pub(crate) fn fix_changes(
     before: &BTreeMap<MediaId, MediaRef>,
     after: &BTreeMap<MediaId, MediaRef>,
-) -> Vec<(MediaId, Option<clipforge_core::Focus>)> {
+) -> Vec<(MediaId, Option<clipforge_core::CropArea>)> {
     after
         .iter()
-        .filter(|(id, r)| before.get(id).is_some_and(|b| b.focus != r.focus))
-        .map(|(id, r)| (*id, r.focus))
+        .filter(|(id, r)| before.get(id).is_some_and(|b| b.crop != r.crop))
+        .map(|(id, r)| (*id, r.crop))
         .collect()
 }
 
@@ -1264,11 +1271,21 @@ mod tests {
     }
 
     #[test]
-    fn focus_changes_lists_only_changed_focus() {
-        let f = clipforge_core::Focus::at(2_000, 3_000);
-        let g = clipforge_core::Focus::at(6_000, 7_000);
-        let mk = |focus, rotate| MediaRef {
-            focus,
+    fn fix_changes_lists_only_changed_crop_areas() {
+        let f = clipforge_core::CropArea {
+            x: 1_000,
+            y: 1_000,
+            width: 4_000,
+            height: 3_000,
+        };
+        let g = clipforge_core::CropArea {
+            x: 2_000,
+            y: 3_000,
+            width: 5_000,
+            height: 4_000,
+        };
+        let mk = |crop, rotate| MediaRef {
+            crop,
             rotate,
             ..MediaRef::new(MediaId::new(), RefKind::Photo, "/a")
         };
@@ -1279,18 +1296,18 @@ mod tests {
             .map(|r| (r.id, (*r).clone()))
             .collect();
         let mut after = before.clone();
-        after.get_mut(&a.id).unwrap().focus = Some(g);
-        after.get_mut(&b.id).unwrap().focus = Some(g);
-        after.get_mut(&c.id).unwrap().focus = None;
-        let mut got = focus_changes(&before, &after);
+        after.get_mut(&a.id).unwrap().crop = Some(g);
+        after.get_mut(&b.id).unwrap().crop = Some(g);
+        after.get_mut(&c.id).unwrap().crop = None;
+        let mut got = fix_changes(&before, &after);
         got.sort_by_key(|(id, _)| *id);
         let mut want = vec![(a.id, Some(g)), (b.id, Some(g)), (c.id, None)];
         want.sort_by_key(|(id, _)| *id);
         assert_eq!(got, want);
-        assert!(focus_changes(&before, &before).is_empty());
+        assert!(fix_changes(&before, &before).is_empty());
         let mut turned = before.clone();
         turned.get_mut(&d.id).unwrap().rotate = clipforge_core::project::Quarter::Cw90;
-        assert!(focus_changes(&before, &turned).is_empty(), "rotation alone");
+        assert!(fix_changes(&before, &turned).is_empty(), "rotation alone");
     }
 
     #[test]
@@ -1820,14 +1837,55 @@ mod tests {
     }
 
     #[test]
-    fn media_refs_carry_the_focus_of_photos_only() {
+    fn media_refs_carry_the_crop_area_and_cleaned_copy_of_photos_only() {
         let mut photo = record(MediaKind::Photo, clipforge_media::ColorTransfer::Sdr);
-        let f = clipforge_core::Focus::at(1_000, 2_000);
-        photo.organise.focus = Some(f);
-        assert_eq!(media_ref_for(&photo).unwrap().focus, Some(f));
+        let f = clipforge_core::CropArea {
+            x: 1_000,
+            y: 2_000,
+            width: 5_000,
+            height: 4_000,
+        };
+        let c = std::path::PathBuf::from("/cleaned/a.png");
+        photo.organise.crop = Some(f);
+        photo.organise.cleaned = Some(c.clone());
+        let r = media_ref_for(&photo).unwrap();
+        assert_eq!((r.crop, r.cleaned), (Some(f), Some(c.clone())));
         let mut video = record(MediaKind::Video, clipforge_media::ColorTransfer::Sdr);
-        video.organise.focus = Some(f);
-        assert_eq!(media_ref_for(&video).unwrap().focus, None);
+        video.organise.crop = Some(f);
+        video.organise.cleaned = Some(c);
+        let r = media_ref_for(&video).unwrap();
+        assert_eq!((r.crop, r.cleaned), (None, None));
+    }
+
+    #[test]
+    fn merging_library_fixes_copies_crop_and_cleaned_not_focus() {
+        let id = MediaId::new();
+        let own = MediaRef {
+            focus: Some(clipforge_core::Focus::at(1_000, 1_000)),
+            ..MediaRef::new(id, RefKind::Photo, "/a")
+        };
+        let f = clipforge_core::CropArea {
+            x: 0,
+            y: 0,
+            width: 5_000,
+            height: 5_000,
+        };
+        let fresh = MediaRef {
+            crop: Some(f),
+            cleaned: Some("/c.png".into()),
+            ..MediaRef::new(id, RefKind::Photo, "/a")
+        };
+        let m = merge_library_fixes(&own, &fresh).unwrap();
+        assert_eq!(
+            (m.crop, m.cleaned.as_deref()),
+            (Some(f), Some(std::path::Path::new("/c.png")))
+        );
+        assert_eq!(m.focus, own.focus, "the old focus is not copied");
+        let mut p = Project::new();
+        p.media.insert(id, own);
+        assert_eq!(adopt_library_fixes(&mut p, |_| Some(fresh.clone())), 1);
+        assert_eq!(p.media[&id].crop, Some(f));
+        assert_eq!(adopt_library_fixes(&mut p, |_| Some(fresh.clone())), 0);
     }
 
     #[test]

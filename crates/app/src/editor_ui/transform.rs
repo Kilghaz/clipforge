@@ -68,7 +68,7 @@ impl Inner {
             (w, h),
             aspect,
             clip.fit,
-            self.project.focus_for(clip.media, rotate),
+            self.project.crop_for(clip.media, rotate),
         ))
     }
 

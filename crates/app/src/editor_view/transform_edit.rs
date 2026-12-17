@@ -7,8 +7,8 @@
 //! screen; results are converted back at the edges of the API.
 
 use clipforge_core::transform::Area;
-use clipforge_core::{Fit, Focus, Transform};
-use clipforge_render::layout::picture_rect;
+use clipforge_core::{CropArea, Fit, Transform};
+use clipforge_render::{NO_CAMERA, frame_placement};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Handle {
@@ -74,7 +74,12 @@ fn area_to_a(a: Area, aspect: f64) -> Area {
 
 /// The fit's picture box for a clip as fractions of the frame; `picture` is
 /// the shown size (after quarter turns).
-pub(crate) fn base_area(picture: (u32, u32), aspect: f64, fit: Fit, focus: Option<Focus>) -> Area {
+pub(crate) fn base_area(
+    picture: (u32, u32),
+    aspect: f64,
+    fit: Fit,
+    area: Option<CropArea>,
+) -> Area {
     const H: u32 = 1080;
     let whole = Area {
         x: 0.0,
@@ -88,12 +93,18 @@ pub(crate) fn base_area(picture: (u32, u32), aspect: f64, fit: Fit, focus: Optio
     let w = (f64::from(H) * aspect).round().clamp(1.0, 100_000.0);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let wi = w as u32;
-    match picture_rect(picture, (wi, H), fit, focus, (1.0, 0.0, 0.0)) {
-        Some(r) => Area {
-            x: r.x / w,
-            y: r.y / f64::from(H),
-            width: r.width / w,
-            height: r.height / f64::from(H),
+    let target = Area {
+        x: 0.0,
+        y: 0.0,
+        width: f64::from(wi),
+        height: f64::from(H),
+    };
+    match frame_placement(picture, target, fit, area, &Transform::IDENTITY, NO_CAMERA) {
+        Some(p) => Area {
+            x: p.dst.x / w,
+            y: p.dst.y / f64::from(H),
+            width: p.dst.width / w,
+            height: p.dst.height / f64::from(H),
         },
         None => whole,
     }
@@ -371,6 +382,31 @@ mod tests {
         let v = base_area((1500, 1000), ASPECT, Fit::Cover, None);
         assert!((v.width - 1.0).abs() < 1e-3);
         assert!(v.height > 1.0);
+        // A free crop area filling the frame: the base is the frame itself.
+        let area = CropArea {
+            x: 1_000,
+            y: 1_000,
+            width: 4_000,
+            height: 3_000,
+        };
+        let a = base_area((1500, 1000), ASPECT, Fit::Cover, Some(area));
+        assert!(
+            (a.width - 1.0).abs() < 1e-3 && (a.height - 1.0).abs() < 1e-3,
+            "{a:?}"
+        );
+        // Inside: the area (3:2 here) fitted into the 16:9 frame.
+        let a = base_area(
+            (1500, 1000),
+            ASPECT,
+            Fit::Contain,
+            Some(CropArea {
+                x: 0,
+                y: 0,
+                width: 5_000,
+                height: 5_000,
+            }),
+        );
+        assert!((a.height - 1.0).abs() < 1e-3 && a.width < 1.0, "{a:?}");
         let empty = base_area((0, 0), ASPECT, Fit::Contain, None);
         assert_eq!(
             empty,

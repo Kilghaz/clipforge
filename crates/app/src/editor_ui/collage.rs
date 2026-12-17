@@ -57,7 +57,7 @@ impl Inner {
                 let c = editor_view::thumb_crop(
                     (size.width, size.height),
                     Quarter::None,
-                    self.project.focus_for(*id, rotate),
+                    self.project.crop_for(*id, rotate),
                     Fit::Cover,
                     aspect_of,
                 );

@@ -1455,7 +1455,7 @@ impl Inner {
     fn undo(&mut self) {
         let before = self.project.media.clone();
         if self.history.undo(&mut self.project).is_some() {
-            self.write_focus_back(&before);
+            self.write_fixes_back(&before);
             self.selection.retain_existing(&self.project.clips);
             self.retain_text_selection();
             self.dirty_since.get_or_insert_with(Instant::now);
@@ -1467,7 +1467,7 @@ impl Inner {
     fn redo(&mut self) {
         let before = self.project.media.clone();
         if self.history.redo(&mut self.project).is_some() {
-            self.write_focus_back(&before);
+            self.write_fixes_back(&before);
             self.selection.retain_existing(&self.project.clips);
             self.retain_text_selection();
             self.dirty_since.get_or_insert_with(Instant::now);
