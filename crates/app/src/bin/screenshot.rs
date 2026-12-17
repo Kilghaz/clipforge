@@ -606,6 +606,9 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             cells: ModelRc::default(),
             collage_bg: slint::Color::default(),
             crop: Default::default(),
+            // Photos show the traffic light (a mix); videos and cards none.
+            sharpness: if is_video || is_title { -1 } else { i % 3 },
+            sharpness_score: [82, 41, 18][usize::try_from(i % 3).unwrap_or(0)],
         });
         x += width - 40.0 + 4.0;
     }

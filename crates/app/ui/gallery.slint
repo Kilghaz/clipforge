@@ -244,26 +244,34 @@ export component GalleryWindow inherits Window {
         }
         Row {
             title: "Timeline clips (100 px): photo, selected photo with dissolve, video, muted video, no thumb; selected + keyboard focus, focus only";
-            ClipView { width: 160px; height: 100px; item: { index: 0, id: "a", title: "IMG_4021.jpg", thumb: root.sample, has-thumb: true, width: 160, duration-text: "4.0 s" }; }
-            ClipView { width: 160px; height: 100px; item: { index: 1, id: "b", title: "IMG_4022.jpg", thumb: root.sample, has-thumb: true, width: 160, overlap: 40, selected: true, transition: 1, duration-text: "4.0 s" }; }
-            ClipView { width: 220px; height: 100px; item: { index: 2, id: "c", title: "Clip 2.mov", thumb: root.sample, has-thumb: true, width: 220, is-video: true, duration-text: "0:06" }; }
-            ClipView { width: 220px; height: 100px; item: { index: 3, id: "d", title: "Clip 4.mov", thumb: root.sample, has-thumb: true, width: 220, is-video: true, muted: true, transition: 2, overlap: 30, duration-text: "0:06" }; }
-            ClipView { width: 120px; height: 100px; item: { index: 4, id: "e", title: "IMG_4099.jpg", width: 120, duration-text: "4.0 s" }; }
-            ClipView { width: 160px; height: 100px; show-focus: true; item: { index: 5, id: "f", title: "IMG_4100.jpg", thumb: root.sample, has-thumb: true, width: 160, selected: true, focused: true, duration-text: "4.0 s" }; }
-            ClipView { width: 160px; height: 100px; show-focus: true; item: { index: 6, id: "g", title: "IMG_4101.jpg", thumb: root.sample, has-thumb: true, width: 160, focused: true, duration-text: "4.0 s" }; }
+            ClipView { width: 160px; height: 100px; item: { sharpness: -1, index: 0, id: "a", title: "IMG_4021.jpg", thumb: root.sample, has-thumb: true, width: 160, duration-text: "4.0 s" }; }
+            ClipView { width: 160px; height: 100px; item: { sharpness: -1, index: 1, id: "b", title: "IMG_4022.jpg", thumb: root.sample, has-thumb: true, width: 160, overlap: 40, selected: true, transition: 1, duration-text: "4.0 s" }; }
+            ClipView { width: 220px; height: 100px; item: { sharpness: -1, index: 2, id: "c", title: "Clip 2.mov", thumb: root.sample, has-thumb: true, width: 220, is-video: true, duration-text: "0:06" }; }
+            ClipView { width: 220px; height: 100px; item: { sharpness: -1, index: 3, id: "d", title: "Clip 4.mov", thumb: root.sample, has-thumb: true, width: 220, is-video: true, muted: true, transition: 2, overlap: 30, duration-text: "0:06" }; }
+            ClipView { width: 120px; height: 100px; item: { sharpness: -1, index: 4, id: "e", title: "IMG_4099.jpg", width: 120, duration-text: "4.0 s" }; }
+            ClipView { width: 160px; height: 100px; show-focus: true; item: { sharpness: -1, index: 5, id: "f", title: "IMG_4100.jpg", thumb: root.sample, has-thumb: true, width: 160, selected: true, focused: true, duration-text: "4.0 s" }; }
+            ClipView { width: 160px; height: 100px; show-focus: true; item: { sharpness: -1, index: 6, id: "g", title: "IMG_4101.jpg", thumb: root.sample, has-thumb: true, width: 160, focused: true, duration-text: "4.0 s" }; }
         }
         Row {
             title: "Timeline clips, M4: moving photo (no transition), moving photo with slide, video with wipe (movement overlay), selected moving photo with zoom, photo with a free transform (160 %, turned 12°; #27)";
-            ClipView { width: 160px; height: 100px; item: { index: 0, id: "f", title: "IMG_4101.jpg", thumb: root.sample, has-thumb: true, width: 160, moving: true, duration-text: "4.0 s" }; }
-            ClipView { width: 160px; height: 100px; item: { index: 1, id: "g", title: "IMG_4102.jpg", thumb: root.sample, has-thumb: true, width: 160, overlap: 40, transition: 4, moving: true, duration-text: "4.0 s" }; }
-            ClipView { width: 220px; height: 100px; item: { index: 2, id: "h", title: "Clip 6.mov", thumb: root.sample, has-thumb: true, width: 220, is-video: true, overlap: 30, transition: 8, duration-text: "0:06" }; }
-            ClipView { width: 160px; height: 100px; item: { index: 3, id: "i", title: "IMG_4104.jpg", thumb: root.sample, has-thumb: true, width: 160, overlap: 40, transition: 12, moving: true, selected: true, duration-text: "4.0 s" }; }
-            ClipView { width: 160px; height: 100px; item: { index: 4, id: "j", title: "IMG_4105.jpg", thumb: root.sample, has-thumb: true, width: 160, duration-text: "4.0 s", crop: { x: -0.3, y: -0.485, width: 1.6, height: 1.97, clip-x: 0, clip-y: 0, clip-width: 320, clip-height: 180, angle: 12.0 } }; }
+            ClipView { width: 160px; height: 100px; item: { sharpness: -1, index: 0, id: "f", title: "IMG_4101.jpg", thumb: root.sample, has-thumb: true, width: 160, moving: true, duration-text: "4.0 s" }; }
+            ClipView { width: 160px; height: 100px; item: { sharpness: -1, index: 1, id: "g", title: "IMG_4102.jpg", thumb: root.sample, has-thumb: true, width: 160, overlap: 40, transition: 4, moving: true, duration-text: "4.0 s" }; }
+            ClipView { width: 220px; height: 100px; item: { sharpness: -1, index: 2, id: "h", title: "Clip 6.mov", thumb: root.sample, has-thumb: true, width: 220, is-video: true, overlap: 30, transition: 8, duration-text: "0:06" }; }
+            ClipView { width: 160px; height: 100px; item: { sharpness: -1, index: 3, id: "i", title: "IMG_4104.jpg", thumb: root.sample, has-thumb: true, width: 160, overlap: 40, transition: 12, moving: true, selected: true, duration-text: "4.0 s" }; }
+            ClipView { width: 160px; height: 100px; item: { sharpness: -1, index: 4, id: "j", title: "IMG_4105.jpg", thumb: root.sample, has-thumb: true, width: 160, duration-text: "4.0 s", crop: { x: -0.3, y: -0.485, width: 1.6, height: 1.97, clip-x: 0, clip-y: 0, clip-width: 320, clip-height: 180, angle: 12.0 } }; }
         }
         Row {
             title: "Timeline clips, M5: colour card (blue), colour card (white, selected with dissolve)";
-            ClipView { width: 160px; height: 100px; item: { index: 0, id: "t1", is-title: true, title-bg: Theme.title-bg-blue, width: 160, duration-text: "0:04" }; }
-            ClipView { width: 160px; height: 100px; item: { index: 1, id: "t2", is-title: true, title-bg: Theme.title-bg-white, selected: true, width: 160, overlap: 40, transition: 1, duration-text: "0:04" }; }
+            ClipView { width: 160px; height: 100px; item: { sharpness: -1, index: 0, id: "t1", is-title: true, title-bg: Theme.title-bg-blue, width: 160, duration-text: "0:04" }; }
+            ClipView { width: 160px; height: 100px; item: { sharpness: -1, index: 1, id: "t2", is-title: true, title-bg: Theme.title-bg-white, selected: true, width: 160, overlap: 40, transition: 1, duration-text: "0:04" }; }
+        }
+        Row {
+            title: "Timeline clips, sharpness (#30): sharp, slightly blurry, too blurry, moving photo with a badge on each side, selected too blurry";
+            ClipView { width: 160px; height: 100px; item: { sharpness: 0, sharpness-score: 82, index: 0, id: "s1", title: "IMG_5001.jpg", thumb: root.sample, has-thumb: true, width: 160, duration-text: "4.0 s" }; }
+            ClipView { width: 160px; height: 100px; item: { sharpness: 1, sharpness-score: 41, index: 1, id: "s2", title: "IMG_5002.jpg", thumb: root.sample, has-thumb: true, width: 160, duration-text: "4.0 s" }; }
+            ClipView { width: 160px; height: 100px; item: { sharpness: 2, sharpness-score: 18, index: 2, id: "s3", title: "IMG_5003.jpg", thumb: root.sample, has-thumb: true, width: 160, duration-text: "4.0 s" }; }
+            ClipView { width: 160px; height: 100px; item: { sharpness: 1, sharpness-score: 38, index: 3, id: "s4", title: "IMG_5004.jpg", thumb: root.sample, has-thumb: true, width: 160, moving: true, duration-text: "4.0 s" }; }
+            ClipView { width: 160px; height: 100px; item: { sharpness: 2, sharpness-score: 12, index: 4, id: "s5", title: "IMG_5005.jpg", thumb: root.sample, has-thumb: true, width: 160, selected: true, duration-text: "4.0 s" }; }
         }
         Row {
             title: "FontPicker closed, and open with its inline list (each family in its own font, first row highlighted); IconChoiceGroup alignment: left / centre (selected) / right, disabled";

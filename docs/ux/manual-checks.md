@@ -711,3 +711,12 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 - [ ] Alt/Option + wheel or trackpad over the monitor zooms out and in (10-100 %); a plain wheel does nothing.
 - [ ] Select a photo, Transform, zoom it to 300 %, set the monitor to 25 %: every corner, edge handle and the rotate knob is visible and can be dragged; the hit areas stay as large on screen as at 100 %.
 - [ ] Entering and leaving Transform, dragging, playing and opening another project never change the zoom; "Fit" returns to 100 %; a restarted app starts at Fit.
+
+### Timeline sharpness (#30)
+
+- [ ] Put a sharp photo, a blurry one and a small (about 300 px) photo on the timeline: a moment later the cards show a green, yellow or red badge at the top right; the small photo is red because it is enlarged to the frame; hover shows "Too blurry – sharpness 18" style text. Videos and colour cards show none.
+- [ ] Open the crop area of a photo and pick a blurry detail: its card's badge changes colour after a moment without restarting. Zoom the clip (transform mode) far in: the badge turns yellow or red; zoom back: it returns.
+- [ ] A photo with Ken Burns zoom-in is judged on the zoomed end.
+- [ ] A collage card shows the worst of its photo cells; after cell framing (zoom) of one cell the badge may change; a video cell is ignored.
+- [ ] While scoring runs the cards simply show no badge (no spinner, no flicker); the editor stays responsive with hundreds of photos.
+- [ ] The badges judge against the project's reference size (1080p until an export remembers another resolution).

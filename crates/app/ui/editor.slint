@@ -11,7 +11,7 @@ import { Shell } from "shell.slint";
 import { LibraryState } from "library.slint";
 import { Theme, Icons } from "theme.slint";
 import { TransformOverlay, TransformView, TransformPoint } from "transform_overlay.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, ThumbCrop, TimelineScrollBar, ZoomControl } from "components.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, SharpnessBadge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, ThumbCrop, TimelineScrollBar, ZoomControl } from "components.slint";
 
 export { CollageCellView, CollageLayoutView, ThumbCrop, TransformView, TransformPoint }
 
@@ -58,6 +58,10 @@ export struct TimelineClip {
     collage-bg: color,
     /// Section of the thumbnail a single clip shows (#12); default = cover.
     crop: ThumbCrop,
+    /// Sharpness of the part the video shows (#30): -1 none (not scored yet
+    /// or not a photo), 0 sharp, 1 slightly blurry, 2 too blurry.
+    sharpness: int,
+    sharpness-score: int,
 }
 
 /// One text on the text lane (strip x scale).
@@ -646,6 +650,14 @@ export component ClipView inherits Rectangle {
         y: Theme.space-s;
         icon: Icons.speaker-mute;
         label: @tr("Muted");
+    }
+    // Sharpness of what the video shows of the photo (#30), at the right of
+    // the picture area so it never meets the left-hand badges.
+    if root.item.sharpness >= 0 : SharpnessBadge {
+        level: root.item.sharpness;
+        score: root.item.sharpness-score;
+        x: parent.width - self.width - Theme.space-s;
+        y: Theme.space-s;
     }
     // Trim handles: drag the edges to trim a video or change a photo's length.
     // Shown on hover so the affordance is discoverable without clutter.

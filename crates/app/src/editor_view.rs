@@ -3,6 +3,7 @@
 
 mod collage;
 pub(crate) mod monitor;
+pub(crate) mod sharpness;
 mod thumb;
 pub(crate) mod transform_edit;
 

@@ -42,6 +42,7 @@ mod gestures;
 mod library_sync;
 mod music_titles;
 mod preview;
+mod sharpness;
 mod snapping;
 mod texts;
 mod transform;
@@ -183,6 +184,8 @@ struct Inner {
     text_measure: std::cell::OnceCell<clipforge_render::text::TextRenderer>,
     /// The text block gallery in the library pane (#16).
     gallery: gallery::Gallery,
+    /// Timeline sharpness scores and their jobs (#30).
+    sharp: sharpness::Sharpness,
 }
 
 impl EditorController {
@@ -364,6 +367,7 @@ impl EditorController {
             text_focus: None,
             text_measure: std::cell::OnceCell::new(),
             gallery: gallery::Gallery::new(window),
+            sharp: sharpness::Sharpness::new(),
         }));
         gallery::wire(&inner, window);
 
@@ -1757,6 +1761,9 @@ impl Inner {
     fn tick(&mut self) {
         let now = Instant::now();
         self.gallery_tick(now);
+        if self.pick_up_sharpness() {
+            self.sync_timeline();
+        }
         if self.playing {
             let elapsed = now - self.last_tick;
             self.last_tick = now;
@@ -1864,6 +1871,7 @@ impl Inner {
 
     fn sync_timeline(&mut self) {
         self.drop_transform_mode_without_target();
+        self.score_timeline(self.project.reference_frame(), Priority::Background);
         let boxes = self.display_boxes();
         let clips = self.display_clips().into_owned();
         let overlays = self.display_overlays(&clips, &boxes);
@@ -1923,6 +1931,7 @@ impl Inner {
             .zip(crops)
             .enumerate()
         {
+            let sharp = crate::library_view::sharpness_cell(self.clip_sharpness(clip.id));
             rows.push(TimelineClip {
                 index: i32::try_from(i).unwrap_or(0),
                 id: SharedString::from(clip.id.to_string()),
@@ -1957,6 +1966,8 @@ impl Inner {
                 cells: ModelRc::new(VecModel::from(cells)),
                 collage_bg: collage::collage_bg(clip),
                 crop,
+                sharpness: sharp.0,
+                sharpness_score: sharp.1,
             });
         }
         // Reuse the model in place to avoid flicker.
