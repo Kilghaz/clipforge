@@ -714,7 +714,7 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 
 ### Timeline sharpness (#30)
 
-- [ ] Put a sharp photo, a blurry one and a small (about 300 px) photo on the timeline: a moment later the cards show a green, yellow or red badge at the top right; the small photo is red because it is enlarged to the frame; hover shows "Too blurry – sharpness 18" style text. Videos and colour cards show none.
+- [ ] Put a sharp photo, a blurry one and a small (about 300 px) photo on the timeline: a moment later the cards show a green, yellow or red badge at the top left (after the Ken Burns badge); the small photo is red because it is enlarged to the frame; hover shows "Too blurry – sharpness 18" style text. Videos and colour cards show none.
 - [ ] Open the crop area of a photo and pick a blurry detail: its card's badge changes colour after a moment without restarting. Zoom the clip (transform mode) far in: the badge turns yellow or red; zoom back: it returns.
 - [ ] A photo with Ken Burns zoom-in is judged on the zoomed end.
 - [ ] A collage card shows the worst of its photo cells; after cell framing (zoom) of one cell the badge may change; a video cell is ignored.
