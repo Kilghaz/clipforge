@@ -4,7 +4,8 @@
 
 use std::time::Duration;
 
-use clipforge_core::{FrameRate, Project, Resolution};
+use clipforge_core::{ClipId, FrameRate, Project, Resolution};
+use clipforge_media::sharpness::Level;
 use clipforge_export::{Advanced, Codec, Container, EncodePlan, ExportOptions, Quality};
 
 /// Frame rates offered under Advanced, after "Project".
@@ -72,6 +73,48 @@ pub(crate) fn options(state: &DialogState) -> ExportOptions {
             },
         },
     }
+}
+
+/// A photo or collage on the timeline that looks soft at the export size.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct BlurryClip {
+    pub clip: ClipId,
+    pub name: String,
+    pub level: Level,
+    pub score: u8,
+}
+
+/// The yellow and red photo clips and collages in timeline order (#30).
+/// `score` gives the clip's sharpness at the export size; `None` (not scored,
+/// cannot be judged, no photo) leaves a clip out. A collage is named
+/// `collage_name` and counts with its worst cell.
+#[must_use]
+pub(crate) fn blurry_clips(
+    project: &Project,
+    score: impl Fn(ClipId) -> Option<u8>,
+    collage_name: &str,
+) -> Vec<BlurryClip> {
+    project
+        .clips
+        .iter()
+        .filter_map(|clip| {
+            let name = if clip.is_photo() {
+                project.media_ref(clip.media)?.name.clone()
+            } else if clip.as_collage().is_some() {
+                collage_name.to_owned()
+            } else {
+                return None;
+            };
+            let score = score(clip.id)?;
+            let level = Level::of(score);
+            level.is_blurry().then_some(BlurryClip {
+                clip: clip.id,
+                name,
+                level,
+                score,
+            })
+        })
+        .collect()
 }
 
 /// Whether the HDR switch can be turned on, and if not, why.
@@ -221,6 +264,77 @@ mod tests {
         );
         p.clips.push(Clip::video(id, Ticks::from_seconds(seconds)));
         p
+    }
+
+    fn photo_project(names: &[&str]) -> (Project, Vec<ClipId>) {
+        let mut p = Project::new();
+        let mut ids = Vec::new();
+        for n in names {
+            let id = MediaId::new();
+            p.media.insert(
+                id,
+                MediaRef {
+                    pixel_size: Some((4000, 3000)),
+                    name: (*n).into(),
+                    ..MediaRef::new(id, RefKind::Photo, format!("/{n}.jpg"))
+                },
+            );
+            let c = Clip::photo(id, Ticks::from_seconds(3));
+            ids.push(c.id);
+            p.clips.push(c);
+        }
+        (p, ids)
+    }
+
+    #[test]
+    fn blurry_clips_lists_only_yellow_and_red_in_timeline_order() {
+        let (p, ids) = photo_project(&["a", "b", "c", "d"]);
+        let scores = [90u8, 41, 10, 55];
+        let got = blurry_clips(
+            &p,
+            |id| ids.iter().position(|&i| i == id).map(|k| scores[k]),
+            "Collage",
+        );
+        let summary: Vec<_> = got.iter().map(|b| (b.name.as_str(), b.level, b.score)).collect();
+        assert_eq!(
+            summary,
+            [("b", Level::SlightlyBlurry, 41), ("c", Level::TooBlurry, 10)]
+        );
+        assert_eq!(got[0].clip, ids[1]);
+    }
+
+    #[test]
+    fn blurry_clips_leaves_out_unscored_clips() {
+        let (p, ids) = photo_project(&["a", "b"]);
+        let got = blurry_clips(&p, |id| (id == ids[1]).then_some(5), "Collage");
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].name, "b");
+    }
+
+    #[test]
+    fn blurry_clips_names_a_collage_and_skips_other_clips() {
+        let (mut p, ids) = photo_project(&["a", "b"]);
+        let collage = clipforge_core::Collage {
+            layout: clipforge_core::CollageLayout::TwoSideBySide,
+            slots: vec![p.clips[0].media, p.clips[1].media],
+            background: Default::default(),
+            spacing: Default::default(),
+            framing: Vec::new(),
+        };
+        let clip = Clip::collage(collage, Ticks::from_seconds(3));
+        let cid = clip.id;
+        p.clips.push(clip);
+        let title = Clip::title(
+            clipforge_core::project::TitleBackground::Black,
+            Ticks::from_seconds(2),
+        );
+        let tid = title.id;
+        p.clips.push(title);
+        let got = blurry_clips(&p, |id| if id == ids[0] { Some(90) } else { Some(20) }, "Collage");
+        let names: Vec<_> = got.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, ["b", "Collage"]);
+        assert_eq!(got[1].clip, cid);
+        assert!(got.iter().all(|b| b.clip != tid));
     }
 
     #[test]
