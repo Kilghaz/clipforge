@@ -93,12 +93,18 @@ pub(crate) fn cleaned_names_in_projects(
     Some(found)
 }
 
+/// How far a file's modification time may lag behind the clock.
+const CLOCK_SLACK: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Deletes the `*.png` files in `dir` that `known` (file names) does not
 /// name and that are older than `started`: nothing written during this
 /// session (a save whose library entry is not there yet, a copy only undo
 /// refers to) is touched. A file without a modification time stays. Other
-/// files are not ours and stay.
+/// files are not ours and stay. File times can trail the clock (Windows
+/// stamps from a coarser time source), so only files older than `started`
+/// minus [`CLOCK_SLACK`] count as old.
 pub(crate) fn sweep_cleaned_folder(dir: &Path, known: &HashSet<OsString>, started: SystemTime) {
+    let started = started.checked_sub(CLOCK_SLACK).unwrap_or(started);
     sweep_unknown(dir, &|p| {
         if p.extension().and_then(|e| e.to_str()) != Some("png") {
             return true;
@@ -164,6 +170,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let started = SystemTime::now() - std::time::Duration::from_secs(60);
         let fresh = track(dir.path(), "new.png");
+        sweep_cleaned_folder(dir.path(), &names(&[]), started);
+        assert!(fresh.exists());
+    }
+
+    #[test]
+    fn cleaned_sweep_keeps_files_stamped_just_before_it_started() {
+        // Windows may stamp a file written right after `started` with a
+        // slightly earlier time.
+        let dir = tempfile::tempdir().unwrap();
+        let started = SystemTime::now();
+        let fresh = track(dir.path(), "new.png");
+        std::fs::File::options()
+            .write(true)
+            .open(&fresh)
+            .unwrap()
+            .set_modified(started - std::time::Duration::from_secs(1))
+            .unwrap();
         sweep_cleaned_folder(dir.path(), &names(&[]), started);
         assert!(fresh.exists());
     }
