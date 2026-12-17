@@ -10,7 +10,7 @@
 #![allow(dead_code)]
 
 use clipforge_core::project::Quarter;
-use clipforge_retouch::{Mask, Picture};
+use clipforge_retouch::Mask;
 
 /// One brush stroke.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,9 +44,6 @@ pub(crate) const BRUSH_MIN: f32 = 0.005;
 pub(crate) const BRUSH_MAX: f32 = 0.2;
 pub(crate) const BRUSH_DEFAULT: f32 = 0.03;
 
-/// Overlay tint (the accent blue), mixed in at 50 %.
-const ACCENT: [u8; 3] = [0x2f, 0x8c, 0xff];
-
 #[derive(Clone, Debug)]
 pub(crate) struct Session {
     pub(crate) phase: Phase,
@@ -76,23 +73,28 @@ impl Session {
     }
 
     pub(crate) fn begin_stroke(&mut self, x: f32, y: f32) {
-        if !self.brushing() {
+        if !self.brushing() || !(x.is_finite() && y.is_finite()) {
             return;
         }
         self.strokes.push(Stroke {
             radius: self.brush,
-            points: vec![(x, y)],
+            points: vec![clamp_point(x, y)],
         });
         self.drawing = true;
     }
 
     pub(crate) fn extend_stroke(&mut self, x: f32, y: f32) {
-        if !self.brushing() || !self.drawing {
+        if !self.brushing() || !self.drawing || !(x.is_finite() && y.is_finite()) {
             return;
         }
         if let Some(s) = self.strokes.last_mut() {
-            s.points.push((x, y));
+            s.points.push(clamp_point(x, y));
         }
+    }
+
+    /// The strokes of the current pass.
+    pub(crate) fn strokes(&self) -> &[Stroke] {
+        &self.strokes
     }
 
     pub(crate) fn end_stroke(&mut self) {
@@ -129,7 +131,9 @@ impl Session {
     }
 
     pub(crate) fn progress(&mut self, f: f32) {
-        if let Phase::Running { progress } = &mut self.phase {
+        if let Phase::Running { progress } = &mut self.phase
+            && f.is_finite()
+        {
             *progress = f.clamp(0.0, 1.0);
         }
     }
@@ -146,8 +150,18 @@ impl Session {
         };
     }
 
+    /// Starts saving the kept passes. Only with at least one kept pass; an
+    /// unkept preview is discarded.
     pub(crate) fn saving(&mut self) {
-        self.phase = Phase::Saving;
+        if self.has_changes()
+            && matches!(
+                self.phase,
+                Phase::Brushing | Phase::Preview | Phase::Failed(_)
+            )
+        {
+            self.drawing = false;
+            self.phase = Phase::Saving;
+        }
     }
 
     pub(crate) fn save_failed(&mut self, k: FailKind) {
@@ -193,8 +207,16 @@ fn to_stored(turn: Quarter, (u, v): (f32, f32)) -> (f32, f32) {
     }
 }
 
+/// Keeps input points near the picture; the brush may reach in from outside.
+fn clamp_point(x: f32, y: f32) -> (f32, f32) {
+    let c = |v: f32| v.clamp(-BRUSH_MAX, 1.0 + BRUSH_MAX);
+    (c(x), c(y))
+}
+
 /// Calls `dab(cx, cy)` (pixel coordinates) for round dabs every `radius / 2`
-/// along each segment of the stroke; `map` converts a point to pixels.
+/// of path length (the distance carries across segments, so dense pointer
+/// events do not multiply the work), at the first point and at the last.
+/// `map` converts a point to pixels.
 fn for_each_dab(
     stroke: &Stroke,
     radius_px: f32,
@@ -203,22 +225,33 @@ fn for_each_dab(
 ) {
     let step = (radius_px / 2.0).max(0.5);
     let mut prev: Option<(f32, f32)> = None;
+    // Distance to walk before the next dab.
+    let mut next_in = 0.0_f32;
+    // Whether the last dab sits on the last point seen.
+    let mut at_last = false;
     for &p in &stroke.points {
         let (x, y) = map(p);
-        match prev {
-            None => dab(x, y),
-            Some((px, py)) => {
-                let len = ((x - px).powi(2) + (y - py).powi(2)).sqrt();
-                let n = (len / step).ceil().max(1.0);
-                let mut i = 1.0;
-                while i <= n {
-                    let t = i / n;
-                    dab(px + (x - px) * t, py + (y - py) * t);
-                    i += 1.0;
-                }
-            }
+        let Some((px, py)) = prev else {
+            dab(x, y);
+            prev = Some((x, y));
+            next_in = step;
+            at_last = true;
+            continue;
+        };
+        let len = ((x - px).powi(2) + (y - py).powi(2)).sqrt();
+        let mut d = next_in;
+        at_last = false;
+        while d <= len {
+            let t = d / len;
+            dab(px + (x - px) * t, py + (y - py) * t);
+            at_last = d >= len;
+            d += step;
         }
+        next_in = d - len;
         prev = Some((x, y));
+    }
+    if let (Some((x, y)), false) = (prev, at_last) {
+        dab(x, y);
     }
 }
 
@@ -265,30 +298,11 @@ pub(crate) fn rasterise(strokes: &[Stroke], turn: Quarter, width: u32, height: u
     }
 }
 
-/// `picture` (shown orientation) with the strokes tinted (accent, 50 %).
-pub(crate) fn overlay(picture: &Picture, strokes: &[Stroke]) -> Picture {
-    let (w, h) = (picture.width, picture.height);
-    let long = w.max(h) as f32;
-    let mut out = picture.clone();
-    let mut covered = vec![false; w as usize * h as usize];
-    for s in strokes {
-        let r = s.radius * long;
-        let map = |(u, v): (f32, f32)| (u * w as f32, v * h as f32);
-        for_each_dab(s, r, map, |cx, cy| {
-            fill_dab(cx, cy, r, w, h, |x, y| {
-                covered[y as usize * w as usize + x as usize] = true;
-            });
-        });
-    }
-    for (i, c) in covered.iter().enumerate() {
-        if *c {
-            let px = &mut out.rgba[i * 4..i * 4 + 3];
-            for (d, a) in px.iter_mut().zip(ACCENT) {
-                *d = ((u16::from(*d) + u16::from(a)) / 2) as u8;
-            }
-        }
-    }
-    out
+/// Stroke mask for the canvas overlay, in the SHOWN orientation (no turn
+/// undone): 255 under the strokes, 0 elsewhere, `width` x `height` being the
+/// shown picture (or a thumbnail of it). The window tints it with the accent.
+pub(crate) fn overlay_mask(strokes: &[Stroke], width: u32, height: u32) -> Mask {
+    rasterise(strokes, Quarter::None, width, height)
 }
 
 #[cfg(test)]
@@ -359,13 +373,138 @@ mod tests {
         assert_eq!(s.strokes.len(), 1);
     }
 
+    fn kept_one() -> Session {
+        let mut s = session_with_stroke();
+        s.start();
+        s.finished(Ok(()));
+        s.keep();
+        s
+    }
+
     #[test]
     fn saving_and_save_failure() {
-        let mut s = session_with_stroke();
+        let mut s = kept_one();
         s.saving();
         assert_eq!(s.phase, Phase::Saving);
         s.save_failed(FailKind::Save);
         assert_eq!(s.phase, Phase::Failed(FailKind::Save));
+        // A retry after the failure is allowed.
+        s.saving();
+        assert_eq!(s.phase, Phase::Saving);
+        // Not twice.
+        s.progress(0.5);
+        s.saving();
+        assert_eq!(s.phase, Phase::Saving);
+    }
+
+    #[test]
+    fn saving_needs_a_kept_pass_and_no_running_job() {
+        let mut s = session_with_stroke();
+        s.saving();
+        assert_eq!(s.phase, Phase::Brushing);
+        s.start();
+        s.finished(Ok(()));
+        s.saving();
+        assert_eq!(s.phase, Phase::Preview);
+        let mut s = kept_one();
+        s.begin_stroke(0.2, 0.2);
+        s.start();
+        s.saving();
+        assert!(matches!(s.phase, Phase::Running { .. }));
+    }
+
+    #[test]
+    fn wrong_phase_calls_do_nothing() {
+        let mut s = session_with_stroke();
+        s.keep();
+        s.try_again();
+        s.dismiss_failure();
+        s.save_failed(FailKind::Save);
+        s.finished(Ok(()));
+        s.progress(0.5);
+        assert_eq!(s.phase, Phase::Brushing);
+        assert_eq!(s.kept, 0);
+        s.start();
+        s.begin_stroke(0.3, 0.3);
+        s.extend_stroke(0.4, 0.4);
+        s.undo_stroke();
+        s.clear_strokes();
+        s.start();
+        s.keep();
+        assert!(matches!(s.phase, Phase::Running { .. }));
+        assert_eq!(s.strokes.len(), 1);
+        assert_eq!(s.strokes[0].points.len(), 2);
+    }
+
+    #[test]
+    fn extend_needs_an_open_stroke() {
+        let mut s = Session::new(Quarter::None);
+        s.extend_stroke(0.5, 0.5);
+        assert!(s.strokes.is_empty());
+        s.begin_stroke(0.1, 0.1);
+        s.end_stroke();
+        s.extend_stroke(0.5, 0.5);
+        assert_eq!(s.strokes[0].points.len(), 1);
+    }
+
+    #[test]
+    fn two_keeps_count_two() {
+        let mut s = kept_one();
+        s.begin_stroke(0.4, 0.4);
+        s.end_stroke();
+        s.start();
+        s.finished(Ok(()));
+        s.keep();
+        assert_eq!(s.kept, 2);
+    }
+
+    #[test]
+    fn progress_is_clamped_and_ignores_non_finite() {
+        let mut s = session_with_stroke();
+        s.start();
+        s.progress(7.0);
+        assert_eq!(s.phase, Phase::Running { progress: 1.0 });
+        s.progress(-1.0);
+        assert_eq!(s.phase, Phase::Running { progress: 0.0 });
+        s.progress(0.4);
+        s.progress(f32::NAN);
+        s.progress(f32::INFINITY);
+        assert_eq!(s.phase, Phase::Running { progress: 0.4 });
+    }
+
+    #[test]
+    fn input_points_are_clamped_near_the_picture() {
+        let mut s = Session::new(Quarter::None);
+        s.begin_stroke(-5.0, 9.0);
+        s.extend_stroke(f32::NAN, 0.5);
+        assert_eq!(s.strokes[0].points, vec![(-BRUSH_MAX, 1.0 + BRUSH_MAX)]);
+        assert_eq!(s.strokes().len(), 1);
+    }
+
+    #[test]
+    fn dabs_are_spaced_by_path_length_not_by_events() {
+        // 1000 points 0.5 px apart: 500 px long, radius 20 px => step 10 px.
+        let stroke = Stroke {
+            radius: 0.02,
+            points: (0..1000).map(|i| (i as f32 * 0.5 / 1000.0, 0.5)).collect(),
+        };
+        let mut n = 0;
+        for_each_dab(&stroke, 20.0, |(x, y)| (x * 1000.0, y), |_, _| n += 1);
+        assert!((49..=52).contains(&n), "{n}");
+    }
+
+    #[test]
+    fn dabs_include_first_and_last_point() {
+        let stroke = Stroke {
+            radius: 0.02,
+            points: vec![(0.0, 0.0), (0.3, 0.0), (0.35, 0.0)],
+        };
+        let mut v = Vec::new();
+        for_each_dab(&stroke, 20.0, |(x, y)| (x * 100.0, y), |x, _| v.push(x));
+        assert_eq!(v.first(), Some(&0.0));
+        assert!((v.last().copied().unwrap_or(0.0) - 35.0).abs() < 1e-3);
+        // Consecutive dabs are never further apart than the step.
+        assert!(v.windows(2).all(|w| w[1] - w[0] <= 10.0 + 1e-3));
     }
 
     #[test]
@@ -437,17 +576,42 @@ mod tests {
 
     #[test]
     fn rasterise_undoes_the_library_turn() {
-        // Shown (0.25, 0.5) after Cw90 is stored (0.5, 0.75), i.e. pixel
-        // (500, 600) of 1000 x 800.
-        let m = rasterise(&[dab(0.25, 0.5, 0.02)], Quarter::Cw90, 1000, 800);
-        assert_eq!(m.data[600 * 1000 + 500], 255);
-        assert_eq!(m.data[400 * 1000 + 250], 0);
-        // Cw180: stored (0.75, 0.5).
-        let m = rasterise(&[dab(0.25, 0.5, 0.02)], Quarter::Cw180, 1000, 800);
-        assert_eq!(m.data[400 * 1000 + 750], 255);
-        // Cw270: stored (0.5, 0.25).
-        let m = rasterise(&[dab(0.25, 0.5, 0.02)], Quarter::Cw270, 1000, 800);
-        assert_eq!(m.data[200 * 1000 + 500], 255);
+        // Shown (0.2, 0.3) on a 1000 x 800 stored picture.
+        let cases = [
+            (Quarter::None, (200, 240)),
+            (Quarter::Cw90, (300, 640)),
+            (Quarter::Cw180, (800, 560)),
+            (Quarter::Cw270, (700, 160)),
+        ];
+        for (turn, (cx, cy)) in cases {
+            let m = rasterise(&[dab(0.2, 0.3, 0.02)], turn, 1000, 800);
+            assert_eq!(m.data[cy * 1000 + cx], 255, "{turn:?}");
+            // Round: the extent is the same in x and y (r = 20 px).
+            let cols: Vec<usize> = (0..1000).filter(|x| m.data[cy * 1000 + x] != 0).collect();
+            let rows: Vec<usize> = (0..800).filter(|y| m.data[y * 1000 + cx] != 0).collect();
+            let (c0, c1) = (cols[0], cols[cols.len() - 1]);
+            let (r0, r1) = (rows[0], rows[rows.len() - 1]);
+            assert!(c1 - c0 >= 38 && c1 - c0 <= 41, "{turn:?} {c0}..{c1}");
+            assert!(r1 - r0 >= 38 && r1 - r0 <= 41, "{turn:?} {r0}..{r1}");
+            let expected = std::f64::consts::PI * 400.0;
+            assert!((count(&m) as f64 - expected).abs() / expected < 0.05);
+        }
+    }
+
+    #[test]
+    fn rasterise_has_no_gap_near_the_brush_edge() {
+        let s = Stroke {
+            radius: 0.02,
+            points: vec![(0.1, 0.5), (0.9, 0.5)],
+        };
+        let m = rasterise(&[s], Quarter::None, 1000, 800);
+        // r = 20 px: rows up to 18 px off the line are covered all along.
+        for dy in [-18_i32, 18] {
+            let row = (400 + dy) as usize;
+            for x in 100..900 {
+                assert_eq!(m.data[row * 1000 + x], 255, "gap at {x},{dy}");
+            }
+        }
     }
 
     #[test]
@@ -462,26 +626,11 @@ mod tests {
     }
 
     #[test]
-    fn overlay_tints_only_the_strokes() {
-        let pic = Picture {
-            width: 100,
-            height: 80,
-            rgba: vec![100; 100 * 80 * 4],
-        };
-        let out = overlay(&pic, &[dab(0.5, 0.5, 0.05)]);
-        let m = rasterise(&[dab(0.5, 0.5, 0.05)], Quarter::None, 100, 80);
-        let mut tinted = 0;
-        for i in 0..100 * 80 {
-            let px = &out.rgba[i * 4..i * 4 + 4];
-            if m.data[i] == 0 {
-                assert_eq!(px, &[100, 100, 100, 100]);
-            } else {
-                tinted += 1;
-                assert_eq!(u16::from(px[0]), (100 + u16::from(ACCENT[0])) / 2);
-                assert_eq!(u16::from(px[2]), (100 + u16::from(ACCENT[2])) / 2);
-                assert_eq!(px[3], 100);
-            }
-        }
-        assert!(tinted > 0);
+    fn overlay_mask_is_the_shown_orientation() {
+        let m = overlay_mask(&[dab(0.2, 0.3, 0.05)], 100, 80);
+        assert_eq!((m.width, m.height), (100, 80));
+        assert_eq!(m.data[24 * 100 + 20], 255);
+        assert_eq!(m.data[60 * 100 + 80], 0);
+        assert!(m.data.iter().all(|v| *v == 0 || *v == 255));
     }
 }
