@@ -328,6 +328,7 @@ fn main() -> Result<()> {
     editor_controller.connect_picture_menu(library_controller.picture_menu_handle());
     library_controller.connect_frame_aspect(editor_controller.frame_aspect_handle());
     editor_controller.connect_open_crop(library_controller.open_crop_handle());
+    editor_controller.connect_open_retouch(library_controller.open_retouch_handle());
     editor_controller.connect_fixes_restored(library_controller.fixes_restored_handle());
     library_controller.connect_collage(
         editor_controller.add_as_collage_handle(),

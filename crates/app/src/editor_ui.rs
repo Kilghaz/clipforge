@@ -179,6 +179,7 @@ struct Inner {
     picture_menu: Option<Rc<dyn Fn(MediaId)>>,
     /// Opens the crop area window for a photo (#26); set by the library.
     open_crop: Option<Rc<dyn Fn(MediaId)>>,
+    open_retouch: Option<Rc<dyn Fn(MediaId)>>,
     /// Told the photos whose crop area an undo or redo wrote back to the
     /// library (#26); set by the library.
     fixes_restored: Option<Rc<dyn Fn(Vec<MediaId>)>>,
@@ -336,6 +337,7 @@ impl EditorController {
             collage_shown: None,
             picture_menu: None,
             open_crop: None,
+            open_retouch: None,
             fixes_restored: None,
             menu_cell: None,
             clipboard: Vec::new(),
@@ -419,6 +421,8 @@ impl EditorController {
         on!(on_rotate_selected, |i| i.rotate_selected());
         on!(on_crop_menu_clip, |i| i.crop_menu_clip());
         on!(on_crop_selected_clip, |i| i.crop_selected_clip());
+        on!(on_retouch_menu_clip, |i| i.retouch_menu_clip());
+        on!(on_retouch_selected_clip, |i| i.retouch_selected_clip());
         on!(on_transform_typed, |i, f, t| i.transform_typed(f, &t));
         on!(on_reset_transform, |i| i.reset_transform());
         on!(on_set_transform_mode, |i, on| i.set_transform_mode(on));
@@ -835,6 +839,11 @@ impl EditorController {
     /// The library opens its crop area window for a photo (#26).
     pub(crate) fn connect_open_crop(&self, hook: Rc<dyn Fn(MediaId)>) {
         self.inner.borrow_mut().open_crop = Some(hook);
+    }
+
+    /// The library opens its remove objects window for a photo (#28).
+    pub(crate) fn connect_open_retouch(&self, hook: Rc<dyn Fn(MediaId)>) {
+        self.inner.borrow_mut().open_retouch = Some(hook);
     }
 
     /// The library learns which photos got their crop area back (#26).

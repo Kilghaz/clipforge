@@ -64,6 +64,24 @@ impl Inner {
         self.open_crop_for(id);
     }
 
+    /// Clip menu "Remove objects…": the clicked clip, whatever is selected.
+    pub(super) fn retouch_menu_clip(&self) {
+        let Some(w) = self.state() else { return };
+        let index = w.global::<EditorState>().get_menu_clip_index();
+        let Some(id) = usize::try_from(index).ok().and_then(|i| self.photo_of(i)) else {
+            return;
+        };
+        self.open_retouch_for(id);
+    }
+
+    /// Inspector "Remove objects…": the one selected photo clip.
+    pub(super) fn retouch_selected_clip(&self) {
+        let Some(id) = self.single_selected_photo() else {
+            return;
+        };
+        self.open_retouch_for(id);
+    }
+
     /// Menu state for the clip at `index` (the clicked one, not the
     /// selection): (single photo or video clip, and it is a photo).
     pub(super) fn menu_clip_crop(&self, index: i32) -> (bool, bool) {
@@ -85,10 +103,11 @@ impl Inner {
     pub(super) fn sync_framing(&self) {
         let Some(w) = self.state() else { return };
         let s = w.global::<EditorState>();
-        s.set_can_crop_single(
-            self.single_selected_photo()
-                .is_some_and(|id| self.in_library(id)),
-        );
+        let single = self
+            .single_selected_photo()
+            .is_some_and(|id| self.in_library(id));
+        s.set_can_crop_single(single);
+        s.set_can_retouch_single(single);
         let target = self.transform_target();
         s.set_transform_available(target.is_some());
         s.set_transform_mode(self.transform_mode && target.is_some());
@@ -383,6 +402,15 @@ impl Inner {
         self.library.catalogue().get(id).is_ok()
     }
 
+    fn open_retouch_for(&self, id: MediaId) {
+        if !self.in_library(id) {
+            return;
+        }
+        if let Some(open) = &self.open_retouch {
+            open(id);
+        }
+    }
+
     fn open_crop_for(&self, id: MediaId) {
         if !self.in_library(id) {
             return;
@@ -560,6 +588,48 @@ mod tests {
         i.selection.click(&clips, 1, false, false);
         i.crop_selected_clip();
         assert_eq!(*opened.borrow(), vec![ids[1]]);
+    }
+
+    #[test]
+    fn inspector_and_clip_menu_open_the_remove_objects_window() {
+        let e = env();
+        let (c, ids, _) = setup(
+            &e,
+            &[
+                "photo_landscape.jpg",
+                "photo_portrait.png",
+                "photo_square.tif",
+            ],
+        );
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let o = Rc::clone(&opened);
+        c.connect_open_retouch(Rc::new(move |id| o.borrow_mut().push(id)));
+        let mut i = c.inner.borrow_mut();
+        make_video(&mut i, 2);
+        let clips = i.project.clips.clone();
+        i.selection.clear();
+        i.sync_framing();
+        assert!(!state(&e).get_can_retouch_single(), "nothing selected");
+        i.retouch_selected_clip();
+        assert!(opened.borrow().is_empty());
+        i.selection.click(&clips, 1, false, false);
+        i.sync_framing();
+        assert!(state(&e).get_can_retouch_single(), "one photo");
+        i.retouch_selected_clip();
+        assert_eq!(*opened.borrow(), vec![ids[1]]);
+        i.selection.click(&clips, 0, false, true);
+        i.sync_framing();
+        assert!(!state(&e).get_can_retouch_single(), "two photos");
+        i.selection.click(&clips, 2, false, false);
+        i.sync_framing();
+        assert!(!state(&e).get_can_retouch_single(), "a video");
+        // The clip menu acts on the clicked clip, not the selection.
+        i.clip_context(0);
+        i.retouch_menu_clip();
+        assert_eq!(*opened.borrow(), vec![ids[1], ids[0]]);
+        i.clip_context(2);
+        i.retouch_menu_clip();
+        assert_eq!(opened.borrow().len(), 2, "a video clip does nothing");
     }
 
     #[test]

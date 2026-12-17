@@ -491,6 +491,11 @@ export global EditorState {
     /// #26: exactly one single photo clip is selected: the Framing section
     /// shows "Crop area…".
     in-out property <bool> can-crop-single;
+    /// Same for "Remove objects…" (#28).
+    in-out property <bool> can-retouch-single;
+    /// Opens the remove objects window for the clip under the menu / the one selected photo clip.
+    callback retouch-menu-clip();
+    callback retouch-selected-clip();
     /// Opens the crop area window for the clip under the menu.
     callback crop-menu-clip();
     /// Opens the crop area window for the one selected photo clip.
@@ -1562,6 +1567,11 @@ export component TimelineStrip inherits Rectangle {
                         enabled: EditorState.menu-clip-can-crop;
                         activated => { EditorState.crop-menu-clip(); }
                     }
+                    if EditorState.menu-clip-index >= 0 && EditorState.menu-clip-single-media : MenuItem {
+                        title: @tr("Remove objects…");
+                        enabled: EditorState.menu-clip-can-crop;
+                        activated => { EditorState.retouch-menu-clip(); }
+                    }
                     if EditorState.menu-clip-index >= 0 && EditorState.menu-cell >= 0 : MenuSeparator { }
                     // The picture under the pointer (#10): same items as the
                     // inspector's picture menu, acting on that picture only.
@@ -2248,6 +2258,7 @@ component Inspector inherits Rectangle {
                 }
                 ActionButton { text: @tr("Rotate 90°"); icon: Icons.arrow-rotate-clockwise; clicked => { EditorState.rotate-selected(); } }
                 if EditorState.can-crop-single : ActionButton { text: @tr("Crop area…"); clicked => { EditorState.crop-selected-clip(); } }
+                if EditorState.can-retouch-single : ActionButton { text: @tr("Remove objects…"); clicked => { EditorState.retouch-selected-clip(); } }
                 // #27 anchor: free transform controls go below this line.
                 if EditorState.transform-available : ActionButton {
                     text: EditorState.transform-mode ? @tr("Done") : @tr("Transform");
