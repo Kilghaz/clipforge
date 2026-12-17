@@ -369,6 +369,31 @@ mod tests {
     }
 
     #[test]
+    fn fit_to_music_ends_the_show_where_placed_and_trimmed_music_ends() {
+        let env = crate::test_support::env();
+        let c = env.editor();
+        let mut i = c.inner.borrow_mut();
+        setup(&mut i, &[10, 10]);
+        let mut music = i.project.music.clone();
+        // A gap from 10 s to 15 s, then 2..10 s of the second file.
+        music.songs[1].start = s(15);
+        music.songs[1].source_in = s(2);
+        i.apply(Command::SetMusic {
+            music,
+            media: vec![],
+        });
+        assert_eq!(clipforge_core::music::music_end(&i.project), s(23));
+        i.fit_to_music();
+        let total = clipforge_core::timeline::total_duration(&i.project.clips);
+        let off = if total > s(23) {
+            total - s(23)
+        } else {
+            s(23) - total
+        };
+        assert!(off < Ticks::from_millis(10), "the show lasts {total:?}");
+    }
+
+    #[test]
     fn split_cuts_the_song_under_the_playhead_in_one_undo_step() {
         let env = crate::test_support::env();
         let c = env.editor();
