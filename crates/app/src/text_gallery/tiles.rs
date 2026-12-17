@@ -141,7 +141,15 @@ impl TileWorker {
 
 impl Drop for TileWorker {
     fn drop(&mut self) {
-        self.shared.stop.store(true, Ordering::SeqCst);
+        // Set the flag under the queue lock: otherwise the notify can land
+        // between the worker's stop check and its `wait`, and the worker
+        // sleeps for ever while `join` waits for it (lost wake-up).
+        // The guard (or the poisoned one inside the error) is held until
+        // the end of this block.
+        {
+            let _queue = self.shared.queue.lock();
+            self.shared.stop.store(true, Ordering::SeqCst);
+        }
         self.shared.cv.notify_all();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
