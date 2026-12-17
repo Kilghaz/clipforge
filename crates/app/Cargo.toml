@@ -78,6 +78,9 @@ binaries = [{ path = "clipforge", main = true }]
 # Windows, which has no per-platform resources).
 resources = [
     { src = "../../target/ffmpeg-bundle/*", target = "ffmpeg" },
+    # Retouch model (ADR-0024): `cargo xtask model` fetches it. macOS puts it in
+    # Contents/Resources/models, Windows in <install>/models; model_path() finds both.
+    { src = "../../target/retouch-model/*", target = "models" },
     "../../target/THIRD_PARTY_LICENSES*.html",
     { src = "../../packaging/macos/en.lproj", target = "en.lproj" },
     { src = "../../packaging/macos/de.lproj", target = "de.lproj" },

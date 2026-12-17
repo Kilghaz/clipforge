@@ -63,6 +63,15 @@ On Windows, playing HEVC files in Photos / Media Player needs Microsoft's
 extension and links to the free edition (ClipForge's own decoding uses the
 bundled ffmpeg and does not need it).
 
+## Object removal model (Retouch)
+
+`migan.onnx` (MI-GAN, Picsart AI Research, MIT) is fetched by
+`cargo xtask model` at a pinned commit and SHA-256 from
+https://huggingface.co/andraniksargsyan/migan and is never committed. It is
+bundled into the packages under `models/` (macOS: `Contents/Resources/models`)
+together with `MI-GAN-LICENSE.txt`; its licence text is also in
+`THIRD_PARTY_LICENSES.html` (static section in `about.hbs`).
+
 ## Everything else
 
 MIT, Apache-2.0, BSD, ISC, Zlib, MPL-2.0, Unicode-3.0, CC0, Unlicense, BSL-1.0

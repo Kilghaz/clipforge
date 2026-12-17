@@ -70,6 +70,14 @@ jobs:
         run: ffprobe -version
       - name: Format
         run: cargo fmt --all --check
+      # Pinned SHA-256, never committed; cached by the pin so CI downloads it once.
+      - name: Cache the retouch model
+        uses: actions/cache@v4
+        with:
+          path: target/retouch-model
+          key: retouch-model-${{ hashFiles('xtask/src/model.rs') }}
+      - name: Fetch the retouch model
+        run: cargo run --quiet --profile ci -p xtask -- model
       # Tests first: they need full codegen of every dependency and that
       # build is what the cache keeps. Clippy afterwards only adds rmeta.
       - name: Tests
@@ -161,6 +169,14 @@ jobs:
       # Bundled into the package and opened from Help > Third-party licences.
       - name: Licence report
         run: cargo about generate about.hbs -o target/THIRD_PARTY_LICENSES.html
+      # Pinned SHA-256, never committed; cached by the pin so CI downloads it once.
+      - name: Cache the retouch model
+        uses: actions/cache@v4
+        with:
+          path: target/retouch-model
+          key: retouch-model-${{ hashFiles('xtask/src/model.rs') }}
+      - name: Fetch the retouch model
+        run: cargo run --quiet -p xtask -- model
       - name: Build release binary
         run: cargo build --release -p clipforge-app
       # The Windows installer bundles a pinned, checksum-verified ffmpeg.
@@ -169,6 +185,20 @@ jobs:
         run: cargo run --quiet -p xtask -- ffmpeg-bundle
       - name: Package
         run: cargo packager --release -p clipforge-app --formats ${{ matrix.formats }}
+      # A package without the model silently loses object removal: fail instead.
+      - name: Check the model is in the package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          found=$(find dist -path '*.app/Contents/Resources/models/migan.onnx' | head -n1)
+          if [ -z "$found" ]; then echo "::error::models/migan.onnx missing from the .app"; find dist -maxdepth 4; exit 1; fi
+          echo "found $found"
+      - name: Check the model is in the package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $found = Get-ChildItem dist -Recurse -Filter migan.onnx | Select-Object -First 1
+          if ($found) { Write-Host "found $($found.FullName)" }
+          else { Write-Host 'no staged copy in dist; the installer smoke test checks the install' }
       # Install silently and check what landed: the app and a working ffmpeg.
       - name: Installer smoke test (Windows)
         if: runner.os == 'Windows'
@@ -179,6 +209,7 @@ jobs:
           if (-not (Test-Path 'C:\cf-install\clipforge.exe')) { throw 'clipforge.exe not installed' }
           & 'C:\cf-install\ffmpeg\ffprobe.exe' -version
           if ($LASTEXITCODE -ne 0) { throw 'bundled ffprobe does not run' }
+          if (-not (Test-Path 'C:\cf-install\models\migan.onnx')) { throw 'models\migan.onnx not installed' }
           & 'C:\cf-install\ffmpeg\ffmpeg.exe' -hide_banner -encoders | Select-String -Pattern 'h264_mf|hevc_nvenc|hevc_qsv|hevc_amf|libx265'
           Get-ChildItem C:\cf-install -Recurse | Select-Object FullName, Length
       - uses: actions/upload-artifact@v4
