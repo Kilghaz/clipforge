@@ -668,6 +668,224 @@ mod tests {
         );
     }
 
+    /// Two-cell collage of `a` and `b` (white background) as the only clip.
+    fn framed_collage(
+        slots: [MediaId; 2],
+        framing: Vec<clipforge_core::collage::CellFraming>,
+        provider_media: Vec<MediaRef>,
+    ) -> Project {
+        use clipforge_core::{Collage, CollageLayout, CollageSpacing};
+        let collage = Collage {
+            layout: CollageLayout::TwoSideBySide,
+            slots: slots.to_vec(),
+            background: clipforge_core::project::TitleBackground::White,
+            spacing: CollageSpacing::Wide,
+            framing,
+        };
+        let mut p = Project::new();
+        Command::InsertClips {
+            entries: vec![(0, Clip::collage(collage, Ticks::from_seconds(2)))],
+            media: provider_media,
+        }
+        .apply(&mut p)
+        .unwrap();
+        p
+    }
+
+    fn cell_of(p: &Project, i: usize) -> clipforge_core::collage::CellRect {
+        let ClipSource::Collage { collage, .. } = &p.clips[0].source else {
+            unreachable!()
+        };
+        collage.rects(960.0, 540.0)[i]
+    }
+
+    fn render_preview(p: &Project, provider: &MapProvider) -> Frame {
+        Compositor::new().render(p, Ticks::SECOND, RenderQuality::Preview, provider)
+    }
+
+    /// 400x300 picture, a red 100x100 block in the top-left corner, else green.
+    fn marked() -> SourceImage {
+        let mut rgba = Vec::new();
+        for y in 0..300u32 {
+            for x in 0..400u32 {
+                rgba.extend_from_slice(if x < 100 && y < 100 {
+                    &[255, 0, 0, 255]
+                } else {
+                    &[0, 255, 0, 255]
+                });
+            }
+        }
+        SourceImage {
+            width: 400,
+            height: 300,
+            rgba: Arc::new(rgba),
+        }
+    }
+
+    #[test]
+    fn a_cell_turn_turns_the_picture_in_its_cell() {
+        use clipforge_core::collage::CellFraming;
+        let id = MediaId::new();
+        let mut provider = MapProvider::default();
+        provider.images.insert(id, marked());
+        let turned = CellFraming {
+            turn: Quarter::Cw90,
+            ..CellFraming::PLAIN
+        };
+        let p = framed_collage([id, id], vec![turned], vec![media_ref(id)]);
+        let f = render_preview(&p, &provider);
+        let (a, b) = (cell_of(&p, 0), cell_of(&p, 1));
+        // Cell 0 turned clockwise: the marked corner is at its top right.
+        let (tr_x, tr_y) = ((a.x + a.width - 6.0) as u32, (a.y + 6.0) as u32);
+        let (tl_x, tl_y) = ((a.x + 6.0) as u32, (a.y + 6.0) as u32);
+        assert_eq!(rgb(&f, tr_x, tr_y), [255, 0, 0], "marked corner top right");
+        assert_eq!(rgb(&f, tl_x, tl_y), [0, 255, 0], "top left is plain");
+        // Cell 1 is untouched: the marked corner stays top left.
+        assert_eq!(rgb(&f, (b.x + 6.0) as u32, (b.y + 6.0) as u32), [255, 0, 0]);
+    }
+
+    #[test]
+    fn a_zoomed_out_cell_shows_the_background_around_the_picture() {
+        use clipforge_core::collage::CellFraming;
+        let id = MediaId::new();
+        let mut provider = MapProvider::default();
+        provider
+            .images
+            .insert(id, SourceImage::solid(400, 300, [255, 0, 0]));
+        let framing = CellFraming {
+            transform: clipforge_core::Transform {
+                zoom: 5_000,
+                ..clipforge_core::Transform::IDENTITY
+            },
+            ..CellFraming::PLAIN
+        };
+        let p = framed_collage([id, id], vec![framing], vec![media_ref(id)]);
+        let f = render_preview(&p, &provider);
+        let c = cell_of(&p, 0);
+        let white = crate::title_rgb(clipforge_core::project::TitleBackground::White);
+        assert_eq!(
+            rgb(
+                &f,
+                (c.x + c.width / 2.0) as u32,
+                (c.y + c.height / 2.0) as u32
+            ),
+            [255, 0, 0]
+        );
+        assert_eq!(
+            rgb(&f, (c.x + 4.0) as u32, (c.y + c.height / 2.0) as u32),
+            white,
+            "left of the picture, inside the cell"
+        );
+        assert_eq!(
+            rgb(&f, (c.x + c.width / 2.0) as u32, (c.y + 4.0) as u32),
+            white,
+            "above the picture"
+        );
+    }
+
+    #[test]
+    fn a_zoomed_in_offset_cell_never_paints_outside_its_cell() {
+        use clipforge_core::collage::CellFraming;
+        let id = MediaId::new();
+        let mut provider = MapProvider::default();
+        provider
+            .images
+            .insert(id, SourceImage::solid(400, 300, [255, 0, 0]));
+        let framing = CellFraming {
+            transform: clipforge_core::Transform {
+                zoom: 20_000,
+                x: 3_000,
+                y: -2_000,
+                ..clipforge_core::Transform::IDENTITY
+            },
+            ..CellFraming::PLAIN
+        };
+        let media = vec![media_ref(id)];
+        let framed = framed_collage([id, id], vec![framing], media.clone());
+        let plain = framed_collage([id, id], vec![], media);
+        // Compare with the same collage whose first cell is a placeholder.
+        let f = render_preview(&framed, &provider);
+        let mut missing = MapProvider::default();
+        missing
+            .images
+            .insert(id, SourceImage::solid(400, 300, [255, 0, 0]));
+        let g = render_preview(&plain, &provider);
+        let c = cell_of(&framed, 0);
+        for y in 0..540u32 {
+            for x in 0..960u32 {
+                let (fx, fy) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+                let inside = fx >= c.x && fx < c.x + c.width && fy >= c.y && fy < c.y + c.height;
+                if !inside {
+                    assert_eq!(rgb(&f, x, y), rgb(&g, x, y), "({x}, {y}) changed");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_cell_transform_is_relative_to_the_crop_area() {
+        use clipforge_core::collage::CellFraming;
+        // Green inside AREA, red outside. Zoomed to 50 % the area (not the
+        // whole picture) is what shrinks: the centre stays green and no red
+        // appears inside the cell except nothing (the area is filled first).
+        let (p0, provider, id) = area_scene(AREA);
+        drop(p0);
+        let framing = CellFraming {
+            transform: clipforge_core::Transform {
+                zoom: 5_000,
+                ..clipforge_core::Transform::IDENTITY
+            },
+            ..CellFraming::PLAIN
+        };
+        let mut p = framed_collage([id, id], vec![framing], vec![media_ref(id)]);
+        if let Some(m) = p.media.get_mut(&id) {
+            m.crop = Some(AREA);
+        }
+        let f = render_preview(&p, &provider);
+        let c = cell_of(&p, 0);
+        let white = crate::title_rgb(clipforge_core::project::TitleBackground::White);
+        let centre = ((c.x + c.width / 2.0) as u32, (c.y + c.height / 2.0) as u32);
+        assert_eq!(rgb(&f, centre.0, centre.1), [0, 255, 0]);
+        assert_eq!(rgb(&f, (c.x + 4.0) as u32, centre.1), white);
+        // The other cell, unframed, still fills with the area.
+        let o = cell_of(&p, 1);
+        assert_eq!(
+            rgb(
+                &f,
+                (o.x + o.width / 2.0) as u32,
+                (o.y + o.height / 2.0) as u32
+            ),
+            [0, 255, 0]
+        );
+    }
+
+    #[test]
+    fn a_turned_video_cell_turns_the_frame() {
+        use clipforge_core::collage::CellFraming;
+        let id = MediaId::new();
+        let mut provider = MapProvider::default();
+        provider.images.insert(id, marked());
+        let mut m = MediaRef::new(id, RefKind::Video, "/v");
+        m.rotate = Quarter::None;
+        let turned = CellFraming {
+            turn: Quarter::Cw180,
+            ..CellFraming::PLAIN
+        };
+        let p = framed_collage([id, id], vec![turned], vec![m]);
+        let f = Compositor::new().render(&p, Ticks::SECOND, RenderQuality::Preview, &provider);
+        let (a, b) = (cell_of(&p, 0), cell_of(&p, 1));
+        // Turned half a turn: the marked corner is at the bottom right.
+        assert_eq!(
+            rgb(
+                &f,
+                (a.x + a.width - 6.0) as u32,
+                (a.y + a.height - 6.0) as u32
+            ),
+            [255, 0, 0]
+        );
+        assert_eq!(rgb(&f, (b.x + 6.0) as u32, (b.y + 6.0) as u32), [255, 0, 0]);
+    }
+
     #[test]
     fn fill_frame_follows_the_crop_area() {
         let (mut p, _, red, _) = scene();
