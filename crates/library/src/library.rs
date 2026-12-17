@@ -1280,10 +1280,10 @@ mod tests {
                 _ => None,
             })
             .sum();
-        assert_eq!(added, 11);
+        assert_eq!(added, 12);
 
         let cat = lib.catalogue();
-        assert_eq!(cat.len().unwrap(), 11);
+        assert_eq!(cat.len().unwrap(), 12);
         let by_name = |n: &str| {
             cat.query(&Query::all().text(n))
                 .unwrap()
@@ -1342,7 +1342,7 @@ mod tests {
         let events = drain(&lib);
         assert!(events.contains(&LibraryEvent::ImportFinished {
             added: 0,
-            existing: 12,
+            existing: 13,
             failed: 0
         }));
         assert!(
@@ -1350,7 +1350,7 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, LibraryEvent::ItemsAdded(_)))
         );
-        assert_eq!(lib.catalogue().len().unwrap(), 11);
+        assert_eq!(lib.catalogue().len().unwrap(), 12);
     }
 
     #[test]

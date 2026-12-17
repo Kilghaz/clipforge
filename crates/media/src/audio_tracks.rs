@@ -23,8 +23,114 @@ static MEMO: LazyLock<Mutex<HashMap<Key, Vec<u32>>>> = LazyLock::new(Mutex::defa
 /// A file without audio or a failed probe returns an empty Vec (warned once).
 #[must_use]
 pub fn decodable_audio_tracks(cli: &FfmpegCli, path: &Path) -> Vec<u32> {
-    let _ = (cli, path, &MEMO);
-    Vec::new()
+    let key = std::fs::metadata(path)
+        .ok()
+        .map(|m| (path.to_path_buf(), m.len(), m.modified().ok()));
+    if let Some(key) = &key
+        && let Ok(memo) = MEMO.lock()
+        && let Some(hit) = memo.get(key)
+    {
+        return hit.clone();
+    }
+    let tracks = scan(cli, path);
+    if let Some(key) = key
+        && let Ok(mut memo) = MEMO.lock()
+    {
+        memo.insert(key, tracks.clone());
+    }
+    tracks
+}
+
+fn scan(cli: &FfmpegCli, path: &Path) -> Vec<u32> {
+    let count = match probe_count(cli, path) {
+        Ok(n) => n,
+        Err(error) => {
+            tracing::warn!(file = %path.display(), %error, "audio tracks cannot be listed");
+            return Vec::new();
+        }
+    };
+    if count <= 1 {
+        return (0..count).collect();
+    }
+    let mut ok = Vec::new();
+    for i in 0..count {
+        match trial_decode(cli, path, i) {
+            Ok(()) => ok.push(i),
+            Err(error) => {
+                tracing::warn!(
+                    file = %path.display(),
+                    track = i,
+                    error = %error,
+                    "audio track cannot be played"
+                );
+            }
+        }
+    }
+    ok
+}
+
+fn probe_count(cli: &FfmpegCli, path: &Path) -> Result<u32, String> {
+    let out = quiet(&cli.location().ffprobe)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a",
+            "-show_entries",
+            "stream=index",
+            "-of",
+            "json",
+            "-i",
+        ])
+        .arg(path)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(tail(&out.stderr));
+    }
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    let n = json
+        .get("streams")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len);
+    u32::try_from(n).map_err(|e| e.to_string())
+}
+
+fn trial_decode(cli: &FfmpegCli, path: &Path, track: u32) -> Result<(), String> {
+    let out = quiet(&cli.location().ffmpeg)
+        .args(["-v", "error", "-nostdin", "-i"])
+        .arg(path)
+        .args([
+            "-map",
+            &format!("0:a:{track}"),
+            "-t",
+            "0.2",
+            "-f",
+            "null",
+            "-",
+        ])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(tail(&out.stderr))
+    }
+}
+
+fn quiet(program: &Path) -> std::process::Command {
+    let mut cmd = crate::quiet_command(program);
+    cmd.stdin(Stdio::null());
+    cmd
+}
+
+fn tail(stderr: &[u8]) -> String {
+    String::from_utf8_lossy(stderr)
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("no output")
+        .to_owned()
 }
 
 #[cfg(test)]
