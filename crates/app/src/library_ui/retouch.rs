@@ -1133,6 +1133,7 @@ mod tests {
     fn keep_before_the_preview_arrives_adopts_only_that_pass() {
         let f = fixture(true);
         f.open();
+        f.settle();
         f.brush();
         f.inner(Inner::retouch_remove);
         assert!(f.env.scheduler.run_one(), "the removal");
@@ -1172,6 +1173,7 @@ mod tests {
     fn try_again_outside_the_preview_does_nothing() {
         let f = fixture(true);
         f.open();
+        f.settle();
         f.brush();
         f.inner(Inner::retouch_remove);
         assert!(f.env.scheduler.run_one());
