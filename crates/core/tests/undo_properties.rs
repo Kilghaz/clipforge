@@ -59,7 +59,9 @@ enum Op {
     ShuffleMotion(Vec<u8>, u64),
     Transform(Vec<u8>, u8, u8),
     ResetTransform(Vec<u8>),
-    Music(u8, u8, bool, bool),
+    /// Songs, volume, loop, duck, and a seed for where songs sit and
+    /// how they are trimmed.
+    Music(u8, u8, bool, bool, u8),
     InsertTitle(u8, u8),
     InsertText(u8, u8, u8),
     InsertTextLane(u8, u8, u8),
@@ -91,8 +93,8 @@ fn op() -> impl Strategy<Value = Op> {
         (idx.clone(), any::<u64>()).prop_map(|(i, s)| Op::ShuffleMotion(i, s)),
         (idx.clone(), any::<u8>(), any::<u8>()).prop_map(|(i, a, b)| Op::Transform(i, a, b)),
         idx.clone().prop_map(Op::ResetTransform),
-        (0u8..4, 0u8..=200, any::<bool>(), any::<bool>())
-            .prop_map(|(n, v, l, d)| Op::Music(n, v, l, d)),
+        (0u8..4, 0u8..=200, any::<bool>(), any::<bool>(), any::<u8>())
+            .prop_map(|(n, v, l, d, s)| Op::Music(n, v, l, d, s)),
         (0u8..8, 0u8..5).prop_map(|(i, b)| Op::InsertTitle(i, b)),
         (0u8..20, 1u8..10, 0u8..6).prop_map(|(s, d, f)| Op::InsertText(s, d, f)),
         (0u8..4, 0u8..100, 0u8..26).prop_map(|(i, x, m)| Op::EditText(i, x, m)),
@@ -350,9 +352,21 @@ fn concrete(op: &Op, p: &Project) -> Option<Command> {
                 entries: idx.into_iter().map(|k| (k, Transform::IDENTITY)).collect(),
             }
         }
-        Op::Music(songs, volume, looped, duck) => Command::SetMusic {
+        Op::Music(songs, volume, looped, duck, seed) => Command::SetMusic {
             music: Music {
-                songs: (0..*songs).map(|_| Song::new(photo_id)).collect(),
+                songs: (0..*songs)
+                    .map(|k| {
+                        // Spread out (no overlaps) and trimmed by the seed.
+                        let mut s = Song::at(
+                            photo_id,
+                            Ticks::from_seconds(i64::from(k) * 100 + i64::from(*seed % 50)),
+                        );
+                        s.source_in = Ticks::from_millis(i64::from(*seed) * 10);
+                        s.source_out = (seed % 2 == 0)
+                            .then(|| s.source_in + Ticks::from_seconds(i64::from(seed % 7) + 1));
+                        s
+                    })
+                    .collect(),
                 volume_percent: u16::from(*volume).min(Music::MAX_VOLUME),
                 fade_in: Ticks::from_millis(i64::from(*volume) * 10),
                 looped: *looped,

@@ -46,6 +46,18 @@ impl Project {
                     .collect()
             })
             .unwrap_or_default();
+        // Songs from before they could move have no `start` (#37).
+        let unplaced_songs: Vec<usize> = value
+            .pointer("/music/songs")
+            .and_then(serde_json::Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.get("start").is_none())
+                    .map(|(i, _)| i)
+                    .collect()
+            })
+            .unwrap_or_default();
         sizes_to_points(&mut value);
         focus_to_crop(&mut value);
         gaps_to_offsets(&mut value);
@@ -58,6 +70,10 @@ impl Project {
         }
         // Volumes above 100 % (allowed before 2026-09-29) become 100 %.
         cap_volumes(&mut project);
+        // Old songs play back to back, as they did; trims follow files that
+        // got shorter. Before validating: songs all at zero would overlap.
+        crate::music::place_back_to_back(&mut project, &unplaced_songs);
+        crate::music::clamp_trims(&mut project);
         // The migrations compute timeline positions: only on a project that
         // is sound (found by fuzzing: a huge duration overflowed here).
         project.validate().map_err(PersistError::Invalid)?;
@@ -274,6 +290,48 @@ fn migrate(mut project: Project) -> Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn songs_from_before_placement_open_back_to_back() {
+        let mut p = Project::new();
+        for secs in [7, 5, 6] {
+            let m = crate::project::MediaRef {
+                duration: Some(Ticks::from_seconds(secs)),
+                ..crate::project::MediaRef::new(crate::MediaId::new(), crate::RefKind::Audio, "/a")
+            };
+            p.music.songs.push(crate::Song::new(m.id));
+            p.media.insert(m.id, m);
+        }
+        // An older file: no `start` on any song (all at zero would be three
+        // songs at once).
+        let mut v: serde_json::Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
+        for s in v["music"]["songs"].as_array_mut().unwrap() {
+            s.as_object_mut().unwrap().remove("start");
+        }
+        let back = Project::from_json(&v.to_string()).unwrap();
+        let starts: Vec<Ticks> = back.music.songs.iter().map(|s| s.start).collect();
+        assert_eq!(starts, [0, 7, 12].map(Ticks::from_seconds));
+        let again = Project::from_json(&back.to_json().unwrap()).unwrap();
+        assert_eq!(again, back, "placed songs load unchanged");
+    }
+
+    #[test]
+    fn trims_past_a_shorter_file_end_with_it() {
+        let mut p = Project::new();
+        let mut m =
+            crate::project::MediaRef::new(crate::MediaId::new(), crate::RefKind::Audio, "/a");
+        m.duration = Some(Ticks::from_seconds(10));
+        let mut song = crate::Song::new(m.id);
+        song.source_in = Ticks::from_seconds(2);
+        song.source_out = Some(Ticks::from_seconds(9));
+        p.music.songs.push(song);
+        p.media.insert(m.id, m.clone());
+        let mut v: serde_json::Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
+        v["media"][m.id.to_string()]["duration"] =
+            serde_json::to_value(Ticks::from_seconds(5)).unwrap();
+        let back = Project::from_json(&v.to_string()).unwrap();
+        assert_eq!(back.music.songs[0].source_out, Some(Ticks::from_seconds(5)));
+    }
 
     #[test]
     fn lane_gaps_are_closed_on_load() {
