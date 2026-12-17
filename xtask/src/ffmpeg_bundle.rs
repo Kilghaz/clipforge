@@ -96,7 +96,7 @@ pub(crate) fn run(_args: &[String]) -> Result<()> {
 }
 
 /// Lower-case hex SHA-256 of `path`, via the OS tool.
-fn sha256(path: &Path) -> Result<String> {
+pub(crate) fn sha256(path: &Path) -> Result<String> {
     let path: PathBuf = path.to_path_buf();
     let output = if cfg!(windows) {
         Command::new("certutil")
