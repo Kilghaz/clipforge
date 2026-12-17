@@ -2,6 +2,7 @@
 //! and media-reference building. No Slint here.
 
 mod collage;
+pub(crate) mod monitor;
 mod thumb;
 pub(crate) mod transform_edit;
 

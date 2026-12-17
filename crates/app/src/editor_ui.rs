@@ -411,6 +411,8 @@ impl EditorController {
         on!(on_transform_typed, |i, f, t| i.transform_typed(f, &t));
         on!(on_reset_transform, |i| i.reset_transform());
         on!(on_set_transform_mode, |i, on| i.set_transform_mode(on));
+        state.on_monitor_wheel_zoom(editor_view::monitor::wheel_zoom);
+        state.on_monitor_percent(|z| editor_view::monitor::percent_label(z).into());
         on!(on_transform_pointer, |i, k, x, y, n| i
             .transform_pointer(k, x, y, n));
         on!(on_preview_picture_double_clicked, |i, x, y| i

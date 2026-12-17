@@ -69,6 +69,8 @@ export component TransformOverlay inherits Rectangle {
     callback nudge(int, int, bool);
     /// Esc or Return.
     callback leave();
+    /// A wheel step (delta, Alt held); true when it was used (monitor zoom).
+    callback wheel(length, bool) -> bool;
     /// Takes the keyboard focus (called when the mode turns on).
     public function focus-handles() { keys.focus(); }
 
@@ -115,6 +117,9 @@ export component TransformOverlay inherits Rectangle {
         touch := TouchArea {
             width: root.width;
             height: root.height;
+            scroll-event(e) => {
+                return root.wheel(e.delta-x != 0 ? e.delta-x : e.delta-y, e.modifiers.alt) ? accept : reject;
+            }
             pointer-event(e) => {
                 root.no-snap = Shell.macos ? e.modifiers.meta : e.modifiers.control;
                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {

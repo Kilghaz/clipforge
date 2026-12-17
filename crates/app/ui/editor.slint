@@ -11,7 +11,7 @@ import { Shell } from "shell.slint";
 import { LibraryState } from "library.slint";
 import { Theme, Icons } from "theme.slint";
 import { TransformOverlay, TransformView, TransformPoint } from "transform_overlay.slint";
-import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, ThumbCrop, TimelineScrollBar } from "components.slint";
+import { Icon, IconButton, ActionButton, ChoiceButton, ChoiceGroup, Bar, Section, SectionLabel, Caption, BodyText, Title, SecondaryText, Divider, VDivider, Badge, EmptyState, DialogFrame, DialogButtons, Disclosure, ExportStatusButton, InfoBar, SwatchGroup, SongRow, FontPicker, IconChoiceGroup, AccordionSection, CollageLayoutPicker, CollageCellView, CollageLayoutView, ThumbCrop, TimelineScrollBar, ZoomControl } from "components.slint";
 
 export { CollageCellView, CollageLayoutView, ThumbCrop, TransformView, TransformPoint }
 
@@ -128,6 +128,9 @@ export global EditorState {
     in-out property <bool> transform-mode;
     /// Monitor zoom, fraction of Fit (0.1..=1.0).
     in-out property <float> monitor-zoom: 1.0;
+    /// Alt/Option + wheel step and the readout text, both made in Rust.
+    pure callback monitor-wheel-zoom(float, float) -> float;
+    pure callback monitor-percent(float) -> string;
     /// #27: some selected photo clip has a free transform (Reset enabled).
     in-out property <bool> can-reset-transform;
     /// #27: values of the one selected photo clip, as typed text:
@@ -934,7 +937,7 @@ export component TextOverlay inherits Rectangle {
     /// Fraction of Fit the monitor shows the frame at (bound by the preview).
     in property <float> monitor-zoom: 1.0;
     /// The picture's size in the overlay (image-fit contain).
-    property <length> pic-w: min(root.width, root.height * EditorState.frame-aspect);
+    property <length> pic-w: min(root.width, root.height * EditorState.frame-aspect) * root.monitor-zoom;
     property <length> pic-h: root.pic-w / EditorState.frame-aspect;
     property <length> pic-x: (root.width - root.pic-w) / 2;
     property <length> pic-y: (root.height - root.pic-h) / 2;
@@ -2687,6 +2690,13 @@ export component EditorPage inherits Rectangle {
     /// #25: playhead to the start / end of the timeline, scrolled into view.
     public function go-to-start() { EditorState.scrub(0); strip.reveal-playhead(); }
     public function go-to-end() { EditorState.scrub(EditorState.strip-width); strip.reveal-playhead(); }
+    /// #33: Alt/Option + wheel over the monitor zooms it; without Alt the
+    /// step is not used (the monitor does not scroll).
+    function monitor-wheel(delta: length, alt: bool) -> bool {
+        if !alt { return false; }
+        EditorState.monitor-zoom = EditorState.monitor-wheel-zoom(EditorState.monitor-zoom, delta / 1px);
+        return true;
+    }
     /// Width of the preview column (window minus the library pane and the
     /// 296 px inspector), for the compact toolbar. From the window width: a
     /// binding on this page's own width would loop through its layout.
@@ -2782,6 +2792,12 @@ export component EditorPage inherits Rectangle {
                                 : @tr("Exporting… {0}% · about {1} min left", round(EditorState.export-progress * 100), EditorState.export-minutes-left);
                             clicked => { EditorState.open-export(); }
                         }
+                        // #33: free monitor zoom, always available.
+                        ZoomControl {
+                            value <=> EditorState.monitor-zoom;
+                            readout: EditorState.monitor-percent(EditorState.monitor-zoom);
+                            fit => { EditorState.monitor-zoom = 1.0; }
+                        }
                 }
                 Divider { }
                 // After a crash: what happened and that the work is back.
@@ -2804,13 +2820,20 @@ export component EditorPage inherits Rectangle {
                 Rectangle {
                     vertical-stretch: 1;
                     background: Theme.surface-canvas;
+                    // #33: Alt/Option + wheel zooms the monitor. Below the overlays;
+                    // they pass on what they do not handle.
+                    TouchArea {
+                        scroll-event(e) => { return root.monitor-wheel(e.delta-x != 0 ? e.delta-x : e.delta-y, e.modifiers.alt) ? accept : reject; }
+                    }
+                    // The frame box: the frame-aspect box that fits the panel
+                    // (minus the margin), times the monitor zoom, centred.
                     Image {
                         source: EditorState.preview;
                         image-fit: contain;
-                        width: parent.width - 2 * Theme.space-l;
-                        height: parent.height - 2 * Theme.space-l;
-                        x: Theme.space-l;
-                        y: Theme.space-l;
+                        width: (parent.width - 2 * Theme.space-l) * EditorState.monitor-zoom;
+                        height: (parent.height - 2 * Theme.space-l) * EditorState.monitor-zoom;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
                     }
                     // WYSIWYG text editing over the picture.
                     TextOverlay {
@@ -2818,6 +2841,7 @@ export component EditorPage inherits Rectangle {
                         height: parent.height - 2 * Theme.space-l;
                         x: Theme.space-l;
                         y: Theme.space-l;
+                        monitor-zoom: EditorState.monitor-zoom;
                     }
                     // #27 transform handles; takes all pointer input while on.
                     if EditorState.transform-mode : transform-overlay := TransformOverlay {
@@ -2826,6 +2850,7 @@ export component EditorPage inherits Rectangle {
                         width: parent.width;
                         height: parent.height;
                         monitor-zoom: EditorState.monitor-zoom;
+                        wheel(d, alt) => { return root.monitor-wheel(d, alt); }
                         view: EditorState.transform-view;
                         frame-aspect: EditorState.frame-aspect;
                         pointer(k, x, y, n) => { EditorState.transform-pointer(k, x, y, n); }

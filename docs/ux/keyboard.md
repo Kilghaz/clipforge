@@ -55,6 +55,7 @@ first, so they edit text in a text field and clips on the timeline.
 | Cmd/Ctrl+T | Add a text at the playhead (selected; typing replaces the placeholder) | M5 |
 | Mouse wheel / trackpad over the timeline | Scroll the timeline sideways; one wheel notch = 15 % of the visible width at any zoom, a trackpad follows the fingers 1:1 (dragging never scrolls; it moves, trims or scrubs) | v0.4 |
 | Alt/Option + mouse wheel / trackpad over the timeline | Zoom the timeline around the pointer | M8+ |
+| Alt/Option + mouse wheel / trackpad over the monitor | Zoom the monitor out / in (10-100 % of Fit, also in transform mode); never changed automatically, not saved | v0.5 |
 | Drag a clip (or one of several selected) | Move it / them in place; other clips stay | M8+ |
 | Drag a clip past the middle of another clip | Reorder at the insert marker (Alt/Option + drag: reorder right away) | M8+ |
 | Drag towards the edge of the timeline | Scroll the timeline while moving, trimming or dragging a transition or text | Audit |

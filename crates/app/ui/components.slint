@@ -1,7 +1,7 @@
 // Shared ClipForge components (docs/ux/DESIGN.md §4). Each one copies the
 // states and behaviour of its Fluent / Spectrum reference and only uses
 // `Theme` tokens and `Palette` colours.
-import { Button, ScrollView } from "std-widgets.slint";
+import { Button, ScrollView, Slider } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 
 /// Single-colour icon, recoloured to the given brush (Fluent iconography).
@@ -1577,6 +1577,48 @@ export component AccordionSection inherits VerticalLayout {
             spacing: Theme.space-s;
             alignment: start;
             @children
+        }
+    }
+}
+
+/// Monitor zoom (#33): zoom-out icon, slider, zoom-in icon, percent readout
+/// and a "Fit" button. `value` is the fraction of Fit (0.1..=1.0); `readout`
+/// is the formatted percent text (made in Rust, so the rounding is tested).
+export component ZoomControl inherits Rectangle {
+    in-out property <float> value: 1.0;
+    in property <string> readout: "100 %";
+    /// The slider was moved by the user.
+    callback changed(float);
+    /// The Fit button was pressed.
+    callback fit();
+    height: Theme.control-height;
+    horizontal-stretch: 0;
+    HorizontalLayout {
+        spacing: Theme.space-s;
+        VerticalLayout { alignment: center; Icon { source: Icons.zoom-out; size: Theme.icon-s; color: Theme.text-secondary; } }
+        Slider {
+            width: 96px;
+            minimum: 0.1;
+            maximum: 1.0;
+            value <=> root.value;
+            changed(v) => { root.changed(v); }
+            accessible-label: @tr("Monitor zoom");
+            Tooltip { text: @markdown("\{@tr("Monitor zoom")}"); }
+        }
+        VerticalLayout { alignment: center; Icon { source: Icons.zoom-in; size: Theme.icon-s; color: Theme.text-secondary; } }
+        SecondaryText {
+            width: 40px;
+            text: root.readout;
+            horizontal-alignment: right;
+            font-size: Theme.font-secondary;
+            accessible-role: none;
+        }
+        ActionButton {
+            text: @tr("Fit");
+            min-width: 56px;
+            horizontal-stretch: 0;
+            enabled: root.value < 1.0;
+            clicked => { root.fit(); }
         }
     }
 }

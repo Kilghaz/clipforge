@@ -703,3 +703,11 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 - [ ] Sort by "Sharpness": blurriest first, unchecked photos last; the arrow reverses it.
 - [ ] List view (wide panel): a "Sharpness" column with badge and number; clicking its header sorts; narrowing the panel drops it first.
 - [ ] Toggle "Blurry only" (blur icon): only yellow and red photos remain; the clear-filters action switches it off.
+
+### Monitor zoom (#33)
+
+- [ ] The top toolbar's right end shows a zoom slider, a percent readout ("100 %") and "Fit" (disabled at 100 %).
+- [ ] Drag the slider to 25 %: the picture and any texts shrink together around the centre; the readout follows.
+- [ ] Alt/Option + wheel or trackpad over the monitor zooms out and in (10-100 %); a plain wheel does nothing.
+- [ ] Select a photo, Transform, zoom it to 300 %, set the monitor to 25 %: every corner, edge handle and the rotate knob is visible and can be dragged; the hit areas stay as large on screen as at 100 %.
+- [ ] Entering and leaving Transform, dragging, playing and opening another project never change the zoom; "Fit" returns to 100 %; a restarted app starts at Fit.

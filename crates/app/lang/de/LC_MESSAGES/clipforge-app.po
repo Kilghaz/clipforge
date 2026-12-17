@@ -391,6 +391,12 @@ msgstr "Sortieren nach"
 msgid "Timeline zoom"
 msgstr "Zeitleisten-Zoom"
 
+msgid "Monitor zoom"
+msgstr "Monitor-Zoom"
+
+msgid "Fit"
+msgstr "Einpassen"
+
 msgid "Transition duration"
 msgstr "Übergangsdauer"
 

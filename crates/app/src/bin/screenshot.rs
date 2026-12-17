@@ -12,7 +12,8 @@
 //! window, also `crop-free.png`), "Generate music" (`generate`, `generate-no-key`,
 //! `generate-running`, `generate-result`, `generate-error`), `settings-key`
 //! (an ElevenLabs key stored), `delete-folder` (the folder delete
-//! confirmation), `transform` (transform mode with its handles)
+//! confirmation), `transform` (transform mode with its handles),
+//! `monitor-zoom` (transform mode at 25 % with a photo at 300 %)
 //! and `gallery` (every component in every state, at 2× scale). Default is
 //! all of them, written to `target/screenshots/<scene>.png`.
 
@@ -110,6 +111,7 @@ const SCENES: &[&str] = &[
     "texts",
     "narrow-texts",
     "transform",
+    "monitor-zoom",
 ];
 
 struct Headless {
@@ -710,6 +712,8 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
         editor.set_snap_guide_x(292.0);
     }
 
+    // The percent readout normally comes from Rust (`editor_view::monitor`).
+    editor.on_monitor_percent(|z| format!("{} %", (z * 100.0).round() as i32).into());
     if scene.ends_with("texts") {
         populate_texts(app);
     }
@@ -936,19 +940,28 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
         }
         // #27: one photo selected, Framing open, transform mode on with a
         // non-identity transform (zoom 130 %, angle 8°, right crop 10 %).
-        "transform" => {
+        "transform" | "monitor-zoom" => {
+            let zoomed = scene == "monitor-zoom";
+            if zoomed {
+                editor.set_monitor_zoom(0.25);
+            }
             app.global::<ui::InspectorSections>().set_framing(true);
             editor.set_has_photo_target(true);
             editor.set_transform_available(true);
             editor.set_transform_mode(true);
             editor.set_can_reset_transform(true);
-            editor.set_transform_zoom_text("130".into());
+            editor.set_transform_zoom_text(if zoomed { "300" } else { "130" }.into());
             editor.set_transform_angle_text("8".into());
             editor.set_transform_crop_right_text("10".into());
             // The overlay's geometry, as the view model computes it: the
             // picture's box turned 8° about its centre, in frame fractions.
             let aspect = f64::from(editor.get_frame_aspect());
-            let (hw, hh) = (0.62_f64, 0.46_f64);
+            // 300 %: the photo is three times the frame, handles far outside it.
+            let (hw, hh) = if zoomed {
+                (1.5 * aspect, 1.5)
+            } else {
+                (0.62_f64, 0.46_f64)
+            };
             let (sin, cos) = 8.0_f64.to_radians().sin_cos();
             let at = |dx: f64, dy: f64| {
                 let (x, y) = (

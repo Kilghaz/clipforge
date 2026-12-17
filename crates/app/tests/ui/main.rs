@@ -40,6 +40,7 @@ mod accessibility;
 mod framing;
 mod interaction;
 mod library_dialogs;
+mod monitor;
 mod perf;
 mod timeline_nav;
 mod transform;
