@@ -547,7 +547,7 @@ Things CI cannot verify. Run before tagging a milestone.
 
 ### Picture menu in collages (#10)
 
-- [ ] Inspector right-click on a picture: focus ring, menu with the seven items, a picked cell stays picked. Crop area… on a photo opens the crop area window and the cell shows the new crop; disabled on a video. Rotate left/right turns the picture in the cell and in the library. Tags toggles on that picture only. New tag… shows the picture in the library and opens the tag popup. Show in library clears search and filters, opens its folder, selects and scrolls to it, shows a hidden library. Show in folder opens Finder / Explorer at the file. Remove from collage = ×. Menu key / Shift+F10 opens the menu at the focused cell.
+- [ ] Inspector right-click on a picture: focus ring, menu with the eight items, a picked cell stays picked. Crop area… on a photo opens the crop area window and the cell shows the new crop; disabled on a video. Rotate left/right turns only that cell (the picture in the library and in other clips stays as it was). Transform opens the cell's transform mode (disabled on a video). Tags toggles on that picture only. New tag… shows the picture in the library and opens the tag popup. Show in library clears search and filters, opens its folder, selects and scrolls to it, shows a hidden library. Show in folder opens Finder / Explorer at the file. Remove from collage = ×. Menu key / Shift+F10 opens the menu at the focused cell.
 - [ ] Timeline: right-click a miniature cell of a collage clip, the clip menu has a submenu named after the picture with the same items. Right-click an empty cell: the plain clip menu.
 
 ### Text lanes while dragging (#11)
@@ -556,7 +556,7 @@ Things CI cannot verify. Run before tagging a milestone.
 
 ### Timeline thumbnails (#12)
 
-- [ ] An off-centre crop area in a tall collage cell and in a Fill frame clip: card and inspector slot show the whole area; a Fit inside clip shows bars. A single clip rotated by 90° shows turned on its timeline card (only visible in the running app), and keeps the area. Collage cells only take the library rotation: a picture rotated in the library shows turned in its collage cell and in the inspector's collage slot. Change the crop area, framing or rotation: the cards update at once. Zoom in and out of a long show: stays smooth.
+- [ ] An off-centre crop area in a tall collage cell and in a Fill frame clip: card and inspector slot show the whole area; a Fit inside clip shows bars. A single clip rotated by 90° shows turned on its timeline card (only visible in the running app), and keeps the area. Collage cells carry their own turn and transform (#34): a picture rotated in the library shows turned in a collage it is added to, and a cell turned in the collage shows turned on the card and in the inspector's collage slot. Change the crop area, framing or rotation: the cards update at once. Zoom in and out of a long show: stays smooth.
 
 ### Text animations (#16)
 
@@ -746,3 +746,7 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 - [ ] With only sharp photos (or videos and colour cards) "Export…" goes straight to the file dialog, as before.
 - [ ] Choose 4K, click "Export…": photos that were green at 1080p may now be listed; the project then judges its timeline badges at 4K (after saving and reopening too).
 - [ ] With hundreds of fresh photos "Export…" shows "Checking sharpness…" with a disabled button until all are scored, then continues; changing an option or closing the window during that cancels the wait.
+
+### Several audio tracks (#31)
+
+- [ ] A real iPhone or camera .mov with several audio tracks (take one with sound, ideally with a spatial or second audio track): the sound is audible in the preview, and in the exported video. A file with an unplayable track plays silent on that track and logs a warning once.

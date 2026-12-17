@@ -5,6 +5,8 @@ Supersedes the single-destination-rectangle statement of ADR-0010 for photo clip
 Date: 2026-12-01
 Status: Accepted
 
+Amended by ADR-0022, ADR-0023.
+
 ## Context
 
 Ticket #27 asks for a free transform per clip: zoom, move, turn by any angle

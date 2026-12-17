@@ -242,11 +242,23 @@ when they close. Quitting with a running export asks first.
 - Cache: `<cache>/thumbs/<hh>/<fingerprint>/{256,640,1280}.jpg`; proxies from M3.
 - Project: single JSON file (`*.clipforge.json`) chosen by the user; unused media refs are pruned on save.
 - Autosave: `<data>/autosave.clipforge.json`, restored on start.
-- Cleaned photos (#28, ADR-0024): `<data>/cleaned/*.png`, written by the "Remove objects" window; `media.cleaned_path` in the catalogue points at the file and `MediaRecord::picture_path` prefers it, so thumbnails, preview and export show the cleaned copy while the original stays untouched. A start-up sweep (`sweep.rs`) deletes files in that folder no catalogue row refers to.
+- Cleaned photos (#28, ADR-0024): `<data>/cleaned/*.png`, written by the "Remove objects" window; `media.cleaned_path` in the catalogue points at the file and `MediaRecord::picture_path` prefers it, so thumbnails, preview and export show the cleaned copy while the original stays untouched. A start-up sweep (`sweep.rs`) deletes files in that folder that no catalogue row, no project (open or recent) and not the autosave refers to.
 
 ### Object removal (#28, ADR-0024)
 
 The `clipforge-retouch` crate runs the local inpainting model. The app side (`library_ui/retouch.rs`, `retouch_run.rs`, `retouch_view.rs`) is the "Remove objects" window: brush strokes become a mask, a removal job (cancellable, off the UI thread) produces a preview, "Keep" chains passes, closing writes one PNG to `<data>/cleaned` and calls `Library::set_cleaned`. The write goes through the library fix hook, so the project gets one `UpdateMedia` command (one undo step; the editor writes undo and redo back to the library, `editor_ui/library_sync.rs`). Entry points: library context menu, app Library menu, library inspector, timeline Framing section and clip menu (photo clips). "Restore original" is `set_cleaned(ids, None)` through the same hook for all selected photos.
+
+### Sharpness (#30)
+
+Every photo gets a 0-100 score (`media.sharpness`, v4 column; `NULL` = not scored). The library scores photos in an Idle job (`library/src/sharpness.rs`, decoded at a fixed analysis edge, scoring in `media/src/sharpness.rs`). `set_cleaned` resets the score, and a score is only written while it is still `NULL` and the picture path is unchanged. The grid shows a badge, column, sort and filter. On the timeline, `editor_view/sharpness.rs` works out which part of each picture shows at the output size (`frame_placement`, `visible_in`, crop, turn, cell transform), and `editor_ui/sharpness.rs` scores those parts in jobs keyed by `PartKey` (media, hash of `picture_path()`, turn, source part, output size), so a late result of an old picture lands under a dead key. The reference output size is `Project::reference_frame()`, from `Project.export_resolution` (saved in the project, Full HD by default). Before an export starts, `editor_ui/export.rs` asks `export_view::blurry_clips` for the yellow and red clips and shows them in a confirm step; it never blocks the export.
+
+### Monitor zoom (#33)
+
+`editor_view/monitor.rs` holds the pure zoom rules (10-100 % of Fit, Alt/Option + wheel, readout). The value lives in `EditorState.monitor-zoom` and is not saved. The transform overlay fills the panel, so frame handles can be grabbed outside the picture.
+
+### Progress of nested library calls
+
+`JobContext::with_progress_tap` returns the same context (id, token, events) that also hands each `Progress` report to a callback. The removal job uses it to forward the steps of the inpainting call, which only knows `JobContext`, to the retouch window.
 
 ## GPU compositor (ADR-0010)
 

@@ -62,6 +62,7 @@ with the area never cut.
 - Single Fit-inside clips whose focus was converted now look cropped to the
   area.
 - `Focus` and `focus.rs` stay until the milestone's cleanup removes them.
+  (Erratum: both were removed in v0.5.)
 - Supersedes the focus part of ADR-0015 and amends ADR-0021 (the base of the
   transform is the crop area).
 - Project files keep format version 1; the new fields are optional.
