@@ -6,9 +6,90 @@
 import { ComboBox, Switch, ProgressIndicator, ScrollView, Palette } from "std-widgets.slint";
 import { Shell } from "shell.slint";
 import { Theme, Icons } from "theme.slint";
-import { Icon, ActionButton, ChoiceGroup, Section, Caption, SecondaryText, DialogButtons, Disclosure } from "components.slint";
+import { Icon, ActionButton, ChoiceGroup, Section, Caption, SecondaryText, BodyText, DialogButtons, DialogFrame, Disclosure, SharpnessBadge } from "components.slint";
+
+/// One photo or collage the blurry-photos question lists (#30).
+export struct BlurryRow {
+    name: string,
+    /// 1 slightly blurry, 2 too blurry (SharpnessBadge levels).
+    level: int,
+    score: int,
+}
+
+/// One row of the blurry-photos list: badge, name, score; a whole-row button.
+component BlurryPhotoRow inherits Rectangle {
+    in property <string> name;
+    in property <int> level;
+    in property <int> score;
+    callback clicked();
+    height: Theme.control-height + Theme.space-s;
+    border-radius: Theme.radius-m;
+    background: touch.has-hover || focus.has-focus ? Theme.surface-card : transparent;
+    accessible-role: button;
+    accessible-label: @tr("Show {} on the timeline", root.name);
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    if focus.has-focus : Rectangle {
+        border-width: 2px;
+        border-color: Theme.focus-ring;
+        border-radius: root.border-radius;
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-s;
+        SharpnessBadge { level: root.level; score: root.score; y: (parent.height - self.height) / 2; }
+        Text {
+            text: root.name;
+            color: Theme.text;
+            font-size: Theme.font-body;
+            overflow: elide;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: @tr("sharpness {}", root.score);
+            color: Theme.text-secondary;
+            font-size: Theme.font-caption;
+            vertical-alignment: center;
+        }
+    }
+}
+
+/// The list inside the blurry-photos question: at most six rows show, the rest scrolls.
+export component BlurryPhotoList inherits ScrollView {
+    in property <[BlurryRow]> rows;
+    callback shown(int);
+    preferred-height: min(root.rows.length, 6) * (Theme.control-height + Theme.space-s);
+    horizontal-scrollbar-policy: always-off;
+    VerticalLayout {
+        padding-right: Theme.space-m;
+        for row[i] in root.rows : BlurryPhotoRow {
+            name: row.name;
+            level: row.level;
+            score: row.score;
+            clicked => { root.shown(i); }
+        }
+    }
+}
 
 export global ExportState {
+    // Waiting for the sharpness scores before the file is asked for (#30).
+    in-out property <bool> export-checking;
+    // The "Some photos look blurry" question and its rows.
+    in-out property <bool> blurry-open;
+    in-out property <[BlurryRow]> blurry-rows;
+    callback blurry-export-anyway();
+    callback blurry-cancel();
+    callback blurry-show(int);
+    // All scores in and nothing to warn about: ask for the file (Rust-internal).
+    callback export-proceed();
     in-out property <int> export-resolution-index;
     in-out property <int> export-quality-index: 1;
     in-out property <bool> export-youtube: true;
@@ -85,7 +166,10 @@ export component ExportWindow inherits Window {
     min-height: 320px;
     init => { Palette.color-scheme = ColorScheme.dark; }
 
-    FocusScope {
+    // Back from the blurry-photos question: the window keeps its keys.
+    property <bool> question-open: ExportState.blurry-open;
+    changed question-open => { if !root.question-open { scope.focus(); } }
+    scope := FocusScope {
         init => { self.focus(); }
         key-pressed(event) => {
             // Esc and Cmd/Ctrl+W close the window; a running export keeps going.
@@ -93,7 +177,7 @@ export component ExportWindow inherits Window {
             if (event.modifiers.meta || event.modifiers.control) && (event.text == "w" || event.text == "W") { ExportState.close(); return accept; }
             if event.text == Key.Return {
                 if root.close-is-default { ExportState.close(); }
-                else if !root.running { root.begin-export(); }
+                else if !root.running && !ExportState.export-checking { root.begin-export(); }
                 return accept;
             }
             return reject;
@@ -257,6 +341,11 @@ export component ExportWindow inherits Window {
                             }
                         }
                     }
+                    if ExportState.export-checking : SecondaryText {
+                        accessible-live-region: polite;
+                        text: @tr("Checking sharpness…");
+                        color: Theme.text;
+                    }
                     if root.running : VerticalLayout {
                         spacing: Theme.space-s;
                         ProgressIndicator { progress: ExportState.export-progress; }
@@ -300,6 +389,7 @@ export component ExportWindow inherits Window {
             DialogButtons {
                 padding-right: Theme.space-m;
                 macos: Shell.macos;
+                primary-enabled: !ExportState.export-checking;
                 primary-text: root.running || root.close-is-default ? @tr("Close") : @tr("Export…");
                 secondary-text: root.running ? @tr("Cancel export") : root.close-is-default ? @tr("Export again…") : @tr("Close");
                 primary => {
@@ -320,6 +410,29 @@ export component ExportWindow inherits Window {
             width: parent.width;
             height: 1px;
             background: Theme.border;
+        }
+    }
+    // Photos that will look soft at this size (#30): the safe way out is
+    // the secondary button and Esc; a listed photo closes this window.
+    if ExportState.blurry-open : DialogFrame {
+        width: root.width;
+        height: root.height;
+        title: @tr("Some photos look blurry");
+        dialog-width: 440px;
+        macos: Shell.macos;
+        primary-text: @tr("Export anyway");
+        secondary-text: @tr("Cancel");
+        primary => { ExportState.blurry-export-anyway(); }
+        accepted => { ExportState.blurry-export-anyway(); }
+        secondary => { ExportState.blurry-cancel(); }
+        dismissed => { ExportState.blurry-cancel(); }
+        BodyText {
+            text: @tr("They may look soft in the video. Click a photo to find it on the timeline.");
+            wrap: word-wrap;
+        }
+        BlurryPhotoList {
+            rows: ExportState.blurry-rows;
+            shown(row) => { ExportState.blurry-show(row); }
         }
     }
 }

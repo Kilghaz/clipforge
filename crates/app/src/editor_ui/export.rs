@@ -1,7 +1,10 @@
 //! Export: the export window, the export job and its progress. Part of `editor_ui`;
 //! works on the same `Inner` state.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
 
 use clipforge_export::{EncodePlan, ExportOptions, Exporter, FileSources, TimelineFrames};
 use clipforge_jobs::{CancellationToken, JobError, Priority};
@@ -11,7 +14,8 @@ use slint::{ComponentHandle, SharedString};
 use tracing::{info, warn};
 
 use super::Inner;
-use crate::ui::{EditorState, ExportState, ExportWindow};
+use super::sharpness::ClipSharpness;
+use crate::ui::{BlurryRow, EditorState, ExportState, ExportWindow};
 use crate::{export_view, format};
 
 pub(super) enum ExportEvent {
@@ -19,6 +23,34 @@ pub(super) enum ExportEvent {
     /// The report and what ffprobe found wrong with the file (empty: fine).
     /// Also the names of videos that could not be decoded (shown black).
     Finished(Result<(clipforge_export::ExportReport, Vec<String>, Vec<String>), String>),
+}
+
+/// What "Export…" does next (#30).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ExportGate {
+    /// Scores are still coming in; the export window shows "Checking sharpness…".
+    Wait,
+    /// Nothing to warn about: ask for the file.
+    Proceed,
+    /// The blurry-photos question is open.
+    Warn,
+}
+
+/// Asks for the file and starts the export, with no borrow held while the
+/// file dialog runs its own loop.
+pub(super) fn prompt_and_run(inner: &Rc<RefCell<Inner>>) {
+    let Some((ew, suggested, extension)) = inner.borrow().export_prompt() else {
+        return;
+    };
+    let dialog = crate::dialog_parent::parented(
+        rfd::FileDialog::new()
+            .add_filter(extension.to_uppercase(), &[extension])
+            .set_file_name(suggested),
+        ew.window(),
+    );
+    if let Some(output) = dialog.save_file() {
+        inner.borrow_mut().export_run(output);
+    }
 }
 
 pub(super) struct ExportRun {
@@ -94,6 +126,7 @@ impl Inner {
     }
 
     pub(super) fn close_export(&mut self) {
+        self.export_check_stop();
         self.release_export_window();
         if let Some(ew) = &self.export_window {
             let _ = ew.hide();
@@ -196,6 +229,141 @@ impl Inner {
         {
             warn!(error = %e, "reveal failed");
         }
+    }
+
+    /// "Export…": remembers the chosen size as the one #30 judges photos
+    /// against, scores the timeline at it, and says what happens next.
+    pub(super) fn export_begin(&mut self) -> ExportGate {
+        if self.export.is_some() || self.project.clips.is_empty() {
+            return ExportGate::Proceed;
+        }
+        let Some(s) = self.export_state() else {
+            return ExportGate::Proceed;
+        };
+        let resolution = Self::export_options(&s).resolution;
+        if self.project.export_resolution != Some(resolution) {
+            // Not a command: no undo step, but the project is saved.
+            self.project.export_resolution = Some(resolution);
+            self.dirty_since.get_or_insert_with(std::time::Instant::now);
+        }
+        let out = self.project.reference_frame();
+        self.export_check = Some(out);
+        if self.score_timeline(out, Priority::Interactive) > 0 {
+            if let Some(s) = self.export_state() {
+                s.set_export_checking(true);
+            }
+            return ExportGate::Wait;
+        }
+        self.export_gate()
+    }
+
+    /// An option changed in the window: the size the scores are checked at
+    /// may differ, so the wait ends.
+    pub(super) fn export_options_changed(&mut self) {
+        self.export_check_stop();
+        self.export_refresh();
+    }
+
+    /// Ends the wait for scores (window closed, options changed).
+    fn export_check_stop(&mut self) {
+        self.export_check = None;
+        self.export_blurry.clear();
+        if let Some(s) = self.export_state() {
+            s.set_export_checking(false);
+            s.set_blurry_open(false);
+        }
+    }
+
+    /// All scores are in: opens the question when photos look soft.
+    fn export_gate(&mut self) -> ExportGate {
+        let Some(out) = self.export_check.take() else {
+            return ExportGate::Proceed;
+        };
+        if let Some(s) = self.export_state() {
+            s.set_export_checking(false);
+        }
+        let collage = self.collage_label();
+        let blurry = export_view::blurry_clips(
+            &self.project,
+            |id| match self.clip_sharpness(id, out) {
+                ClipSharpness::Score(score) => Some(score),
+                // Failed: cannot be judged, no warning.
+                _ => None,
+            },
+            &collage,
+        );
+        if blurry.is_empty() {
+            return ExportGate::Proceed;
+        }
+        let rows: Vec<BlurryRow> = blurry
+            .iter()
+            .map(|b| BlurryRow {
+                name: b.name.as_str().into(),
+                level: b.level.index(),
+                score: i32::from(b.score),
+            })
+            .collect();
+        self.export_blurry = blurry.iter().map(|b| b.clip).collect();
+        if let Some(s) = self.export_state() {
+            s.set_blurry_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
+            s.set_blurry_open(true);
+        }
+        ExportGate::Warn
+    }
+
+    fn collage_label(&self) -> String {
+        self.state()
+            .map(|w| w.global::<crate::ui::Strings>().get_collage().to_string())
+            .unwrap_or_default()
+    }
+
+    /// Tick: the scores the export waits for may have arrived.
+    pub(super) fn poll_export_check(&mut self) {
+        let Some(out) = self.export_check else { return };
+        if self.sharpness_pending(out) > 0 {
+            return;
+        }
+        if self.export_gate() == ExportGate::Proceed
+            && let Some(ew) = &self.export_window
+        {
+            // The file dialog runs its own loop: not from inside this borrow.
+            let weak = ew.as_weak();
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                if let Some(ew) = weak.upgrade() {
+                    ew.global::<ExportState>().invoke_export_proceed();
+                }
+            });
+        }
+    }
+
+    /// "Cancel" (or Esc) in the blurry-photos question, and the first step
+    /// of the other two answers.
+    pub(super) fn export_blurry_close(&mut self) {
+        self.export_blurry.clear();
+        if let Some(s) = self.export_state() {
+            s.set_blurry_open(false);
+        }
+    }
+
+    /// A listed photo: no export; the clip is selected on the timeline.
+    pub(super) fn export_blurry_show(&mut self, row: usize) {
+        let Some(&id) = self.export_blurry.get(row) else {
+            return;
+        };
+        self.export_blurry_close();
+        self.close_export();
+        if !self.project.clips.iter().any(|c| c.id == id) {
+            return;
+        }
+        self.leave_music();
+        self.leave_texts();
+        self.selection.clear();
+        self.selection.ids.insert(id);
+        self.selection.anchor = Some(id);
+        self.selection.focus = Some(id);
+        self.preview_dirty = true;
+        self.sync_timeline();
+        self.reveal_focused_clip();
     }
 
     /// The export window and suggested file name, when an export may start.
@@ -412,5 +580,125 @@ impl Inner {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use crate::test_support::env;
+    use clipforge_core::{Resolution, Ticks};
+    use slint::Model;
+
+    fn editor_with_photo() -> (crate::test_support::TestEnv, crate::editor_ui::EditorController) {
+        let e = env();
+        let ids = e.import(&["photo_landscape.jpg"], None);
+        let c = e.editor();
+        c.inner.borrow_mut().add_media(&ids);
+        (e, c)
+    }
+
+    #[test]
+    fn a_blurry_photo_opens_the_question_after_the_scores_arrive() {
+        let (e, c) = editor_with_photo();
+        let mut i = c.inner.borrow_mut();
+        assert_eq!(i.export_begin(), ExportGate::Wait);
+        let s = i.export_state().unwrap();
+        assert!(s.get_export_checking());
+        assert!(!s.get_blurry_open());
+        drop(s);
+        e.run_jobs();
+        assert!(i.pick_up_sharpness());
+        i.poll_export_check();
+        let s = i.export_state().unwrap();
+        assert!(!s.get_export_checking());
+        assert!(s.get_blurry_open());
+        assert_eq!(s.get_blurry_rows().row_count(), 1);
+        assert_eq!(s.get_blurry_rows().row_data(0).unwrap().level, 2);
+        assert_eq!(i.export_blurry, vec![i.project.clips[0].id]);
+    }
+
+    #[test]
+    fn starting_an_export_remembers_the_size_without_an_undo_step() {
+        let (_e, c) = editor_with_photo();
+        let mut i = c.inner.borrow_mut();
+        assert_eq!(i.project.export_resolution, None);
+        i.dirty_since = None;
+        let undo = i.history.can_undo();
+        i.export_begin();
+        assert_eq!(i.project.export_resolution, Some(Resolution::FullHd));
+        assert!(i.dirty_since.is_some(), "the project is saved");
+        assert_eq!(i.history.can_undo(), undo);
+    }
+
+    #[test]
+    fn cancel_closes_the_question_and_keeps_the_window() {
+        let (e, c) = editor_with_photo();
+        let mut i = c.inner.borrow_mut();
+        i.export_begin();
+        e.run_jobs();
+        i.pick_up_sharpness();
+        i.poll_export_check();
+        i.export_window_visible = true;
+        i.export_blurry_close();
+        assert!(!i.export_state().unwrap().get_blurry_open());
+        assert!(i.export.is_none());
+        assert!(i.export_window_visible);
+    }
+
+    #[test]
+    fn a_listed_photo_selects_its_clip_and_closes_the_export_window() {
+        let (e, c) = editor_with_photo();
+        let mut i = c.inner.borrow_mut();
+        i.export_begin();
+        e.run_jobs();
+        i.pick_up_sharpness();
+        i.poll_export_check();
+        i.export_window_visible = true;
+        let id = i.project.clips[0].id;
+        i.export_blurry_show(0);
+        assert!(i.selection.ids.contains(&id));
+        assert_eq!(i.selection.ids.len(), 1);
+        assert!(!i.export_window_visible);
+        assert!(!i.export_state().unwrap().get_blurry_open());
+        assert!(i.export.is_none());
+    }
+
+    #[test]
+    fn a_timeline_without_photos_goes_straight_to_the_file() {
+        let e = env();
+        let c = e.editor();
+        let mut i = c.inner.borrow_mut();
+        i.project.clips.push(clipforge_core::Clip::title(
+            clipforge_core::project::TitleBackground::Black,
+            Ticks::from_seconds(2),
+        ));
+        assert_eq!(i.export_begin(), ExportGate::Proceed);
+        assert!(!i.export_state().unwrap().get_blurry_open());
+    }
+
+    #[test]
+    fn a_photo_that_cannot_be_judged_gives_no_warning() {
+        let (_e, c) = editor_with_photo();
+        let mut i = c.inner.borrow_mut();
+        let media = i.project.clips[0].media;
+        if let Some(m) = i.project.media.get_mut(&media) {
+            m.pixel_size = None;
+        }
+        assert_eq!(i.export_begin(), ExportGate::Proceed);
+    }
+
+    #[test]
+    fn closing_the_window_ends_the_wait() {
+        let (e, c) = editor_with_photo();
+        let mut i = c.inner.borrow_mut();
+        assert_eq!(i.export_begin(), ExportGate::Wait);
+        i.close_export();
+        assert!(!i.export_state().unwrap().get_export_checking());
+        e.run_jobs();
+        i.pick_up_sharpness();
+        i.poll_export_check();
+        assert!(!i.export_state().unwrap().get_blurry_open());
     }
 }

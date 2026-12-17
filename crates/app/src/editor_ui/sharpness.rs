@@ -160,7 +160,6 @@ impl Inner {
     /// The sharpness of a clip at output size `out`. `out` must be the size
     /// `score_timeline` is given (ST-24: `project.reference_frame()` after
     /// it set `export_resolution`).
-    #[allow(dead_code)] // ST-24 (export warning) and the tests
     pub(super) fn clip_sharpness(&self, clip: ClipId, out: (u32, u32)) -> ClipSharpness {
         match self.project.clips.iter().find(|c| c.id == clip) {
             Some(c) => self.clip_state(c, out),
@@ -211,7 +210,6 @@ impl Inner {
 
     /// How many scores the current timeline at `out` still waits for
     /// (stale keys of earlier framings do not count).
-    #[allow(dead_code)] // ST-24 (export warning) and the tests
     pub(super) fn sharpness_pending(&self, out: (u32, u32)) -> usize {
         self.wanted_parts(out)
             .keys()

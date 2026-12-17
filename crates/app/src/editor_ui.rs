@@ -136,6 +136,11 @@ struct Inner {
     /// App menu "Project settings…" (title, event date, orientation).
     project_window: Option<crate::ui::ProjectSettingsWindow>,
     export_window_visible: bool,
+    /// Waiting for the sharpness scores before the export may start (#30):
+    /// the output size they are scored at.
+    export_check: Option<(u32, u32)>,
+    /// The clips the blurry-photos warning lists, row by row.
+    export_blurry: Vec<clipforge_core::ClipId>,
     /// Whether the OS plays HEVC; checked once in the background.
     hevc_playback: Arc<std::sync::OnceLock<Option<bool>>>,
     /// The music lane is selected (the inspector shows the music).
@@ -342,6 +347,8 @@ impl EditorController {
             export_window,
             project_window,
             export_window_visible: false,
+            export_check: None,
+            export_blurry: Vec::new(),
             hevc_playback: {
                 let cell = Arc::new(std::sync::OnceLock::new());
                 let fill = Arc::clone(&cell);
@@ -539,22 +546,34 @@ impl EditorController {
             {
                 let inner = Rc::clone(&inner);
                 es.on_export_start(move || {
-                    let Some((ew, suggested, extension)) = inner.borrow().export_prompt() else {
-                        return;
-                    };
-                    let dialog = crate::dialog_parent::parented(
-                        rfd::FileDialog::new()
-                            .add_filter(extension.to_uppercase(), &[extension])
-                            .set_file_name(suggested),
-                        ew.window(),
-                    );
-                    if let Some(output) = dialog.save_file() {
-                        inner.borrow_mut().export_run(output);
+                    let gate = inner.borrow_mut().export_begin();
+                    if gate == export::ExportGate::Proceed {
+                        export::prompt_and_run(&inner);
                     }
                 });
             }
+            {
+                let inner = Rc::clone(&inner);
+                es.on_export_proceed(move || export::prompt_and_run(&inner));
+            }
+            on_export!(on_blurry_cancel, |i| i.export_blurry_close());
+            {
+                let inner = Rc::clone(&inner);
+                es.on_blurry_show(move |row| {
+                    inner
+                        .borrow_mut()
+                        .export_blurry_show(usize::try_from(row).unwrap_or(usize::MAX));
+                });
+            }
+            {
+                let inner = Rc::clone(&inner);
+                es.on_blurry_export_anyway(move || {
+                    inner.borrow_mut().export_blurry_close();
+                    export::prompt_and_run(&inner);
+                });
+            }
             on_export!(on_export_cancel, |i| i.export_cancel());
-            on_export!(on_export_refresh, |i| i.export_refresh());
+            on_export!(on_export_refresh, |i| i.export_options_changed());
             on_export!(on_export_reveal, |i| i.export_reveal());
             on_export!(on_close, |i| i.close_export());
             on_export!(on_open_hevc_store, |_i| {
@@ -1834,6 +1853,7 @@ impl Inner {
             self.autosave();
         }
         self.poll_export();
+        self.poll_export_check();
         self.poll_pending_songs(false);
         self.poll_generate();
     }
