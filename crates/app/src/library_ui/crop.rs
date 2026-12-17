@@ -535,4 +535,34 @@ mod tests {
             .crop_pointer(3, 1.0, 0.5, false, false);
         assert_eq!(f.window().get_cursor_grip(), 3, "east handle");
     }
+
+    #[test]
+    fn undoing_a_save_restores_the_old_area_in_the_library() {
+        let f = fixture();
+        let old = CropArea {
+            x: 1_000,
+            y: 1_000,
+            width: 4_000,
+            height: 4_000,
+        };
+        f.env
+            .library
+            .catalogue()
+            .set_crop(&[f.id], Some(old))
+            .unwrap();
+        let editor = f.env.editor();
+        f.c.connect_media_fixed(editor.media_fixed_handle());
+        editor.add_media_handle()(vec![f.id]);
+        f.env.run_jobs();
+        f.open();
+        f.c.inner.borrow_mut().crop_nudge(1, 1, false);
+        f.c.inner.borrow_mut().crop_close(true, false);
+        let saved = f.stored().expect("saved");
+        assert_ne!(saved, old);
+        f.env
+            .window
+            .global::<crate::ui::EditorState>()
+            .invoke_undo();
+        assert_eq!(f.stored(), Some(old), "the library follows the undo");
+    }
 }
