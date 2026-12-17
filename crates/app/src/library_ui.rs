@@ -486,6 +486,7 @@ impl LibraryController {
 
     /// Opens the remove objects window for a photo (no-op for anything
     /// else).
+    #[allow(dead_code)] // The contract's by-id entry; the UI uses the selection and the handle.
     pub(crate) fn open_retouch(&self, id: MediaId) {
         run_or_defer(&self.inner, move |i| i.open_retouch_for(id));
     }
@@ -496,6 +497,7 @@ impl LibraryController {
     }
 
     /// Takes the cleaned file away from these photos (one undo step).
+    #[allow(dead_code)] // The contract's by-id entry; the UI uses the selection.
     pub(crate) fn restore_original(&self, ids: &[MediaId]) {
         let ids = ids.to_vec();
         run_or_defer(&self.inner, move |i| i.restore_original(&ids));

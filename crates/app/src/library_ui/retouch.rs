@@ -1072,7 +1072,16 @@ mod tests {
         select(&f, &[f.id, two, video]);
         lib(&f).invoke_restore_original();
         assert!(f.stored().is_none());
-        assert!(f.env.library.catalogue().get(two).unwrap().organise.cleaned.is_none());
+        assert!(
+            f.env
+                .library
+                .catalogue()
+                .get(two)
+                .unwrap()
+                .organise
+                .cleaned
+                .is_none()
+        );
         assert_eq!(f.fixed.get(), 1, "one fix for all");
         assert!(!lib(&f).get_menu_can_restore());
     }
