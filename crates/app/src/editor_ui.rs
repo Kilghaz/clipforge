@@ -44,6 +44,7 @@ mod music_titles;
 mod preview;
 mod sharpness;
 mod snapping;
+mod songs;
 mod texts;
 mod transform;
 
@@ -143,8 +144,11 @@ struct Inner {
     export_blurry: Vec<clipforge_core::ClipId>,
     /// Whether the OS plays HEVC; checked once in the background.
     hevc_playback: Arc<std::sync::OnceLock<Option<bool>>>,
-    /// The music lane is selected (the inspector shows the music).
-    music_selected: bool,
+    /// Selected songs (the inspector shows the music); exclusive with
+    /// clips and texts.
+    song_selection: Vec<clipforge_core::SongId>,
+    /// A move or trim on the music lane in progress.
+    song_drag: Option<crate::song_view::SongDrag>,
     pending_songs: music_titles::PendingSongs,
     /// "Generate music" (#18): its window, job, preview and result.
     music_gen: generate::MusicGen,
@@ -361,7 +365,8 @@ impl EditorController {
                     });
                 cell
             },
-            music_selected: false,
+            song_selection: Vec::new(),
+            song_drag: None,
             pending_songs: music_titles::PendingSongs::default(),
             music_gen: generate::MusicGen::new(),
             text_selection: Vec::new(),
@@ -748,8 +753,13 @@ impl EditorController {
             });
         }
         on!(on_remove_all_songs, |i| i.remove_all_songs());
-        on!(on_song_move, |i, idx, up| i.song_move(idx, up));
         on!(on_song_remove, |i, idx| i.song_remove(idx));
+        on!(on_song_pressed, |i, idx, shift, toggle, code, x| i
+            .song_pressed(idx, shift, toggle, code, x));
+        on!(on_song_dragged, |i, x, invert| i.song_dragged(x, invert));
+        on!(on_song_released, |i| i.song_released());
+        on!(on_song_context, |i, idx| i.song_context(idx));
+        on!(on_split_songs, |i| i.split_songs_at_playhead());
         on!(on_music_volume_changed, |i, v| i.music_volume(v));
         on!(on_music_fades_changed, |i, fade_in, fade_out| i
             .music_fades(fade_in, fade_out));
@@ -857,17 +867,17 @@ impl EditorController {
         Rc::new(move |over| run_or_defer(&inner, move |i| i.collage_drop_hover(over)))
     }
 
-    /// Drag hover from the library: `Some(x)` in strip content pixels shows
-    /// the drop marker, `None` hides it.
-    pub(crate) fn drop_hover_handle(&self) -> Rc<dyn Fn(Option<f32>)> {
+    /// Drag hover from the library: `Some((x, y))` (x in strip content
+    /// pixels, y from the strip's top) shows the drop marker, `None` hides it.
+    pub(crate) fn drop_hover_handle(&self) -> crate::library_ui::DropHoverHook {
         let inner = Rc::clone(&self.inner);
         Rc::new(move |x| run_or_defer(&inner, move |i| i.library_drop_hover(x)))
     }
 
-    /// Drop from the library at strip content x.
-    pub(crate) fn drop_insert_handle(&self) -> Rc<dyn Fn(Vec<MediaId>, f32)> {
+    /// Drop from the library at strip content x and strip-local y.
+    pub(crate) fn drop_insert_handle(&self) -> Rc<dyn Fn(Vec<MediaId>, f32, f32)> {
         let inner = Rc::clone(&self.inner);
-        Rc::new(move |ids, x| run_or_defer(&inner, move |i| i.insert_media_at_x(&ids, x)))
+        Rc::new(move |ids, x, y| run_or_defer(&inner, move |i| i.insert_media_at_x(&ids, x, y)))
     }
 
     /// The library fixed items (capture date, rotation): clips of the open
@@ -1034,6 +1044,7 @@ impl Inner {
             Ok(()) => {
                 self.selection.retain_existing(&self.project.clips);
                 self.retain_text_selection();
+                self.retain_song_selection();
                 self.dirty_since.get_or_insert_with(Instant::now);
                 self.sync_all();
             }
@@ -1132,17 +1143,46 @@ impl Inner {
         self.insert_media(ids, at);
     }
 
-    fn insert_media_at_x(&mut self, ids: &[MediaId], x: f32) {
+    fn insert_media_at_x(&mut self, ids: &[MediaId], x: f32, y: f32) {
         let boxes = layout(&self.project.clips, self.pps);
         let at = editor_view::drop_index(&boxes, x);
-        self.insert_media(ids, at);
+        // Songs dropped on the music lane start where they were dropped.
+        let song_at = self.on_music_lane(y).then(|| self.drop_time(x));
+        self.insert_media_with(ids, at, song_at);
         self.library_drop_hover(None);
     }
 
-    fn library_drop_hover(&self, x: Option<f32>) {
+    /// Whether strip-local `y` is on the music lane.
+    fn on_music_lane(&self, y: f32) -> bool {
+        self.state().is_some_and(|w| {
+            let r = w.get_editor_strip_rect();
+            crate::song_view::music_lane_at_y(y, r.music_top, r.music_height)
+        })
+    }
+
+    /// Timeline time of a drop at strip x, in whole frames.
+    fn drop_time(&self, x: f32) -> Ticks {
+        editor_view::whole_frames(
+            crate::song_view::time_at_strip_x(x, self.pps),
+            self.project.settings.frame_rate,
+        )
+    }
+
+    fn library_drop_hover(&self, at: Option<(f32, f32)>) {
         let Some(w) = self.state() else { return };
         let s = w.global::<EditorState>();
-        match x {
+        let music_x = at
+            .filter(|(_, y)| self.on_music_lane(*y))
+            .map_or(-1.0, |(x, _)| {
+                let t = self.drop_time(x);
+                editor_view::x_at_time(
+                    &self.project.clips,
+                    &layout(&self.project.clips, self.pps),
+                    t,
+                )
+            });
+        s.set_music_drop_x(music_x);
+        match at.map(|(x, _)| x) {
             Some(x) => {
                 let boxes = layout(&self.project.clips, self.pps);
                 let to = editor_view::drop_index(&boxes, x);
@@ -1159,6 +1199,12 @@ impl Inner {
     }
 
     fn insert_media(&mut self, ids: &[MediaId], at: usize) {
+        self.insert_media_with(ids, at, None);
+    }
+
+    /// Photos and videos go in at clip index `at`; songs at `song_at` (a
+    /// drop on the music lane) or after the last song.
+    fn insert_media_with(&mut self, ids: &[MediaId], at: usize, song_at: Option<Ticks>) {
         let at = at.min(self.project.clips.len());
         let mut refs = Vec::new();
         let (mut skipped, mut in_cloud) = (0usize, 0usize);
@@ -1202,7 +1248,7 @@ impl Inner {
                 media: refs,
             });
         }
-        commands.extend(self.songs_command(songs));
+        commands.extend(self.songs_command_at(songs, song_at));
         self.apply(Command::Batch { commands });
         self.set_status(
             if skipped > 0 { 2 } else { 1 },
@@ -1246,6 +1292,7 @@ impl Inner {
             || self.cancel_transition_drag()
             || self.cancel_shift()
             || self.cancel_text_drag()
+            || self.cancel_song_drag()
         {
             return;
         }
@@ -1502,8 +1549,7 @@ impl Inner {
     }
 
     fn delete_selected(&mut self) {
-        if self.music_selected {
-            self.remove_all_songs();
+        if self.remove_selected_songs() {
             return;
         }
         if self.remove_selected_texts() {
@@ -1524,6 +1570,7 @@ impl Inner {
             self.write_fixes_back(&before);
             self.selection.retain_existing(&self.project.clips);
             self.retain_text_selection();
+            self.retain_song_selection();
             self.dirty_since.get_or_insert_with(Instant::now);
             self.preview_dirty = true;
             self.sync_all();
@@ -1536,6 +1583,7 @@ impl Inner {
             self.write_fixes_back(&before);
             self.selection.retain_existing(&self.project.clips);
             self.retain_text_selection();
+            self.retain_song_selection();
             self.dirty_since.get_or_insert_with(Instant::now);
             self.preview_dirty = true;
             self.sync_all();
@@ -1768,7 +1816,7 @@ impl Inner {
     // ----- transport --------------------------------------------------------
 
     fn scrub(&mut self, x: f32) {
-        if self.music_selected || !self.text_selection.is_empty() {
+        if self.music_selected() || !self.text_selection.is_empty() {
             // A click on empty strip space leaves the music and the texts.
             self.leave_music();
             self.leave_texts();
@@ -2051,6 +2099,7 @@ impl Inner {
             &self.project.clips,
         ))));
         s.set_playing(self.playing);
+        self.sync_can_split();
     }
 
     fn sync_inspector(&self) {

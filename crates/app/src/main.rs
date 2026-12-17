@@ -33,6 +33,7 @@ mod retouch_run;
 mod retouch_view;
 mod session;
 mod settings;
+mod song_view;
 mod sweep;
 #[cfg(test)]
 mod test_support;

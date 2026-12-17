@@ -57,12 +57,34 @@ pub(crate) fn snap_lane_dt(
     rate: FrameRate,
     snap: bool,
 ) -> EdgeSnap {
+    snap_dt(
+        &candidates(originals, gesture),
+        raw_dt,
+        edges,
+        pps,
+        rate,
+        snap,
+    )
+}
+
+/// The time delta of any timeline drag (texts, songs): with `snap` the
+/// nearest target within `SNAP_PX` pixels for any of the dragged edges
+/// `cands`, else the raw delta in whole frames.
+#[must_use]
+pub(crate) fn snap_dt(
+    cands: &[Ticks],
+    raw_dt: Ticks,
+    targets: &[Ticks],
+    pps: f32,
+    rate: FrameRate,
+    snap: bool,
+) -> EdgeSnap {
     if snap && pps > 0.0 {
         let reach = Ticks::from_seconds_f64(f64::from(SNAP_PX) / f64::from(pps)).flicks();
-        let mut cands = candidates(originals, gesture);
+        let mut cands = cands.to_vec();
         cands.sort();
         cands.dedup();
-        let mut sorted: Vec<Ticks> = edges.to_vec();
+        let mut sorted: Vec<Ticks> = targets.to_vec();
         sorted.sort();
         let mut best: Option<(i64, Ticks, Ticks)> = None;
         for &edge in &sorted {

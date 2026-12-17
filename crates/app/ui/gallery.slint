@@ -469,18 +469,19 @@ export component GalleryWindow inherits Window {
             }
         }
         Row {
-            title: "MusicLane (40 px): songs with a looped repeat and fade-out; selected + keyboard focus; empty (Add music… and Generate music…), empty at 330 px (narrow window); songs but no clips";
+            title: "MusicLane (40 px): back to back with a looped repeat and fade-out; a gap, an overlap with its crossfade, a trimmed song, one selected, a song past the end of the show, keyboard focus, drop marker; empty (Add music… and Generate music…), empty at 330 px (narrow window); songs but no clips";
             VerticalLayout {
                 spacing: Theme.space-s;
                 MusicLane {
                     width: 560px; height: Theme.bar-height; viewport-width: 560px; song-count: 2;
-                    blocks: [{ x: 0, width: 240, title: "Sunny road.mp3", repeat: false }, { x: 240, width: 180, title: "Evening.m4a", repeat: false }, { x: 420, width: 140, title: "Sunny road.mp3", repeat: true }];
-                    fade-x: 480; end-x: 560;
+                    blocks: [{ index: 0, x: 0, width: 240, title: "Sunny road.mp3" }, { index: 1, x: 240, width: 180, title: "Evening.m4a" }, { index: -1, x: 420, width: 140, title: "Sunny road.mp3", repeat: true }];
+                    fade-x: 480; end-x: 560; show-end-x: 560; songs-end-x: 420;
                 }
                 MusicLane {
-                    width: 560px; height: Theme.bar-height; viewport-width: 560px; song-count: 1; selected: true; show-focus: true;
-                    blocks: [{ x: 0, width: 560, title: "Long song with a long name.flac", repeat: false }];
-                    fade-x: 500; end-x: 560;
+                    width: 560px; height: Theme.bar-height; viewport-width: 560px; song-count: 3; selected-count: 1; show-focus: true;
+                    blocks: [{ index: 0, x: 40, width: 200, title: "Sunny road.mp3" }, { index: 1, x: 190, width: 150, title: "Evening (trimmed).m4a", selected: true, lead: 50 }, { index: 2, x: 400, width: 160, title: "Past the end.flac" }];
+                    crossfades: [{ x: 190, width: 50 }];
+                    fade-x: 380; end-x: 480; show-end-x: 480; songs-end-x: 560; drop-x: 360;
                 }
                 MusicLane { width: 560px; height: Theme.bar-height; viewport-width: 560px; song-count: 0; }
                 MusicLane { width: 330px; height: Theme.bar-height; viewport-width: 330px; song-count: 0; }
@@ -503,16 +504,16 @@ export component GalleryWindow inherits Window {
             }
         }
         Row {
-            title: "SongRow: first, middle, last (up/down disabled at the ends), long name; SwatchGroup default / keyboard focus / disabled; ChoiceGroup compact (4 options)";
+            title: "SongRow: rows in timeline order with Remove, trimmed length, long name; SwatchGroup default / keyboard focus / disabled; ChoiceGroup compact (4 options)";
             Rectangle {
                 width: 280px;
                 background: Theme.surface-pane;
                 VerticalLayout {
                     padding: Theme.space-l;
                     spacing: Theme.space-s;
-                    SongRow { title: "Sunny road.mp3"; duration-text: "3:12"; first: true; }
-                    SongRow { title: "Evening.m4a"; duration-text: "2:40"; }
-                    SongRow { title: "A very long song name that keeps going.flac"; duration-text: "12:04"; last: true; }
+                    SongRow { title: "Sunny road.mp3"; duration-text: "3:12"; }
+                    SongRow { title: "Evening.m4a"; duration-text: "0:48"; }
+                    SongRow { title: "A very long song name that keeps going.flac"; duration-text: "12:04"; }
                     SwatchGroup { label: "Background"; colors: Theme.title-backgrounds; names: ["Black", "Charcoal", "Blue", "Red", "White"]; selected-index: 2; }
                     SwatchGroup { label: "Background"; colors: Theme.title-backgrounds; names: ["Black", "Charcoal", "Blue", "Red", "White"]; selected-index: 4; }
                     SwatchGroup { label: "Background"; colors: Theme.title-backgrounds; names: ["Black", "Charcoal", "Blue", "Red", "White"]; selected-index: 0; enabled: false; }

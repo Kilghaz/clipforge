@@ -204,7 +204,7 @@ impl Inner {
             press.select_on_release = false;
         }
         let count = self.selection.ordered(&self.ids).len();
-        let over = self.strip_x_for(x, y);
+        let over = self.strip_point_for(x, y);
         let over_collage = self.collage_point_for(x, y).is_some();
         if let Some(w) = self.state() {
             let sh = w.global::<Shell>();
@@ -262,12 +262,12 @@ impl Inner {
                 self.move_selection_to(target);
                 return;
             }
-            if let (Some(strip_x), Some(insert)) =
-                (self.strip_x_for(x, y), self.drop_insert.clone())
+            if let (Some((strip_x, strip_y)), Some(insert)) =
+                (self.strip_point_for(x, y), self.drop_insert.clone())
             {
                 let ids = self.selection.ordered(&self.ids);
                 if !ids.is_empty() {
-                    insert(ids, strip_x);
+                    insert(ids, strip_x, strip_y);
                 }
             }
         } else if press.select_on_release {
@@ -295,12 +295,13 @@ impl Inner {
             .then(|| ((x - r.x) / r.width, (y - r.y) / r.height))
     }
 
-    /// If the window point is over the timeline strip, its x in strip content pixels.
-    pub(super) fn strip_x_for(&self, x: f32, y: f32) -> Option<f32> {
+    /// If the window point is over the timeline strip, its x in strip
+    /// content pixels and its y from the strip's top.
+    pub(super) fn strip_point_for(&self, x: f32, y: f32) -> Option<(f32, f32)> {
         let w = self.state()?;
         let r = w.get_editor_strip_rect();
         (x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height)
-            .then_some(x - r.x + r.scroll)
+            .then_some((x - r.x + r.scroll, y - r.y))
     }
 
     pub(super) fn marquee_start(&mut self, x: f32, y: f32, additive: bool) {

@@ -113,6 +113,7 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Remove gaps"); enabled: EditorState.can-remove-gaps; activated => { EditorState.remove-gaps(); } }
             MenuItem { title: @tr("Make collage from selected clips"); shortcut: @keys(Control + "g"); enabled: EditorState.can-make-collage; activated => { EditorState.make-collage(); } }
             MenuItem { title: @tr("Split collage into clips"); shortcut: @keys(Control + Shift + "g"); enabled: EditorState.can-split-collage; activated => { EditorState.split-collage(); } }
+            MenuItem { title: @tr("Split at playhead"); shortcut: @keys(Control + "b"); enabled: EditorState.can-split-songs; activated => { EditorState.split-songs(); } }
             MenuSeparator {}
             MenuItem { title: @tr("Add text"); shortcut: @keys(Control + "t"); activated => { EditorState.add-text(); } }
             MenuItem { title: @tr("Add collage"); activated => { EditorState.add-collage(); } }

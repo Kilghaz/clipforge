@@ -5,18 +5,19 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use clipforge_core::music::playlist_length;
+use clipforge_core::music::{add_songs, music_end, song_length};
 use clipforge_core::project::TitleBackground;
 use clipforge_core::timeline::{fit_photo_duration, total_duration};
-use clipforge_core::{Clip, Command, MediaRef, Music, Song, TextItem, Ticks};
+use clipforge_core::{Clip, Command, MediaRef, Music, TextItem, Ticks};
 use clipforge_library::ProbeState;
 use clipforge_media::MediaKind;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::Inner;
-use crate::editor_view::{self, media_ref_for};
+use crate::editor_view::media_ref_for;
 use crate::format;
-use crate::ui::{EditorState, SongBlockView, SongItem, Strings};
+use crate::song_view;
+use crate::ui::{CrossfadeView, EditorState, SongBlockView, SongItem, Strings};
 
 /// Songs picked with "Add music…" are given up on after this long.
 const PENDING_SONG_TIMEOUT: Duration = Duration::from_secs(120);
@@ -34,50 +35,20 @@ pub(super) struct PendingSongs {
 impl Inner {
     // ----- music ------------------------------------------------------------
 
-    /// Click on the music lane: the music becomes the selection.
-    pub(super) fn music_lane_pressed(&mut self) {
-        if self.cancel_trim() {
-            return;
-        }
-        self.leave_texts();
-        self.selection.clear();
-        self.music_selected = true;
-        self.sync_timeline();
-    }
-
-    /// Any clip selection (or Escape) leaves the music.
-    pub(super) fn leave_music(&mut self) {
-        if self.music_selected {
-            self.music_selected = false;
-            self.history.seal();
-        }
-    }
-
     fn set_music(&mut self, music: Music, media: Vec<MediaRef>) {
         self.apply(Command::SetMusic { music, media });
     }
 
-    pub(super) fn song_move(&mut self, index: i32, up: bool) {
-        let Ok(i) = usize::try_from(index) else {
-            return;
-        };
+    /// "Remove song" on inspector row `row` (rows follow the timeline).
+    pub(super) fn song_remove(&mut self, row: i32) {
         let mut music = self.project.music.clone();
-        let j = if up { i.checked_sub(1) } else { Some(i + 1) };
-        let Some(j) = j.filter(|j| *j < music.songs.len() && i < music.songs.len()) else {
+        let order = song_view::timeline_order(&music);
+        let Some(i) = usize::try_from(row)
+            .ok()
+            .and_then(|r| order.get(r).copied())
+        else {
             return;
         };
-        music.songs.swap(i, j);
-        self.set_music(music, Vec::new());
-    }
-
-    pub(super) fn song_remove(&mut self, index: i32) {
-        let Ok(i) = usize::try_from(index) else {
-            return;
-        };
-        let mut music = self.project.music.clone();
-        if i >= music.songs.len() {
-            return;
-        }
         music.songs.remove(i);
         self.set_music(music, Vec::new());
     }
@@ -135,10 +106,10 @@ impl Inner {
         self.set_music(music, Vec::new());
     }
 
-    /// Every photo gets the same duration so the show lasts one pass of the
-    /// playlist. One undo step.
+    /// Every photo gets the same duration so the show ends with the last
+    /// song (gaps and trims count). One undo step.
     pub(super) fn fit_to_music(&mut self) {
-        let target = playlist_length(&self.project);
+        let target = music_end(&self.project);
         let photos: Vec<usize> = (0..self.project.clips.len())
             .filter(|&i| self.project.clips[i].is_photo())
             .collect();
@@ -155,14 +126,24 @@ impl Inner {
         self.preview_dirty = true;
     }
 
-    /// Appends `refs` (audio) to the playlist, in the same undo step as
-    /// `clips_command` when given.
+    /// Adds `refs` (audio) as songs after the last song, in the same undo
+    /// step as `clips_command` when given.
     pub(super) fn songs_command(&self, refs: Vec<MediaRef>) -> Option<Command> {
+        self.songs_command_at(refs, None)
+    }
+
+    /// Adds `refs` as songs back to back from `at` (a drop on the music
+    /// lane), or after the last song when `at` is `None` or would make
+    /// three songs play at once.
+    pub(super) fn songs_command_at(
+        &self,
+        refs: Vec<MediaRef>,
+        at: Option<Ticks>,
+    ) -> Option<Command> {
         if refs.is_empty() {
             return None;
         }
-        let mut music = self.project.music.clone();
-        music.songs.extend(refs.iter().map(|r| Song::new(r.id)));
+        let music = add_songs(&self.project, &self.project.music, &refs, at);
         Some(Command::SetMusic { music, media: refs })
     }
 
@@ -317,31 +298,52 @@ impl Inner {
         let s = w.global::<EditorState>();
         let clips = self.display_clips();
         let boxes = self.display_boxes();
-        let lane = editor_view::music_lane(&self.project, &clips, &boxes);
+        let shown = self.display_music();
+        let lane = song_view::music_lane(&self.project, shown, &clips, &boxes);
         let blocks: Vec<SongBlockView> = lane
             .blocks
             .iter()
             .map(|b| SongBlockView {
+                index: if b.repeat { -1 } else { count(b.song) },
                 x: b.x,
                 width: b.width,
                 title: SharedString::from(b.title.as_str()),
                 repeat: b.repeat,
+                lead: b.lead,
+                selected: !b.repeat
+                    && shown
+                        .songs
+                        .get(b.song)
+                        .is_some_and(|song| self.song_selection.contains(&song.id)),
             })
             .collect();
         s.set_song_blocks(ModelRc::new(VecModel::from(blocks)));
+        let crossfades: Vec<CrossfadeView> = lane
+            .crossfades
+            .iter()
+            .map(|(x, width)| CrossfadeView {
+                x: *x,
+                width: *width,
+            })
+            .collect();
+        s.set_music_crossfades(ModelRc::new(VecModel::from(crossfades)));
         s.set_music_fade_x(lane.fade_x);
         s.set_music_end_x(lane.end_x);
-        s.set_music_selected(self.music_selected);
+        s.set_music_show_end_x(lane.show_end_x);
+        s.set_music_songs_end_x(lane.songs_end_x);
+        s.set_music_selected(self.music_selected());
+        s.set_music_selected_count(count(self.song_selection.len()));
         let music = &self.project.music;
-        let songs: Vec<SongItem> = music
-            .songs
-            .iter()
-            .map(|song| {
+        let songs: Vec<SongItem> = song_view::timeline_order(music)
+            .into_iter()
+            .map(|i| {
+                let song = &music.songs[i];
                 let m = self.project.media_ref(song.media);
                 SongItem {
                     title: SharedString::from(m.map(|m| m.name.as_str()).unwrap_or_default()),
                     duration_text: SharedString::from(
-                        m.and_then(|m| m.duration)
+                        Some(song_length(&self.project, song))
+                            .filter(|l| *l > Ticks::ZERO)
                             .map(format::duration)
                             .unwrap_or_default(),
                     ),
@@ -357,12 +359,11 @@ impl Inner {
         }
         s.set_music_loop(music.looped);
         s.set_music_duck(music.duck);
-        let playlist = playlist_length(&self.project);
-        s.set_music_length_text(format::duration(playlist).into());
+        let end = music_end(&self.project);
+        s.set_music_length_text(format::duration(end).into());
         s.set_show_length_text(format::duration(total_duration(&self.project.clips)).into());
-        s.set_can_fit_music(
-            playlist > Ticks::ZERO && self.project.clips.iter().any(Clip::is_photo),
-        );
+        s.set_can_fit_music(end > Ticks::ZERO && self.project.clips.iter().any(Clip::is_photo));
+        self.sync_can_split();
     }
 
     /// Colour-card controls in the clip inspector.

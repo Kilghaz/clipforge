@@ -72,7 +72,7 @@ struct Inner {
     /// Editor hook: a preview-size thumbnail is ready.
     preview_ready: Option<PreviewThumbHook>,
     /// Editor hook: drag hover over the strip (`Some(x)` in strip content px) or leave.
-    drop_hover: Option<Rc<dyn Fn(Option<f32>)>>,
+    drop_hover: Option<DropHoverHook>,
     /// Editor hook: drop these items at strip content x.
     drop_insert: Option<DropInsertHook>,
     /// Press-and-drag state.
@@ -138,7 +138,9 @@ const RESULT_VISIBLE: Duration = Duration::from_secs(8);
 pub(crate) type CollageDropHook = Rc<dyn Fn(Vec<MediaId>, Option<(f32, f32)>)>;
 
 /// Callback that inserts library items into the timeline at a strip x.
-type DropInsertHook = Rc<dyn Fn(Vec<MediaId>, f32)>;
+type DropInsertHook = Rc<dyn Fn(Vec<MediaId>, f32, f32)>;
+/// Library drag over the strip: (content x, strip-local y), `None` off it.
+pub(crate) type DropHoverHook = Rc<dyn Fn(Option<(f32, f32)>)>;
 /// Preview thumbnail made (`Some`) or failed (`None`), for the editor.
 type PreviewThumbHook = Rc<dyn Fn(MediaId, Option<PathBuf>)>;
 
@@ -454,7 +456,7 @@ impl LibraryController {
         &self,
         add: Rc<dyn Fn(Vec<MediaId>)>,
         preview_ready: PreviewThumbHook,
-        drop_hover: Rc<dyn Fn(Option<f32>)>,
+        drop_hover: DropHoverHook,
         drop_insert: DropInsertHook,
     ) {
         let mut i = self.inner.borrow_mut();

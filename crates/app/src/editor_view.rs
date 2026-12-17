@@ -12,8 +12,7 @@ pub(crate) use thumb::*;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use clipforge_core::music::song_spans;
-use clipforge_core::timeline::{effective_overlap, placements, total_duration};
+use clipforge_core::timeline::{effective_overlap, placements};
 use clipforge_core::{
     Clip, ClipId, Command, MediaId, MediaRef, Project, RefKind, Ticks, Transform,
 };
@@ -911,62 +910,6 @@ pub(crate) fn split_songs(refs: Vec<MediaRef>) -> (Vec<MediaRef>, Vec<MediaRef>)
     refs.into_iter().partition(|r| r.kind != RefKind::Audio)
 }
 
-/// One song on the music lane.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct SongBlock {
-    /// Index into `Music::songs`.
-    pub song: usize,
-    pub x: f32,
-    pub width: f32,
-    pub title: String,
-    /// A second or later pass of a looped playlist.
-    pub repeat: bool,
-}
-
-/// The music lane: song blocks on the strip's time scale, and where the
-/// fade-out starts and the music ends (strip x).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct MusicLane {
-    pub blocks: Vec<SongBlock>,
-    pub fade_x: f32,
-    pub end_x: f32,
-}
-
-#[must_use]
-pub(crate) fn music_lane(project: &Project, clips: &[Clip], boxes: &[ClipBox]) -> MusicLane {
-    let show_end = total_duration(clips);
-    let spans = song_spans(project, show_end);
-    let mut seen = vec![false; project.music.songs.len()];
-    let blocks: Vec<SongBlock> = spans
-        .iter()
-        .map(|s| {
-            let x = x_at_time(clips, boxes, s.start);
-            let end = x_at_time(clips, boxes, s.end());
-            let repeat = seen.get(s.song).copied().unwrap_or(false);
-            if let Some(v) = seen.get_mut(s.song) {
-                *v = true;
-            }
-            SongBlock {
-                song: s.song,
-                x,
-                width: (end - x).max(1.0),
-                title: project
-                    .media_ref(s.media)
-                    .map(|m| m.name.clone())
-                    .unwrap_or_default(),
-                repeat,
-            }
-        })
-        .collect();
-    let end = spans.last().map_or(Ticks::ZERO, |s| s.end());
-    let fade = project.music.fade_out.max(Ticks::ZERO).min(end);
-    MusicLane {
-        blocks,
-        fade_x: x_at_time(clips, boxes, end - fade),
-        end_x: x_at_time(clips, boxes, end),
-    }
-}
-
 /// Shortest a trimmed clip may become.
 pub(crate) const MIN_TRIM: Ticks = Ticks::from_millis(200);
 
@@ -1741,60 +1684,6 @@ mod tests {
         .apply(&mut p)
         .unwrap();
         p
-    }
-
-    fn with_songs(mut p: Project, songs: &[(i64, &str)]) -> Project {
-        let refs: Vec<MediaRef> = songs.iter().map(|(s, n)| audio(*s, n)).collect();
-        let music = clipforge_core::Music {
-            songs: refs
-                .iter()
-                .map(|r| clipforge_core::Song::new(r.id))
-                .collect(),
-            ..clipforge_core::Music::default()
-        };
-        Command::SetMusic { music, media: refs }
-            .apply(&mut p)
-            .unwrap();
-        p
-    }
-
-    #[test]
-    fn song_blocks_follow_the_playlist_and_mark_repeats() {
-        let p = with_songs(
-            photo_project(&[4, 4, 4, 4, 4]),
-            &[(7, "a.mp3"), (5, "b.mp3")],
-        );
-        let boxes = layout(&p.clips, 20.0);
-        let lane = music_lane(&p, &p.clips, &boxes);
-        let summary: Vec<(usize, f32, f32, bool)> = lane
-            .blocks
-            .iter()
-            .map(|b| (b.song, b.x, b.width, b.repeat))
-            .collect();
-        assert_eq!(
-            summary,
-            vec![
-                (0, 0.0, 140.0, false),
-                (1, 140.0, 100.0, false),
-                (0, 240.0, 140.0, true),
-                (1, 380.0, 20.0, true),
-            ]
-        );
-        assert_eq!(lane.blocks[0].title, "a.mp3");
-        assert!((lane.end_x - 400.0).abs() < 1e-3);
-        assert!((lane.fade_x - 340.0).abs() < 1e-3, "3 s fade out");
-    }
-
-    #[test]
-    fn song_blocks_are_empty_without_songs() {
-        let p = photo_project(&[4]);
-        let lane = music_lane(&p, &p.clips, &layout(&p.clips, 10.0));
-        assert!(lane.blocks.is_empty());
-        let p = with_songs(Project::new(), &[(7, "a.mp3")]);
-        assert!(
-            music_lane(&p, &p.clips, &[]).blocks.is_empty(),
-            "no clips, no show"
-        );
     }
 
     #[test]
