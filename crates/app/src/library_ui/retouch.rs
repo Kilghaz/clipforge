@@ -693,8 +693,29 @@ impl Inner {
         }
     }
 
+    /// Context menu and inspector "Remove objects…": the one selected photo.
+    pub(super) fn open_retouch_selected(&mut self) {
+        let ids = self.selection.ordered(&self.ids);
+        let [id] = ids.as_slice() else { return };
+        self.open_retouch_for(*id);
+    }
+
+    /// Context menu and inspector "Restore original": every selected photo
+    /// that has a cleaned copy, in one fix.
+    pub(super) fn restore_selected(&mut self) {
+        let ids = self.selection.ordered(&self.ids);
+        let cleaned: Vec<MediaId> = {
+            let cat = self.library.catalogue();
+            ids.into_iter()
+                .filter(|id| cat.get(*id).is_ok_and(|r| r.organise.cleaned.is_some()))
+                .collect()
+        };
+        if !cleaned.is_empty() {
+            self.restore_original(&cleaned);
+        }
+    }
+
     /// "Restore original": the cleaned file goes away from these photos.
-    #[allow(dead_code)] // Reached through the controller (ST-31).
     pub(super) fn restore_original(&mut self, ids: &[MediaId]) {
         if let Err(e) = self.library.set_cleaned(ids, None) {
             warn!(error = %e, "cannot restore the original photos");
@@ -993,6 +1014,83 @@ mod tests {
         f.c.restore_original(&[f.id]);
         assert!(f.stored().is_none());
         assert_eq!(f.fixed.get(), 2);
+    }
+
+    fn lib(f: &Fixture) -> crate::ui::LibraryState<'_> {
+        f.env.window.global::<crate::ui::LibraryState>()
+    }
+
+    fn select(f: &Fixture, ids: &[MediaId]) {
+        f.inner(|i| {
+            i.selection.ids = ids.iter().copied().collect();
+            i.sync_menu_flags();
+        });
+    }
+
+    fn clean(f: &Fixture, id: MediaId) {
+        let p = f.env.dirs.data.join(format!("c{id}.png"));
+        std::fs::write(&p, b"x").unwrap();
+        f.env.library.set_cleaned(&[id], Some(&p)).unwrap();
+    }
+
+    #[test]
+    fn menu_flags_follow_the_selection() {
+        let f = fixture(true);
+        let video = f.env.import(&["video_sdr_h264.mp4"], None)[0];
+        f.inner(Inner::refresh);
+        select(&f, &[f.id]);
+        assert!(lib(&f).get_menu_can_retouch());
+        assert!(!lib(&f).get_menu_can_restore());
+        select(&f, &[video]);
+        assert!(!lib(&f).get_menu_can_retouch());
+        select(&f, &[f.id, video]);
+        assert!(!lib(&f).get_menu_can_retouch());
+        clean(&f, f.id);
+        select(&f, &[f.id, video]);
+        assert!(lib(&f).get_menu_can_restore(), "any cleaned photo");
+        select(&f, &[f.id]);
+        assert!(lib(&f).get_menu_can_retouch());
+    }
+
+    #[test]
+    fn open_retouch_callback_opens_the_selected_photo() {
+        let f = fixture(true);
+        select(&f, &[f.id]);
+        lib(&f).invoke_open_retouch();
+        f.settle();
+        assert!(f.window().window().is_visible());
+    }
+
+    #[test]
+    fn restore_callback_clears_all_selected_cleaned_photos_in_one_fix() {
+        let f = fixture(true);
+        let two = f.env.import(&["photo_portrait.png"], None)[0];
+        let video = f.env.import(&["video_sdr_h264.mp4"], None)[0];
+        f.inner(Inner::refresh);
+        clean(&f, f.id);
+        clean(&f, two);
+        select(&f, &[f.id, two, video]);
+        lib(&f).invoke_restore_original();
+        assert!(f.stored().is_none());
+        assert!(f.env.library.catalogue().get(two).unwrap().organise.cleaned.is_none());
+        assert_eq!(f.fixed.get(), 1, "one fix for all");
+        assert!(!lib(&f).get_menu_can_restore());
+    }
+
+    #[test]
+    fn inspector_and_cell_show_the_cleaned_state() {
+        let f = fixture(true);
+        select(&f, &[f.id]);
+        f.inner(|i| i.refresh_inspector());
+        assert!(!lib(&f).get_inspector().cleaned);
+        assert!(lib(&f).get_inspector().can_retouch);
+        clean(&f, f.id);
+        f.inner(Inner::refresh);
+        assert!(lib(&f).get_inspector().cleaned);
+        let rec = f.env.library.catalogue().get(f.id).unwrap();
+        let mut cell = crate::ui::MediaCell::default();
+        crate::library_ui::fill_cell(&mut cell, &rec);
+        assert!(cell.cleaned);
     }
 
     #[test]

@@ -117,6 +117,8 @@ impl Inner {
         if self.selection.ids.len() > clipforge_core::collage::MAX_SLOTS {
             let s = w.global::<LibraryState>();
             s.set_menu_can_crop(false);
+            s.set_menu_can_retouch(false);
+            s.set_menu_can_restore(false);
             s.set_menu_can_collage(false);
             return;
         }
@@ -126,6 +128,8 @@ impl Inner {
         drop(cat);
         let s = w.global::<LibraryState>();
         s.set_menu_can_crop(records.len() == 1 && records.iter().all(can_set_crop));
+        s.set_menu_can_retouch(records.len() == 1 && records.iter().all(super::retouch::can_retouch));
+        s.set_menu_can_restore(records.iter().any(|r| r.organise.cleaned.is_some()));
         s.set_menu_can_collage(
             (clipforge_core::collage::MIN_SLOTS..=clipforge_core::collage::MAX_SLOTS)
                 .contains(&records.len())

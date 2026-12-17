@@ -317,6 +317,8 @@ impl LibraryController {
             }
         });
         on!(on_open_crop, |i| i.open_crop());
+        on!(on_open_retouch, |i| i.open_retouch_selected());
+        on!(on_restore_original, |i| i.restore_selected());
         on!(on_picture_open_crop, |i| i.picture_open_crop());
         on!(on_picture_rotate, |i, turns| i.picture_rotate(turns));
         on!(on_picture_toggle_tag, |i, id| i
@@ -484,26 +486,22 @@ impl LibraryController {
 
     /// Opens the remove objects window for a photo (no-op for anything
     /// else).
-    #[allow(dead_code)] // The menu and inspector entries (ST-31) call it.
     pub(crate) fn open_retouch(&self, id: MediaId) {
         run_or_defer(&self.inner, move |i| i.open_retouch_for(id));
     }
 
-    #[allow(dead_code)] // The editor's hook (ST-31) takes it.
     pub(crate) fn open_retouch_handle(&self) -> Rc<dyn Fn(MediaId)> {
         let inner = Rc::clone(&self.inner);
         Rc::new(move |id| run_or_defer(&inner, move |i| i.open_retouch_for(id)))
     }
 
     /// Takes the cleaned file away from these photos (one undo step).
-    #[allow(dead_code)] // The "Restore original" entry (ST-31) calls it.
     pub(crate) fn restore_original(&self, ids: &[MediaId]) {
         let ids = ids.to_vec();
         run_or_defer(&self.inner, move |i| i.restore_original(&ids));
     }
 
     /// Whether the remove objects window can open for this photo.
-    #[allow(dead_code)] // The menu and inspector flags (ST-31) call it.
     pub(crate) fn can_retouch(record: &clipforge_library::MediaRecord) -> bool {
         retouch::can_retouch(record)
     }
@@ -694,6 +692,7 @@ impl Inner {
         self.rebuild_rows();
         self.sync_selection_count();
         self.refresh_inspector();
+        self.sync_menu_flags();
     }
 
     /// Breadcrumb, folder choices, tags and filter state for the UI.
@@ -1171,6 +1170,7 @@ fn fill_cell(c: &mut MediaCell, r: &MediaRecord) {
     });
     c.sharpness = level;
     c.sharpness_score = score;
+    c.cleaned = r.kind == MediaKind::Photo && r.organise.cleaned.is_some();
     c.subtitle = SharedString::from(match &r.info {
         Some(info) => match (info.duration, info.display_size()) {
             (Some(d), _) => format::duration(d),
@@ -1232,6 +1232,8 @@ fn inspector_info(r: &MediaRecord, tags: &[(Tag, u64)]) -> InspectorInfo {
         captured_edited: r.organise.captured_override_ms.is_some(),
         rotation_edited: r.organise.rotation_override.is_some(),
         crop_set: r.organise.crop.is_some(),
+        cleaned: r.organise.cleaned.is_some(),
+        can_retouch: retouch::can_retouch(r),
         date: crate::ui::Date {
             year: i32::try_from(y).unwrap_or(2000),
             month: i32::try_from(m).unwrap_or(1),

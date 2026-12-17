@@ -35,6 +35,8 @@ export struct MediaCell {
     /// Sharpness level of a photo: -1 not checked, 0 sharp, 1 slightly blurry, 2 too blurry.
     sharpness: int,
     sharpness-score: int,
+    /// A photo whose objects were removed (it shows its cleaned copy).
+    cleaned: bool,
 }
 
 /// A virtual folder tile (grid) or row (list).
@@ -100,6 +102,9 @@ export struct InspectorInfo {
     rotation-edited: bool,
     /// A photo with a crop area (ADR-0015).
     crop-set: bool,
+    /// A photo with a cleaned copy (#28), and whether the window can open.
+    cleaned: bool,
+    can-retouch: bool,
     /// The capture time for the date and time pickers.
     date: Date,
     time: Time,
@@ -111,6 +116,11 @@ export global LibraryState {
     in-out property <bool> menu-can-crop;
     in-out property <bool> menu-can-collage;
     callback open-crop();
+    /// Context menu: exactly one photo that can be cleaned / any cleaned photo selected.
+    in-out property <bool> menu-can-retouch;
+    in-out property <bool> menu-can-restore;
+    callback open-retouch();
+    callback restore-original();
     callback add-selection-as-collage();
     /// Free cells of the collage selected in the editor (-1: none selected).
     in-out property <int> collage-room: -1;
@@ -294,6 +304,13 @@ export component KindBadge inherits Badge {
     label: root.missing ? @tr("File missing") : root.failed ? @tr("Could not be read") : (root.cloud ? @tr("Not downloaded") : (root.kind == 1 ? @tr("Video") : @tr("Audio")));
 }
 
+/// "Objects removed": the photo shows its cleaned copy (#28).
+export component CleanedBadge inherits Badge {
+    icon: Icons.sparkle;
+    tint: Theme.accent;
+    label: @tr("Objects removed");
+}
+
 /// "In this project" mark on library items.
 component UsedBadge inherits Badge {
     icon: Icons.checkmark-circle;
@@ -410,6 +427,11 @@ export component CellView inherits Rectangle {
                 cloud: root.cell.cloud;
                 failed: root.cell.failed;
                 missing: root.cell.missing;
+                x: parent.width - self.width - Theme.space-xs;
+                y: Theme.space-xs;
+            }
+            // Top right like the kind badge, which wins when both apply.
+            if root.cell.cleaned && root.cell.kind == 0 && !root.cell.cloud && !root.cell.failed && !root.cell.missing : CleanedBadge {
                 x: parent.width - self.width - Theme.space-xs;
                 y: Theme.space-xs;
             }
@@ -1262,6 +1284,30 @@ export component LibraryPage inherits Rectangle {
                             clicked => { LibraryState.open-crop(); }
                         }
                     }
+                    if root.inspector.kind == 0 : HorizontalLayout {
+                        spacing: Theme.space-s;
+                        Caption { text: @tr("Objects removed"); width: 80px; vertical-alignment: center; }
+                        Text {
+                            text: root.inspector.cleaned ? @tr("Yes") : @tr("No");
+                            color: Theme.text;
+                            font-size: Theme.font-caption;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        if root.inspector.cleaned : ActionButton {
+                            text: @tr("Restore original");
+                            clicked => { LibraryState.restore-original(); }
+                        }
+                        IconButton {
+                            width: 24px; height: 24px;
+                            icon: Icons.paint-brush;
+                            quiet: true;
+                            enabled: root.inspector.can-retouch;
+                            tooltip: @tr("Remove objects…");
+                            clicked => { LibraryState.open-retouch(); }
+                        }
+                    }
                     HorizontalLayout {
                         spacing: Theme.space-s;
                         Caption { text: @tr("Captured"); width: 80px; vertical-alignment: center; }
@@ -1395,6 +1441,16 @@ export component LibraryPage inherits Rectangle {
                 title: @tr("Crop area…");
                 enabled: LibraryState.menu-can-crop;
                 activated => { LibraryState.open-crop(); }
+            }
+            MenuItem {
+                title: @tr("Remove objects…");
+                enabled: LibraryState.menu-can-retouch;
+                activated => { LibraryState.open-retouch(); }
+            }
+            MenuItem {
+                title: @tr("Restore original");
+                enabled: LibraryState.menu-can-restore;
+                activated => { LibraryState.restore-original(); }
             }
             Menu {
                 title: @tr("Tags");

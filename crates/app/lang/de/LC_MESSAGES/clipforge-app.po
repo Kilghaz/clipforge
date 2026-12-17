@@ -1366,6 +1366,22 @@ msgstr "Als Collage hinzufügen"
 msgid "Crop area…"
 msgstr "Bildausschnitt…"
 
+# Remove objects entry points (#28)
+msgid "Remove objects…"
+msgstr "Objekte entfernen…"
+
+msgid "Restore original"
+msgstr "Original wiederherstellen"
+
+msgid "Objects removed"
+msgstr "Objekte entfernt"
+
+msgid "Yes"
+msgstr "Ja"
+
+msgid "No"
+msgstr "Nein"
+
 msgid "Picture transform handles"
 msgstr "Griffe für die Bildtransformation"
 
