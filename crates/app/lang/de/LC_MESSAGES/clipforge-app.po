@@ -2033,7 +2033,7 @@ msgid "Brush size"
 msgstr "Pinselgröße"
 
 msgid "Clear"
-msgstr "Zurücksetzen"
+msgstr "Striche löschen"
 
 msgid "Photo – brush over what should be removed"
 msgstr "Foto – male über das, was entfernt werden soll"
@@ -2070,3 +2070,9 @@ msgstr "Das Foto hat sich geändert. Schließe das Fenster und öffne es erneut.
 
 msgid "The cleaned photo could not be saved."
 msgstr "Das bereinigte Foto konnte nicht gespeichert werden."
+
+msgid "Close without saving"
+msgstr "Schließen ohne Speichern"
+
+msgid "Preparing the result…"
+msgstr "Bereite das Ergebnis vor …"

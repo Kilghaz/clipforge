@@ -718,21 +718,21 @@ export component GalleryWindow inherits Window {
             TextBlockTile { width: 160px; height: 118px; name: "A very long block name that elides"; tile: { index: 3, has-image: false }; }
         }
         Row {
-            title: "RetouchCanvas: brushing (brushed area tinted with the accent, brush radius 5 %) and the result preview (no tint); portrait photo";
+            title: "RetouchCanvas: brushing (brushed area tinted with the accent, brush radius 5 %), the result preview (no tint) and a narrow canvas (photo shape follows the sample)";
             Rectangle {
                 width: 420px;
                 height: 280px;
-                RetouchCanvas { width: parent.width; height: parent.height; label: "Photo"; source: root.sample; overlay: Icons.paint-brush; has-image: true; aspect: 1.3333; brush: 0.05; show-overlay: true; active: true; }
+                RetouchCanvas { width: parent.width; height: parent.height; label: "Photo"; source: root.sample; overlay: Icons.paint-brush; has-image: true; aspect: root.sample.width / root.sample.height; brush: 0.05; show-overlay: true; active: true; }
             }
             Rectangle {
                 width: 420px;
                 height: 280px;
-                RetouchCanvas { width: parent.width; height: parent.height; label: "Photo"; source: root.sample; has-image: true; aspect: 1.3333; show-overlay: false; active: false; }
+                RetouchCanvas { width: parent.width; height: parent.height; label: "Photo"; source: root.sample; has-image: true; aspect: root.sample.width / root.sample.height; show-overlay: false; active: false; }
             }
             Rectangle {
                 width: 200px;
                 height: 280px;
-                RetouchCanvas { width: parent.width; height: parent.height; label: "Photo"; source: root.sample; overlay: Icons.paint-brush; has-image: true; aspect: 0.75; brush: 0.03; }
+                RetouchCanvas { width: parent.width; height: parent.height; label: "Photo"; source: root.sample; overlay: Icons.paint-brush; has-image: true; aspect: root.sample.width / root.sample.height; brush: 0.03; }
             }
         }
         Row {

@@ -29,6 +29,17 @@ use crate::ui::RetouchWindow;
 /// The longer side of the picture the window shows for a result.
 const PREVIEW_SIDE: u32 = 1280;
 
+/// The longer side of the overlay picture; the canvas scales it up.
+const OVERLAY_SIDE: u32 = 640;
+
+/// Pictures a background job hands to the window.
+enum Loaded {
+    /// The photo's preview thumbnail, turned like the library shows it.
+    Base(Picture),
+    /// The downscaled, turned result of the pass with this number.
+    Result(u64, Picture),
+}
+
 /// What the window needs from the app, set once at start.
 #[derive(Clone)]
 pub(super) struct RetouchEnv {
@@ -58,13 +69,15 @@ pub(super) struct RetouchEdit {
     save: Option<Receiver<Result<PathBuf, FailKind>>>,
     /// Pass counter: a downscaled result of an older pass is ignored.
     pass: u64,
-    preview_tx: Sender<(u64, Picture)>,
-    preview_rx: Receiver<(u64, Picture)>,
+    preview_tx: Sender<Loaded>,
+    preview_rx: Receiver<Loaded>,
     preview_image: Option<slint::Image>,
-    /// Keep was pressed before the result's picture was ready.
-    keep_pending: bool,
+    /// Keep was pressed before the picture of this pass was ready.
+    keep_pending: Option<u64>,
     /// The strokes changed: draw the overlay again on the next tick.
     overlay_dirty: bool,
+    /// How often the overlay was drawn (tests).
+    overlay_draws: u32,
 }
 
 /// The number the window uses for a failure.
@@ -91,20 +104,8 @@ fn to_image(p: &Picture) -> slint::Image {
     ))
 }
 
-/// The result as the window shows it: at most `PREVIEW_SIDE` on the longer
-/// side, turned like the photo is in the library.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn preview_picture(p: &Picture, turn: Quarter) -> Option<Picture> {
-    let img = image::RgbaImage::from_raw(p.width, p.height, p.rgba.clone())?;
-    let long = p.width.max(p.height);
-    let img = if long > PREVIEW_SIDE {
-        let scale = f64::from(PREVIEW_SIDE) / f64::from(long);
-        let w = (f64::from(p.width) * scale).round().max(1.0) as u32;
-        let h = (f64::from(p.height) * scale).round().max(1.0) as u32;
-        image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle)
-    } else {
-        img
-    };
+/// Turns a picture by the library's quarter turn.
+fn turned(img: image::RgbaImage, turn: Quarter) -> Picture {
     let img = match turn {
         Quarter::None => img,
         Quarter::Cw90 => image::imageops::rotate90(&img),
@@ -112,18 +113,54 @@ fn preview_picture(p: &Picture, turn: Quarter) -> Option<Picture> {
         Quarter::Cw270 => image::imageops::rotate270(&img),
     };
     let (width, height) = img.dimensions();
-    Some(Picture {
+    Picture {
         width,
         height,
         rgba: img.into_raw(),
-    })
+    }
+}
+
+/// The result as the window shows it: at most `PREVIEW_SIDE` on the longer
+/// side, turned like the photo is in the library. Works on the borrowed
+/// buffer (no copy of a full-size picture).
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn preview_picture(p: &Picture, turn: Quarter) -> Option<Picture> {
+    let long = p.width.max(p.height);
+    let img = if long > PREVIEW_SIDE {
+        let src =
+            image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(p.width, p.height, &p.rgba[..])?;
+        let scale = f64::from(PREVIEW_SIDE) / f64::from(long);
+        let w = (f64::from(p.width) * scale).round().max(1.0) as u32;
+        let h = (f64::from(p.height) * scale).round().max(1.0) as u32;
+        image::imageops::resize(&src, w, h, image::imageops::FilterType::Triangle)
+    } else {
+        image::RgbaImage::from_raw(p.width, p.height, p.rgba.clone())?
+    };
+    Some(turned(img, turn))
+}
+
+/// A picture file decoded and turned (for the preview thumbnail).
+fn decode_turned(path: &Path, turn: Quarter) -> Option<Picture> {
+    let img = image::open(path).ok()?.into_rgba8();
+    Some(turned(img, turn))
 }
 
 /// The strokes as a white picture whose alpha is the mask; the window tints it.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn overlay_image(session: &Session, width: u32, height: u32) -> slint::Image {
     if session.strokes().is_empty() || width == 0 || height == 0 {
         return slint::Image::default();
     }
+    let long = width.max(height);
+    let (width, height) = if long > OVERLAY_SIDE {
+        let k = f64::from(OVERLAY_SIDE) / f64::from(long);
+        (
+            (f64::from(width) * k).round().max(1.0) as u32,
+            (f64::from(height) * k).round().max(1.0) as u32,
+        )
+    } else {
+        (width, height)
+    };
     let mask = crate::retouch_view::overlay_mask(session.strokes(), width, height);
     let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
     for (px, a) in buf.make_mut_slice().iter_mut().zip(&mask.data) {
@@ -165,6 +202,7 @@ pub(super) fn create_window(
     on!(on_cancel, |i| i.retouch_cancel());
     on!(on_done, |i| i.retouch_close());
     on!(on_dismiss_failure, |i| i.retouch_dismiss());
+    on!(on_discard, |i| i.retouch_discard());
     let t = Rc::clone(inner);
     w.window().on_close_requested(move || {
         // The title bar's close works like Done; the controller hides the
@@ -176,10 +214,37 @@ pub(super) fn create_window(
 }
 
 impl Inner {
+    /// Starts a job that decodes and turns the preview thumbnail.
+    fn load_base(&self, path: PathBuf) {
+        let Some(e) = self.retouch.as_ref() else {
+            return;
+        };
+        let (tx, turn) = (e.preview_tx.clone(), e.session.turn);
+        self.library.scheduler().submit(
+            Priority::Interactive,
+            "retouch-thumb",
+            move |_| -> JobOutcome {
+                if let Some(pic) = decode_turned(&path, turn) {
+                    let _ = tx.send(Loaded::Base(pic));
+                }
+                Ok(())
+            },
+        );
+    }
+
     /// Opens the window for the photo `id` (the picture shown is its current
-    /// one: a cleaned photo is cleaned further).
+    /// one: a cleaned photo is cleaned further). When the window is already
+    /// open it only comes to the front; the session goes on.
     pub(super) fn open_retouch_for(&mut self, id: MediaId) {
+        let Some(w) = self
+            .retouch_window
+            .as_ref()
+            .map(ComponentHandle::clone_strong)
+        else {
+            return;
+        };
         if self.retouch.is_some() {
+            self.show_retouch(&w);
             return;
         }
         let Ok(record) = self.library.catalogue().get(id) else {
@@ -188,52 +253,53 @@ impl Inner {
         if !can_retouch(&record) || self.retouch_env.is_none() {
             return;
         }
-        let Some(w) = self
-            .retouch_window
-            .as_ref()
-            .map(ComponentHandle::clone_strong)
-        else {
-            return;
+        // A cleaned file that has gone missing falls back to the photo, as
+        // the thumbnails do.
+        let source = if record.picture_path().is_file() {
+            record.picture_path().to_path_buf()
+        } else {
+            record.path.clone()
         };
         let turn = crate::editor_view::quarter_of(record.extra_rotation());
         let (preview_tx, preview_rx) = unbounded();
-        let mut edit = RetouchEdit {
+        let edit = RetouchEdit {
             id,
-            source: record.picture_path().to_path_buf(),
+            source,
             turn,
             session: Session::new(turn),
             base: None,
             result: None,
-            base_image: slint::Image::default(),
+            base_image: self.images.get(&id).cloned().unwrap_or_default(),
             model_missing: !model_available(),
-            waiting: false,
+            waiting: true,
             run: None,
             save: None,
             pass: 0,
             preview_tx,
             preview_rx,
             preview_image: None,
-            keep_pending: false,
+            keep_pending: None,
             overlay_dirty: false,
+            overlay_draws: 0,
         };
-        match self
-            .library
-            .request_thumb(id, ThumbLevel::Preview, Priority::Interactive)
-            .and_then(|p| super::crop::load_turned(&p, turn))
-        {
-            Some((img, ..)) => edit.base_image = img,
-            None => {
-                edit.waiting = true;
-                edit.base_image = self.images.get(&id).cloned().unwrap_or_default();
-            }
-        }
         w.set_image(edit.base_image.clone());
         w.set_overlay(slint::Image::default());
         self.retouch = Some(edit);
+        // The 1280 px thumbnail is decoded in a job; until then the grid's
+        // small picture shows.
+        if let Some(p) = self
+            .library
+            .request_thumb(id, ThumbLevel::Preview, Priority::Interactive)
+        {
+            self.load_base(p);
+        }
         self.sync_retouch();
+        self.show_retouch(&w);
+    }
+
+    fn show_retouch(&self, w: &RetouchWindow) {
         if let Err(e) = w.show() {
             warn!(error = %e, "cannot show the remove objects window");
-            self.retouch = None;
             return;
         }
         crate::window_chrome::dark_title_bar(w.window());
@@ -242,21 +308,14 @@ impl Inner {
         }
     }
 
-    /// The preview thumbnail arrived while the window waits for it.
+    /// The preview thumbnail was made while the window waits for it.
     pub(super) fn retouch_preview_ready(&mut self, id: MediaId, path: &Path) {
-        let Some(edit) = self.retouch.as_mut().filter(|e| e.id == id && e.waiting) else {
-            return;
-        };
-        edit.waiting = false;
-        if edit.session.kept > 0 {
-            return;
-        }
-        if let Some((img, ..)) = super::crop::load_turned(path, edit.turn) {
-            edit.base_image = img;
-            edit.overlay_dirty = true;
-            if edit.session.phase != Phase::Preview {
-                self.sync_retouch();
-            }
+        if self
+            .retouch
+            .as_ref()
+            .is_some_and(|e| e.id == id && e.waiting && e.session.kept == 0)
+        {
+            self.load_base(path.to_path_buf());
         }
     }
 
@@ -273,6 +332,7 @@ impl Inner {
             Phase::Saving => (3, None),
             Phase::Failed(k) => (4, Some(*k)),
         };
+        w.set_waiting_result(e.session.phase == Phase::Preview && e.preview_image.is_none());
         w.set_phase(phase);
         w.set_fail_kind(fail.map_or(-1, fail_index));
         if let Phase::Running { progress } = e.session.phase {
@@ -307,6 +367,7 @@ impl Inner {
             return;
         }
         e.overlay_dirty = false;
+        e.overlay_draws += 1;
         let size = e.base_image.size();
         w.set_overlay(overlay_image(&e.session, size.width, size.height));
     }
@@ -432,7 +493,7 @@ impl Inner {
         e.base = e.result.take();
         match e.preview_image.take() {
             Some(img) => e.base_image = img,
-            None => e.keep_pending = true,
+            None => e.keep_pending = Some(e.pass),
         }
         e.overlay_dirty = true;
         self.sync_retouch();
@@ -442,6 +503,9 @@ impl Inner {
         let Some(e) = self.retouch.as_mut() else {
             return;
         };
+        if e.session.phase != Phase::Preview {
+            return;
+        }
         e.session.try_again();
         e.result = None;
         e.preview_image = None;
@@ -475,6 +539,18 @@ impl Inner {
         submit_save(self.library.scheduler(), env.cleaned_dir, base, tx);
         e.save = Some(rx);
         self.sync_retouch();
+    }
+
+    /// "Close without saving", offered after a failed save: the kept passes
+    /// are dropped and the window closes.
+    pub(super) fn retouch_discard(&mut self) {
+        if self
+            .retouch
+            .as_ref()
+            .is_some_and(|e| e.session.phase == Phase::Failed(FailKind::Save))
+        {
+            self.retouch_hide();
+        }
     }
 
     fn retouch_hide(&mut self) {
@@ -529,7 +605,7 @@ impl Inner {
                                 "retouch-preview",
                                 move |_| -> JobOutcome {
                                     if let Some(small) = preview_picture(&pic, turn) {
-                                        let _ = tx.send((pass, small));
+                                        let _ = tx.send(Loaded::Result(pass, small));
                                     }
                                     Ok(())
                                 },
@@ -551,22 +627,32 @@ impl Inner {
         let Some(e) = self.retouch.as_mut() else {
             return;
         };
-        let arrived: Vec<(u64, Picture)> = e.preview_rx.try_iter().collect();
+        let arrived: Vec<Loaded> = e.preview_rx.try_iter().collect();
         let mut changed = false;
-        for (pass, pic) in arrived {
-            if pass != e.pass {
-                continue;
-            }
-            let img = to_image(&pic);
-            if let Some(w) = self.retouch_window.as_ref() {
-                w.set_image(img.clone());
-            }
-            if e.keep_pending {
-                e.keep_pending = false;
-                e.base_image = img;
-                changed = true;
-            } else {
-                e.preview_image = Some(img);
+        for msg in arrived {
+            match msg {
+                Loaded::Base(pic) => {
+                    e.waiting = false;
+                    if e.session.kept == 0 {
+                        e.base_image = to_image(&pic);
+                        e.overlay_dirty = true;
+                        changed = true;
+                    }
+                }
+                Loaded::Result(pass, pic) => {
+                    let img = to_image(&pic);
+                    if e.keep_pending == Some(pass) {
+                        e.keep_pending = None;
+                        e.base_image = img;
+                        changed = true;
+                    } else if pass == e.pass && e.session.phase == Phase::Preview {
+                        if let Some(w) = self.retouch_window.as_ref() {
+                            w.set_image(img.clone());
+                        }
+                        e.preview_image = Some(img);
+                        changed = true;
+                    }
+                }
             }
         }
         if changed {
@@ -698,7 +784,10 @@ mod tests {
         fn settle(&self) {
             for _ in 0..4 {
                 self.env.run_jobs();
-                self.inner(Inner::pump_retouch);
+                self.inner(|i| {
+                    i.pump_events();
+                    i.pump_retouch();
+                });
             }
         }
 
@@ -726,11 +815,7 @@ mod tests {
     fn opening_shows_the_brushing_controls() {
         let f = fixture(true);
         f.open();
-        f.env.run_jobs();
-        f.inner(|i| {
-            i.pump_events();
-            i.pump_retouch();
-        });
+        f.settle();
         let w = f.window();
         assert!(w.window().is_visible());
         assert_eq!(w.get_phase(), 0);
@@ -871,11 +956,7 @@ mod tests {
 
     #[test]
     fn without_a_model_remove_is_disabled() {
-        // Tests run without an installed model unless `set_test_model` ran
-        // in this process; nextest runs each test in its own.
-        if crate::retouch_run::model_available() {
-            return;
-        }
+        crate::retouch_run::force_model_missing(true);
         let f = fixture(false);
         f.open();
         f.brush();
@@ -934,5 +1015,257 @@ mod tests {
         f.brush();
         f.inner(Inner::retouch_undo);
         assert!(!f.window().get_has_strokes());
+    }
+
+    struct Failing;
+    impl clipforge_retouch::Inpainter for Failing {
+        fn size(&self) -> u32 {
+            64
+        }
+        fn inpaint(
+            &self,
+            _: &Picture,
+            _: &clipforge_retouch::Mask,
+        ) -> Result<Picture, clipforge_retouch::RetouchError> {
+            Err(clipforge_retouch::RetouchError::Model("broken".into()))
+        }
+    }
+
+    fn keep_one_pass(f: &Fixture) {
+        f.brush();
+        f.inner(Inner::retouch_remove);
+        f.settle();
+        f.inner(Inner::retouch_keep);
+    }
+
+    #[test]
+    fn a_failed_save_can_be_retried_and_then_closes() {
+        let f = fixture(true);
+        f.open();
+        keep_one_pass(&f);
+        let cleaned = f.env.dirs.data.join("cleaned");
+        std::fs::write(&cleaned, b"x").unwrap();
+        f.inner(Inner::retouch_close);
+        f.settle();
+        assert_eq!(f.phase(), 4);
+        std::fs::remove_file(&cleaned).unwrap();
+        f.inner(Inner::retouch_close);
+        f.settle();
+        assert!(!f.window().window().is_visible());
+        assert_eq!(f.cleaned_files(), 1);
+        assert!(f.stored().is_some());
+        assert_eq!(f.fixed.get(), 1);
+    }
+
+    #[test]
+    fn close_without_saving_after_a_failed_save_drops_the_passes() {
+        let f = fixture(true);
+        f.open();
+        keep_one_pass(&f);
+        std::fs::write(f.env.dirs.data.join("cleaned"), b"x").unwrap();
+        f.inner(Inner::retouch_close);
+        f.settle();
+        assert_eq!(f.window().get_fail_kind(), 4);
+        f.inner(Inner::retouch_discard);
+        assert!(!f.window().window().is_visible());
+        assert!(f.stored().is_none());
+        assert_eq!(f.fixed.get(), 0);
+    }
+
+    #[test]
+    fn discard_does_nothing_unless_a_save_failed() {
+        let f = fixture(true);
+        f.open();
+        keep_one_pass(&f);
+        f.inner(Inner::retouch_discard);
+        assert!(f.window().window().is_visible());
+    }
+
+    #[test]
+    fn closing_while_running_after_a_kept_pass_saves_the_kept_base() {
+        let f = fixture(true);
+        f.open();
+        keep_one_pass(&f);
+        f.brush();
+        f.inner(Inner::retouch_remove);
+        assert_eq!(f.phase(), 1);
+        f.inner(Inner::retouch_close);
+        assert_eq!(f.phase(), 3);
+        f.settle();
+        assert!(!f.window().window().is_visible());
+        assert_eq!(f.cleaned_files(), 1);
+        assert!(f.stored().is_some());
+    }
+
+    #[test]
+    fn the_title_bar_close_works_like_done() {
+        let f = fixture(true);
+        f.open();
+        keep_one_pass(&f);
+        f.window()
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::CloseRequested);
+        assert_eq!(f.phase(), 3);
+        f.settle();
+        assert!(!f.window().window().is_visible());
+        assert!(f.stored().is_some());
+    }
+
+    #[test]
+    fn a_model_failure_shows_its_message_and_keeps_the_strokes() {
+        let f = fixture(true);
+        set_test_model(Arc::new(Failing));
+        f.open();
+        f.brush();
+        f.inner(Inner::retouch_remove);
+        f.settle();
+        let w = f.window();
+        assert_eq!(w.get_phase(), 4);
+        assert_eq!(w.get_fail_kind(), 1);
+        assert_eq!(
+            w.get_fail_text(),
+            "Removing failed. Try again or brush a smaller area."
+        );
+        assert!(w.get_can_remove());
+    }
+
+    #[test]
+    fn keep_before_the_preview_arrives_adopts_only_that_pass() {
+        let f = fixture(true);
+        f.open();
+        f.brush();
+        f.inner(Inner::retouch_remove);
+        assert!(f.env.scheduler.run_one(), "the removal");
+        f.inner(Inner::pump_retouch);
+        assert_eq!(f.phase(), 2);
+        assert!(f.window().get_waiting_result());
+        f.inner(Inner::retouch_keep);
+        let pass = f.c.inner.borrow().retouch.as_ref().unwrap().pass;
+        let send = |p: u64, side: u32| {
+            f.inner(|i| {
+                let e = i.retouch.as_ref().unwrap();
+                let pic = Picture {
+                    width: side,
+                    height: side,
+                    rgba: vec![0; (side * side * 4) as usize],
+                };
+                e.preview_tx.send(Loaded::Result(p, pic)).unwrap();
+                i.pump_retouch();
+            });
+        };
+        // A picture of another pass is not the kept one.
+        send(pass + 5, 8);
+        f.inner(|i| {
+            let e = i.retouch.as_ref().unwrap();
+            assert_eq!(e.keep_pending, Some(pass));
+            assert!(e.preview_image.is_none());
+        });
+        send(pass, 4);
+        f.inner(|i| {
+            let e = i.retouch.as_ref().unwrap();
+            assert_eq!(e.keep_pending, None);
+            assert_eq!(e.base_image.size().width, 4);
+        });
+    }
+
+    #[test]
+    fn try_again_outside_the_preview_does_nothing() {
+        let f = fixture(true);
+        f.open();
+        f.brush();
+        f.inner(Inner::retouch_remove);
+        assert!(f.env.scheduler.run_one());
+        f.inner(Inner::pump_retouch);
+        f.inner(Inner::retouch_keep);
+        let before = f.c.inner.borrow().retouch.as_ref().unwrap().keep_pending;
+        assert!(before.is_some());
+        f.inner(Inner::retouch_try_again);
+        f.inner(|i| {
+            let e = i.retouch.as_ref().unwrap();
+            assert_eq!(e.keep_pending, before);
+            assert_eq!(e.pass, before.unwrap());
+        });
+    }
+
+    #[test]
+    fn an_unchanged_tick_does_not_redraw_the_overlay() {
+        let f = fixture(true);
+        f.open();
+        f.brush();
+        f.inner(Inner::pump_retouch);
+        let draws = |f: &Fixture| f.c.inner.borrow().retouch.as_ref().unwrap().overlay_draws;
+        assert_eq!(draws(&f), 1);
+        f.inner(Inner::pump_retouch);
+        f.inner(Inner::pump_retouch);
+        assert_eq!(draws(&f), 1);
+        f.brush();
+        f.inner(Inner::pump_retouch);
+        assert_eq!(draws(&f), 2);
+    }
+
+    #[test]
+    fn the_overlay_is_small() {
+        let mut s = Session::new(Quarter::None);
+        s.begin_stroke(0.5, 0.5);
+        let img = overlay_image(&s, 1280, 960);
+        assert_eq!(img.size().width, OVERLAY_SIDE);
+        assert_eq!(img.size().height, 480);
+    }
+
+    #[test]
+    fn the_result_preview_is_at_most_1280_and_turned() {
+        let p = Picture {
+            width: 2000,
+            height: 1000,
+            rgba: vec![7; 2000 * 1000 * 4],
+        };
+        let flat = preview_picture(&p, Quarter::None).unwrap();
+        assert_eq!((flat.width, flat.height), (1280, 640));
+        let turned = preview_picture(&p, Quarter::Cw90).unwrap();
+        assert_eq!((turned.width, turned.height), (640, 1280));
+        let small = Picture {
+            width: 100,
+            height: 50,
+            rgba: vec![1; 100 * 50 * 4],
+        };
+        assert_eq!(preview_picture(&small, Quarter::None).unwrap().width, 100);
+    }
+
+    #[test]
+    fn a_cleaned_photo_opens_on_its_cleaned_file() {
+        let f = fixture(true);
+        f.open();
+        keep_one_pass(&f);
+        f.inner(Inner::retouch_close);
+        f.settle();
+        let stored = f.stored().unwrap();
+        f.open();
+        f.inner(|i| assert_eq!(i.retouch.as_ref().unwrap().source, stored));
+    }
+
+    #[test]
+    fn a_missing_cleaned_file_falls_back_to_the_photo() {
+        let f = fixture(true);
+        let rec = f.env.library.catalogue().get(f.id).unwrap();
+        f.env
+            .library
+            .set_cleaned(&[f.id], Some(Path::new("/nonexistent/cleaned.png")))
+            .unwrap();
+        f.open();
+        f.inner(|i| assert_eq!(i.retouch.as_ref().unwrap().source, rec.path));
+        f.brush();
+        f.inner(Inner::retouch_remove);
+        f.settle();
+        assert_eq!(f.phase(), 2, "the removal reads the photo");
+    }
+
+    #[test]
+    fn opening_again_keeps_the_session() {
+        let f = fixture(true);
+        f.open();
+        f.brush();
+        f.open();
+        assert!(f.window().get_has_strokes());
+        assert!(f.window().window().is_visible());
     }
 }

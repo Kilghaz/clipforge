@@ -103,6 +103,8 @@ export component RetouchWindow inherits Window {
     in property <float> brush-max: 0.2;
     in property <bool> can-remove;
     in property <bool> has-strokes;
+    /// Preview phase, the downscaled result is not drawn yet.
+    in property <bool> waiting-result;
     /// 0 unreadable, 1 model, 2 model missing, 3 size, 4 save; -1 none.
     in property <int> fail-kind: -1;
     out property <string> fail-text:
@@ -123,6 +125,8 @@ export component RetouchWindow inherits Window {
     callback cancel();
     callback done();
     callback dismiss-failure();
+    /// After a failed save: close and drop the kept passes.
+    callback discard();
     /// Height the content asks for (the screenshot tool sizes to it).
     out property <float> content-height: body.preferred-height / 1px;
     title: @tr("Remove objects");
@@ -193,11 +197,13 @@ export component RetouchWindow inherits Window {
                     severity: 3;
                     title: root.fail-text;
                     closable: root.fail-kind != 2;
+                    action-text: root.fail-kind == 4 ? @tr("Close without saving") : "";
+                    action => { root.discard(); }
                     closed => { root.dismiss-failure(); }
                 }
                 HorizontalLayout {
                     spacing: Theme.space-m;
-                    if root.phase == 0 || root.phase == 4 : SecondaryText {
+                    if (root.phase == 0 || root.phase == 4) && root.fail-kind != 2 : SecondaryText {
                         horizontal-stretch: 1;
                         text: @tr("Brush over what should go.");
                     }
@@ -210,7 +216,12 @@ export component RetouchWindow inherits Window {
                     if root.phase == 1 || root.phase == 3 : SecondaryText {
                         text: root.phase == 1 ? @tr("Removing…") : @tr("Saving…");
                     }
-                    if root.phase == 2 : SecondaryText {
+                    if root.phase == 2 && root.waiting-result : ProgressIndicator {
+                        horizontal-stretch: 1;
+                        indeterminate: true;
+                        accessible-label: @tr("Preparing the result…");
+                    }
+                    if root.phase == 2 && !root.waiting-result : SecondaryText {
                         horizontal-stretch: 1;
                         text: @tr("Check the result.");
                     }

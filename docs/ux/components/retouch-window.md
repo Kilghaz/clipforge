@@ -24,7 +24,7 @@ Gallery rows: "RetouchCanvas: brushing (brushed area tinted with the accent, bru
 | brushed area | white mask image tinted by `Image.colorize` with `Theme.accent` at 50 % (no colour in Rust) | ✅ | scene `retouch-brushing` |
 | brush cursor | round `Rectangle`s: 1 px dark ring around a 1 px light ring; follows the pointer; crosshair mouse cursor | ✅ | `RetouchCanvas` |
 | bottom row | Brushing: hint, "Done", "Remove" (primary). Running: progress, "Removing…", "Cancel". Preview: "Check the result.", "Try again", "Keep" (primary). Saving: progress, "Saving…" | ✅ | three scenes |
-| failure | `InfoBar` severity error with the text; closable (not for "not available") | ✅ | `an_unreadable_photo_fails...` |
+| failure | `InfoBar` severity error with the text; closable (not for "not available"); after a failed save a second action "Close without saving" drops the kept passes and closes (a normal close always saves) | ✅ | `an_unreadable_photo_fails...` |
 
 ## States and behaviour
 
@@ -44,7 +44,7 @@ Canvas role groupbox, label "Photo – brush over what should be removed"; slide
 
 ## Wording
 
-"Remove objects" (title), "Brush size", "Clear", "Brush over what should go.", "Done", "Remove", "Removing…", "Cancel", "Check the result.", "Try again", "Keep", "Saving…", five failure texts. All through `@tr()` with German entries.
+"Remove objects" (title), "Brush size", "Clear", "Brush over what should go.", "Done", "Remove", "Removing…", "Cancel", "Check the result.", "Try again", "Keep", "Saving…", "Close without saving", "Preparing the result…", five failure texts. All through `@tr()` with German entries.
 
 ## Gaps
 

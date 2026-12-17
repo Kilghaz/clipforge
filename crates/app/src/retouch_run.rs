@@ -241,6 +241,10 @@ fn model_cell() -> &'static Mutex<Option<Arc<dyn Inpainter>>> {
 /// The model, loaded on first use and shared by all windows. Loading can
 /// take a moment: call it from a job, not the UI thread.
 pub(crate) fn shared_model() -> Result<Arc<dyn Inpainter>, FailKind> {
+    #[cfg(test)]
+    if FORCE_MISSING.with(std::cell::Cell::get) {
+        return Err(FailKind::ModelMissing);
+    }
     let mut cell = model_cell().lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(m) = cell.as_ref() {
         return Ok(Arc::clone(m));
@@ -263,6 +267,10 @@ pub(crate) fn shared_model() -> Result<Arc<dyn Inpainter>, FailKind> {
 /// Whether a model is installed (or was installed by a test), without
 /// loading it: cheap enough for the UI thread.
 pub(crate) fn model_available() -> bool {
+    #[cfg(test)]
+    if FORCE_MISSING.with(std::cell::Cell::get) {
+        return false;
+    }
     let loaded = model_cell()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -271,7 +279,20 @@ pub(crate) fn model_available() -> bool {
 }
 
 #[cfg(test)]
+thread_local! {
+    /// Tests on this thread see no model at all (jobs run on the test thread).
+    static FORCE_MISSING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Makes the model "missing" for the current test thread.
+#[cfg(test)]
+pub(crate) fn force_model_missing(missing: bool) {
+    FORCE_MISSING.with(|c| c.set(missing));
+}
+
+#[cfg(test)]
 pub(crate) fn set_test_model(model: Arc<dyn Inpainter>) {
+    FORCE_MISSING.with(|c| c.set(false));
     *model_cell().lock().unwrap_or_else(PoisonError::into_inner) = Some(model);
 }
 
