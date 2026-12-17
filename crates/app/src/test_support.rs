@@ -68,7 +68,9 @@ impl TestEnv {
     }
 
     pub(crate) fn library_controller(&self) -> crate::library_ui::LibraryController {
-        crate::library_ui::LibraryController::new(&self.window, Arc::clone(&self.library))
+        let c = crate::library_ui::LibraryController::new(&self.window, Arc::clone(&self.library));
+        c.connect_retouch(self.backends.clone(), &self.dirs.data);
+        c
     }
 
     /// Imports fixtures into `folder` (None = top level), runs every job;

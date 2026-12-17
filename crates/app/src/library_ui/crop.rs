@@ -80,7 +80,10 @@ pub(super) fn create_window(inner: &Rc<RefCell<Inner>>) -> Option<CropAreaWindow
 }
 
 /// A picture file as a Slint image turned by `turn`, with its shown size.
-fn load_turned(path: &std::path::Path, turn: Quarter) -> Option<(slint::Image, u32, u32)> {
+pub(super) fn load_turned(
+    path: &std::path::Path,
+    turn: Quarter,
+) -> Option<(slint::Image, u32, u32)> {
     let img = image::open(path).ok()?;
     let img = match turn {
         Quarter::None => img,

@@ -6,8 +6,6 @@
 //! Stroke coordinates are fractions (0..=1) of the picture as shown, i.e.
 //! with the library turn applied; the radius is a fraction of the longer
 //! shown side.
-// Until the window (ST-30) uses it.
-#![allow(dead_code)]
 
 use clipforge_core::project::Quarter;
 use clipforge_retouch::Mask;

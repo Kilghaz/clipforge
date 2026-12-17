@@ -2024,3 +2024,49 @@ msgstr "Auch beim Abbrechen wird Guthaben für das gerade erzeugte Stück verbra
 
 msgid "The generated music could not be read, so nothing was added. Try generating it again."
 msgstr "Die erzeugte Musik konnte nicht gelesen werden, daher wurde nichts hinzugefügt. Versuche es noch einmal."
+
+# Remove objects window (#28)
+msgid "Remove objects"
+msgstr "Objekte entfernen"
+
+msgid "Brush size"
+msgstr "Pinselgröße"
+
+msgid "Clear"
+msgstr "Zurücksetzen"
+
+msgid "Photo – brush over what should be removed"
+msgstr "Foto – male über das, was entfernt werden soll"
+
+msgid "Brush over what should go."
+msgstr "Male über das, was verschwinden soll."
+
+msgid "Removing…"
+msgstr "Entferne …"
+
+msgid "Check the result."
+msgstr "Prüfe das Ergebnis."
+
+msgid "Try again"
+msgstr "Noch einmal versuchen"
+
+msgid "Keep"
+msgstr "Behalten"
+
+msgid "Saving…"
+msgstr "Speichere …"
+
+msgid "This photo could not be read."
+msgstr "Dieses Foto konnte nicht gelesen werden."
+
+msgid "Removing failed. Try again or brush a smaller area."
+msgstr "Entfernen fehlgeschlagen. Versuche es erneut oder markiere einen kleineren Bereich."
+
+msgid "Object removal is not available in this installation."
+msgstr "Objekte entfernen ist in dieser Installation nicht verfügbar."
+
+msgid "The photo changed while the window was open. Close and open it again."
+msgstr "Das Foto hat sich geändert. Schließe das Fenster und öffne es erneut."
+
+msgid "The cleaned photo could not be saved."
+msgstr "Das bereinigte Foto konnte nicht gespeichert werden."

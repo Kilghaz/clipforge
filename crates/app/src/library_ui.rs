@@ -40,6 +40,7 @@ mod folder_delete;
 mod organise;
 mod picker;
 mod picture;
+mod retouch;
 mod selection;
 
 pub(crate) struct LibraryController {
@@ -109,6 +110,12 @@ struct Inner {
     crop_edit: Option<crop::CropWindowEdit>,
     /// The crop area window (created hidden at start).
     crop_window: Option<crate::ui::CropAreaWindow>,
+    /// The remove objects window is open for this photo.
+    retouch: Option<retouch::RetouchEdit>,
+    /// The remove objects window (created hidden at start).
+    retouch_window: Option<crate::ui::RetouchWindow>,
+    /// Backends and the cleaned folder (set by `connect_retouch`).
+    retouch_env: Option<retouch::RetouchEnv>,
     /// Editor hook: the open project's frame shape (16:9 when unset).
     frame_aspect: Option<Rc<dyn Fn() -> clipforge_core::Aspect>>,
 }
@@ -184,11 +191,16 @@ impl LibraryController {
             pending_folder_delete: None,
             crop_edit: None,
             crop_window: None,
+            retouch: None,
+            retouch_window: None,
+            retouch_env: None,
             frame_aspect: None,
             result_since: None,
         }));
         let crop_window = crop::create_window(&inner);
         inner.borrow_mut().crop_window = crop_window;
+        let retouch_window = retouch::create_window(&inner);
+        inner.borrow_mut().retouch_window = retouch_window;
         let state = window.global::<LibraryState>();
         state.set_rows(ModelRc::from(rows));
 
@@ -412,6 +424,7 @@ impl LibraryController {
                 i.poll_width();
                 i.expire_result();
                 i.pump_events();
+                i.pump_retouch();
                 if i.dirty && i.last_refresh.elapsed() >= REFRESH_INTERVAL {
                     i.refresh();
                 }
@@ -453,6 +466,44 @@ impl LibraryController {
     /// rotation) so clips of the open project follow.
     pub(crate) fn connect_media_fixed(&self, hook: Rc<dyn Fn(Vec<clipforge_core::MediaRef>)>) {
         self.inner.borrow_mut().media_fixed = Some(hook);
+    }
+
+    /// Gives the remove objects window what it needs to run jobs: the
+    /// decoders and the app's data folder (cleaned photos go to
+    /// `<data>/cleaned`).
+    pub(crate) fn connect_retouch(
+        &self,
+        backends: clipforge_media::Backends,
+        data: &std::path::Path,
+    ) {
+        self.inner.borrow_mut().retouch_env = Some(retouch::RetouchEnv {
+            backends: Arc::new(backends),
+            cleaned_dir: retouch::cleaned_dir(data),
+        });
+    }
+
+    /// Opens the remove objects window for a photo (no-op for anything
+    /// else).
+    #[allow(dead_code)] // The menu and inspector entries (ST-31) call it.
+    pub(crate) fn open_retouch(&self, id: MediaId) {
+        run_or_defer(&self.inner, move |i| i.open_retouch_for(id));
+    }
+
+    #[allow(dead_code)] // The editor's hook (ST-31) takes it.
+    pub(crate) fn open_retouch_handle(&self) -> Rc<dyn Fn(MediaId)> {
+        let inner = Rc::clone(&self.inner);
+        Rc::new(move |id| run_or_defer(&inner, move |i| i.open_retouch_for(id)))
+    }
+
+    /// Takes the cleaned file away from these photos (one undo step).
+    pub(crate) fn restore_original(&self, ids: &[MediaId]) {
+        let ids = ids.to_vec();
+        run_or_defer(&self.inner, move |i| i.restore_original(&ids));
+    }
+
+    /// Whether the remove objects window can open for this photo.
+    pub(crate) fn can_retouch(record: &clipforge_library::MediaRecord) -> bool {
+        retouch::can_retouch(record)
     }
 
     /// The crop area window asks the editor for the project's frame shape.
@@ -1037,6 +1088,7 @@ impl Inner {
                     }
                     ThumbLevel::Preview => {
                         self.crop_preview_ready(id, &path);
+                        self.retouch_preview_ready(id, &path);
                         if let Some(hook) = self.preview_ready.clone() {
                             hook(id, Some(path));
                         }

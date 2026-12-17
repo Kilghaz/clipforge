@@ -154,6 +154,11 @@ While the monitor shows the transform handles (one photo clip selected, Transfor
 | Shift while dragging a handle (crop area window) | Flip the shape lock for this drag | Collage |
 | Alt/Option while dragging a handle (crop area window) | Resize from the centre | Collage |
 | Enter / Esc, Cmd/Ctrl+W (crop area window) | Save / cancel, close (cancel) | Collage |
+| Enter (remove objects window) | Remove (brushing) / Keep (result shown) | #28 |
+| Esc (remove objects window) | Cancel a running removal, otherwise close | #28 |
+| Cmd/Ctrl+W (remove objects window) | Close; kept passes are saved | #28 |
+| Cmd/Ctrl+Z (remove objects window) | Undo the last brush stroke | #28 |
+| `[` / `]` (remove objects window) | Smaller / larger brush | #28 |
 
 ## Project browser
 

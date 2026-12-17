@@ -1,0 +1,248 @@
+// "Remove objects" in its own window (#28): the photo with a round brush, the
+// removal with progress, the result with Keep / Try again, several passes.
+// Owned by the main window (kept above it); sized to its content.
+
+import { Slider, ProgressIndicator, Palette } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Icon, ActionButton, Bar, BodyText, SecondaryText, InfoBar } from "components.slint";
+
+/// The photo with the brushed area tinted and a round brush cursor. Reports
+/// the pointer as fractions of the shown photo (kind 0 down, 1 move while
+/// pressed, 2 up, 3 hover).
+export component RetouchCanvas inherits Rectangle {
+    in property <image> source;
+    /// White picture with the brushed area as alpha, tinted here.
+    in property <image> overlay;
+    in property <bool> has-image;
+    in property <bool> show-overlay: true;
+    /// Brushing is possible (cursor and pointer).
+    in property <bool> active: true;
+    /// Width / height of the photo as shown.
+    in property <float> aspect: 1.5;
+    /// Brush radius as a fraction of the photo's longer side.
+    in property <float> brush: 0.03;
+    in property <string> label;
+    callback retouch-pointer(int, float, float);
+    property <length> pic-w: min(root.width, root.height * root.aspect);
+    property <length> pic-h: self.pic-w / max(0.1, root.aspect);
+    property <length> pic-x: (root.width - self.pic-w) / 2;
+    property <length> pic-y: (root.height - self.pic-h) / 2;
+    property <length> brush-d: 2 * root.brush * max(self.pic-w, self.pic-h);
+    background: Theme.surface-canvas;
+    border-radius: Theme.radius-m;
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: root.label;
+    function to-x(x: length) -> float { return (x - root.pic-x) / max(1px, root.pic-w); }
+    function to-y(y: length) -> float { return (y - root.pic-y) / max(1px, root.pic-h); }
+    if root.has-image : Image {
+        x: root.pic-x;
+        y: root.pic-y;
+        width: root.pic-w;
+        height: root.pic-h;
+        source: root.source;
+        image-fit: fill;
+    }
+    if root.has-image && root.show-overlay : Image {
+        x: root.pic-x;
+        y: root.pic-y;
+        width: root.pic-w;
+        height: root.pic-h;
+        source: root.overlay;
+        image-fit: fill;
+        colorize: Theme.accent.transparentize(0.5);
+    }
+    touch := TouchArea {
+        x: root.pic-x;
+        y: root.pic-y;
+        width: root.pic-w;
+        height: root.pic-h;
+        enabled: root.active;
+        mouse-cursor: MouseCursor.crosshair;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.retouch-pointer(0, root.to-x(self.x + self.mouse-x), root.to-y(self.y + self.mouse-y));
+            } else if e.kind == PointerEventKind.move {
+                root.retouch-pointer(self.pressed ? 1 : 3, root.to-x(self.x + self.mouse-x), root.to-y(self.y + self.mouse-y));
+            } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                root.retouch-pointer(2, root.to-x(self.x + self.mouse-x), root.to-y(self.y + self.mouse-y));
+            }
+        }
+    }
+    // Brush cursor: a light ring inside a dark one, readable on any photo.
+    if root.active && touch.has-hover : Rectangle {
+        x: touch.x + touch.mouse-x - root.brush-d / 2 - 1px;
+        y: touch.y + touch.mouse-y - root.brush-d / 2 - 1px;
+        width: root.brush-d + 2px;
+        height: root.brush-d + 2px;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: Theme.badge-backdrop;
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            border-radius: self.width / 2;
+            border-width: 1px;
+            border-color: Theme.text;
+        }
+    }
+}
+
+export component RetouchWindow inherits Window {
+    in property <image> image;
+    in property <image> overlay;
+    in property <bool> has-image;
+    in property <float> aspect: 1.5;
+    /// 0 brushing, 1 running, 2 preview, 3 saving, 4 failed (brushing controls and a message).
+    in property <int> phase;
+    in property <float> progress;
+    in-out property <float> brush: 0.03;
+    in property <float> brush-min: 0.005;
+    in property <float> brush-max: 0.2;
+    in property <bool> can-remove;
+    in property <bool> has-strokes;
+    /// 0 unreadable, 1 model, 2 model missing, 3 size, 4 save; -1 none.
+    in property <int> fail-kind: -1;
+    out property <string> fail-text:
+        root.fail-kind == 0 ? @tr("This photo could not be read.")
+        : root.fail-kind == 1 ? @tr("Removing failed. Try again or brush a smaller area.")
+        : root.fail-kind == 2 ? @tr("Object removal is not available in this installation.")
+        : root.fail-kind == 3 ? @tr("The photo changed while the window was open. Close and open it again.")
+        : root.fail-kind == 4 ? @tr("The cleaned photo could not be saved.")
+        : "";
+    callback retouch-pointer(int, float, float);
+    callback brush-changed(float);
+    callback brush-scaled(float);
+    callback undo-stroke();
+    callback clear();
+    callback remove();
+    callback keep();
+    callback try-again();
+    callback cancel();
+    callback done();
+    callback dismiss-failure();
+    /// Height the content asks for (the screenshot tool sizes to it).
+    out property <float> content-height: body.preferred-height / 1px;
+    title: @tr("Remove objects");
+    icon: @image-url("../../../assets/icons/256x256.png");
+    default-font-size: Theme.font-body;
+    background: Theme.surface-pane;
+    preferred-width: 760px;
+    min-width: 520px;
+    init => { Palette.color-scheme = ColorScheme.dark; }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                if root.phase == 1 { root.cancel(); } else { root.done(); }
+                return accept;
+            }
+            if event.text == Key.Return {
+                if root.phase == 2 { root.keep(); } else if (root.phase == 0 || root.phase == 4) && root.can-remove { root.remove(); }
+                return accept;
+            }
+            if (event.modifiers.meta || event.modifiers.control) && (event.text == "w" || event.text == "W") { root.done(); return accept; }
+            if (event.modifiers.meta || event.modifiers.control) && (event.text == "z" || event.text == "Z") {
+                if root.phase == 0 || root.phase == 4 { root.undo-stroke(); }
+                return accept;
+            }
+            if event.text == "[" && (root.phase == 0 || root.phase == 4) { root.brush-scaled(0.8); return accept; }
+            if event.text == "]" && (root.phase == 0 || root.phase == 4) { root.brush-scaled(1.25); return accept; }
+            return reject;
+        }
+        init => { self.focus(); }
+        body := VerticalLayout {
+            Bar {
+                Icon { source: Icons.paint-brush; color: Theme.text-secondary; }
+                SecondaryText { text: @tr("Brush size"); }
+                Slider {
+                    horizontal-stretch: 1;
+                    minimum: root.brush-min;
+                    maximum: root.brush-max;
+                    enabled: root.phase == 0 || root.phase == 4;
+                    value <=> root.brush;
+                    changed(v) => { root.brush-changed(v); }
+                    accessible-label: @tr("Brush size");
+                }
+                ActionButton {
+                    text: @tr("Clear");
+                    enabled: root.has-strokes && (root.phase == 0 || root.phase == 4);
+                    clicked => { root.clear(); }
+                }
+            }
+            VerticalLayout {
+                padding: Theme.space-xl;
+                spacing: Theme.space-l;
+                canvas := RetouchCanvas {
+                    min-height: 240px;
+                    preferred-height: max(240px, min(460px, (root.width - 2 * Theme.space-xl) / max(0.1, root.aspect)));
+                    vertical-stretch: 1;
+                    label: @tr("Photo – brush over what should be removed");
+                    source: root.image;
+                    overlay: root.overlay;
+                    has-image: root.has-image;
+                    show-overlay: root.phase != 2;
+                    active: (root.phase == 0 || root.phase == 4) && root.fail-kind != 2;
+                    aspect: root.aspect;
+                    brush: root.brush;
+                    retouch-pointer(kind, x, y) => { root.retouch-pointer(kind, x, y); }
+                }
+                if root.phase == 4 : InfoBar {
+                    severity: 3;
+                    title: root.fail-text;
+                    closable: root.fail-kind != 2;
+                    closed => { root.dismiss-failure(); }
+                }
+                HorizontalLayout {
+                    spacing: Theme.space-m;
+                    if root.phase == 0 || root.phase == 4 : SecondaryText {
+                        horizontal-stretch: 1;
+                        text: @tr("Brush over what should go.");
+                    }
+                    if root.phase == 1 || root.phase == 3 : ProgressIndicator {
+                        horizontal-stretch: 1;
+                        progress: root.phase == 1 ? root.progress : 0;
+                        indeterminate: root.phase == 3 || root.progress <= 0;
+                        accessible-label: root.phase == 1 ? @tr("Removing…") : @tr("Saving…");
+                    }
+                    if root.phase == 1 || root.phase == 3 : SecondaryText {
+                        text: root.phase == 1 ? @tr("Removing…") : @tr("Saving…");
+                    }
+                    if root.phase == 2 : SecondaryText {
+                        horizontal-stretch: 1;
+                        text: @tr("Check the result.");
+                    }
+                    if root.phase == 0 || root.phase == 4 : ActionButton {
+                        text: @tr("Done");
+                        clicked => { root.done(); }
+                    }
+                    if root.phase == 0 || root.phase == 4 : ActionButton {
+                        text: @tr("Remove");
+                        primary: true;
+                        enabled: root.can-remove;
+                        clicked => { root.remove(); }
+                    }
+                    if root.phase == 1 : ActionButton {
+                        text: @tr("Cancel");
+                        clicked => { root.cancel(); }
+                    }
+                    if root.phase == 2 : ActionButton {
+                        text: @tr("Try again");
+                        clicked => { root.try-again(); }
+                    }
+                    if root.phase == 2 : ActionButton {
+                        text: @tr("Keep");
+                        primary: true;
+                        clicked => { root.keep(); }
+                    }
+                    if root.phase == 3 : ActionButton {
+                        text: @tr("Done");
+                        enabled: false;
+                    }
+                }
+            }
+        }
+    }
+}

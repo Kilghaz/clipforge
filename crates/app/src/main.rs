@@ -313,6 +313,7 @@ fn main() -> Result<()> {
         });
     }
     drop::install(&window, &library_controller);
+    library_controller.connect_retouch(backends.clone(), &dirs.data);
     let library_for_projects = Arc::clone(&library);
     let editor_controller =
         editor_ui::EditorController::new(&window, library, scheduler, backends, dirs, crashed);

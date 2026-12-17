@@ -42,5 +42,6 @@ mod interaction;
 mod library_dialogs;
 mod monitor;
 mod perf;
+mod retouch;
 mod timeline_nav;
 mod transform;

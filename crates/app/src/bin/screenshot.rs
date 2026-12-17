@@ -108,6 +108,9 @@ const SCENES: &[&str] = &[
     "collage-cell-transform",
     "quit-export",
     "crop",
+    "retouch-brushing",
+    "retouch-running",
+    "retouch-preview",
     "delete-folder",
     "gallery",
     "texts",
@@ -115,6 +118,31 @@ const SCENES: &[&str] = &[
     "transform",
     "monitor-zoom",
 ];
+
+/// A white picture whose alpha is a brushed stroke, as the window tints it.
+fn brushed_overlay(w: u32, h: u32) -> slint::Image {
+    let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(w, h);
+    let (x0, y0, x1, y1, r) = (
+        w as f32 * 0.3,
+        h as f32 * 0.35,
+        w as f32 * 0.6,
+        h as f32 * 0.5,
+        h as f32 * 0.07,
+    );
+    for (i, px) in buf.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = ((i as u32 % w) as f32, (i as u32 / w) as f32);
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let t = (((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        let d = ((x - (x0 + t * dx)).powi(2) + (y - (y0 + t * dy)).powi(2)).sqrt();
+        *px = slint::Rgba8Pixel {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: if d <= r { 255 } else { 0 },
+        };
+    }
+    slint::Image::from_rgba8(buf)
+}
 
 struct Headless {
     window: Rc<MinimalSoftwareWindow>,
@@ -268,6 +296,37 @@ fn main() -> Result<()> {
                 render(&window, w, h, &file)?;
             }
             cw.hide()?;
+            continue;
+        }
+        if scene.starts_with("retouch-") {
+            // The Remove objects window on its own, sized to its content.
+            let rw = ui::RetouchWindow::new()?;
+            rw.set_image(load(&fixtures, "photo_landscape.jpg")?);
+            rw.set_has_image(true);
+            rw.set_aspect(1.5);
+            rw.set_brush(0.05);
+            match scene.as_str() {
+                "retouch-brushing" => {
+                    rw.set_overlay(brushed_overlay(480, 320));
+                    rw.set_has_strokes(true);
+                    rw.set_can_remove(true);
+                }
+                "retouch-running" => {
+                    rw.set_overlay(brushed_overlay(480, 320));
+                    rw.set_phase(1);
+                    rw.set_progress(0.5);
+                }
+                _ => rw.set_phase(2),
+            }
+            rw.show()?;
+            let w = 760;
+            window.set_size(PhysicalSize::new(w, 900));
+            render(&window, w, 900, &path)?;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let h = rw.get_content_height().clamp(300.0, 900.0).ceil() as u32;
+            window.set_size(PhysicalSize::new(w, h));
+            render(&window, w, h, &path)?;
+            rw.hide()?;
             continue;
         }
         if scene == "about" {

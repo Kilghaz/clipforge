@@ -6,7 +6,6 @@
 //! Results come back through a `crossbeam_channel` the caller polls on the
 //! editor tick, like music generation: the window keeps `Rc` state that a
 //! `Send` callback could not reach.
-#![allow(dead_code)] // until the window (ST-30) uses the runner
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -259,6 +258,16 @@ pub(crate) fn shared_model() -> Result<Arc<dyn Inpainter>, FailKind> {
             Err(fail_kind(&e))
         }
     }
+}
+
+/// Whether a model is installed (or was installed by a test), without
+/// loading it: cheap enough for the UI thread.
+pub(crate) fn model_available() -> bool {
+    let loaded = model_cell()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some();
+    loaded || clipforge_retouch::model_path().is_some()
 }
 
 #[cfg(test)]

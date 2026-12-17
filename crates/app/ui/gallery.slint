@@ -9,6 +9,7 @@ import { TransformOverlay } from "transform_overlay.slint";
 import { TextBlockTile } from "text_gallery.slint";
 import { CellView, KindBadge, MediaCell, ListItemView, FolderView, TagChipView, CropEditor } from "library.slint";
 import { BlurryPhotoList } from "export_window.slint";
+import { RetouchCanvas } from "retouch_window.slint";
 import { ProjectCardView } from "projects_window.slint";
 import { ClipView, ValueSlider, TimelineClip, TimelineStrip, EditorState, MusicLane, TextLane, TextOverlay, CollageSlots } from "editor.slint";
 
@@ -715,6 +716,24 @@ export component GalleryWindow inherits Window {
             TextBlockTile { width: 160px; height: 118px; name: "Caption in a box"; selected: true; tile: { index: 1, image: root.sample, has-image: true }; }
             TextBlockTile { width: 160px; height: 118px; name: "Name tag"; selected: true; show-focus: true; tile: { index: 2, image: root.sample, has-image: true }; }
             TextBlockTile { width: 160px; height: 118px; name: "A very long block name that elides"; tile: { index: 3, has-image: false }; }
+        }
+        Row {
+            title: "RetouchCanvas: brushing (brushed area tinted with the accent, brush radius 5 %) and the result preview (no tint); portrait photo";
+            Rectangle {
+                width: 420px;
+                height: 280px;
+                RetouchCanvas { width: parent.width; height: parent.height; label: "Photo"; source: root.sample; overlay: Icons.paint-brush; has-image: true; aspect: 1.3333; brush: 0.05; show-overlay: true; active: true; }
+            }
+            Rectangle {
+                width: 420px;
+                height: 280px;
+                RetouchCanvas { width: parent.width; height: parent.height; label: "Photo"; source: root.sample; has-image: true; aspect: 1.3333; show-overlay: false; active: false; }
+            }
+            Rectangle {
+                width: 200px;
+                height: 280px;
+                RetouchCanvas { width: parent.width; height: parent.height; label: "Photo"; source: root.sample; overlay: Icons.paint-brush; has-image: true; aspect: 0.75; brush: 0.03; }
+            }
         }
         Row {
             title: "CropEditor: 4:3 photo with a 16:9 frame-shaped rectangle (keyboard focus ring); free rectangle on a portrait photo";
