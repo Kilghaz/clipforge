@@ -26,6 +26,7 @@ clipforge-jobs.workspace = true
 clipforge-render.workspace = true
 clipforge-export.workspace = true
 clipforge-online.workspace = true
+clipforge-retouch.workspace = true
 crossbeam-channel.workspace = true
 rfd.workspace = true
 cpal.workspace = true

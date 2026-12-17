@@ -847,6 +847,7 @@ dependencies = [
  "clipforge-online",
  "clipforge-platform",
  "clipforge-render",
+ "clipforge-retouch",
  "cpal",
  "crossbeam-channel",
  "i-slint-backend-testing",
