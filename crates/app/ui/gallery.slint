@@ -400,6 +400,33 @@ export component GalleryWindow inherits Window {
             }
         }
         Row {
+            title: "TransformOverlay: cell mode (#34), the cell outline around the transformed picture";
+            Rectangle {
+                width: 320px;
+                height: 180px;
+                background: Theme.surface-canvas;
+                Image { source: root.sample; image-fit: contain; width: parent.width; height: parent.height; }
+                TransformOverlay {
+                    width: parent.width;
+                    height: parent.height;
+                    view: {
+                        corners: [{ x: 0.45, y: 0.1 }, { x: 0.97, y: 0.12 }, { x: 0.95, y: 0.9 }, { x: 0.43, y: 0.88 }],
+                        edges: [{ x: 0.71, y: 0.11 }, { x: 0.96, y: 0.51 }, { x: 0.69, y: 0.89 }, { x: 0.44, y: 0.49 }],
+                        knob: { x: 0.71, y: 0.04 },
+                        centre: { x: 0.7, y: 0.5 },
+                        angle: 2,
+                        guide-x: false,
+                        guide-y: false,
+                        cell-x: 0.5,
+                        cell-y: 0.0,
+                        cell-w: 0.5,
+                        cell-h: 1.0,
+                        cell-mode: true,
+                    };
+                }
+            }
+        }
+        Row {
             title: "TextOverlay over a 16:9 picture: a selected text with corner (size) and side (width) handles, snap guides, an unselected text's hover target";
             Rectangle {
                 width: 480px;

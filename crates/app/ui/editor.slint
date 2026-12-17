@@ -966,6 +966,9 @@ export component TextOverlay inherits Rectangle {
                 EditorState.preview-background-pressed();
             }
         }
+        double-clicked => {
+            EditorState.preview-picture-double-clicked(self.mouse-x / root.pic-w, self.mouse-y / root.pic-h);
+        }
     }
     if EditorState.guide-x >= 0 : Rectangle {
         x: root.pic-x + root.pic-w * EditorState.guide-x;
@@ -1571,6 +1574,11 @@ export component TimelineStrip inherits Rectangle {
                         }
                         MenuItem { title: @tr("Rotate left"); activated => { EditorState.cell-rotate(-1); } }
                         MenuItem { title: @tr("Rotate right"); activated => { EditorState.cell-rotate(1); } }
+                        MenuItem {
+                            title: @tr("Transform");
+                            enabled: EditorState.menu-cell-can-transform;
+                            activated => { EditorState.transform-menu-cell(); }
+                        }
                         Menu {
                             title: @tr("Tags");
                             for t in LibraryState.picture-tags : MenuItem {
@@ -1768,6 +1776,11 @@ export component CollageSlots inherits Rectangle {
             }
             MenuItem { title: @tr("Rotate left"); activated => { EditorState.cell-rotate(-1); } }
             MenuItem { title: @tr("Rotate right"); activated => { EditorState.cell-rotate(1); } }
+            MenuItem {
+                title: @tr("Transform");
+                enabled: EditorState.menu-cell-can-transform;
+                activated => { EditorState.transform-menu-cell(); }
+            }
             Menu {
                 title: @tr("Tags");
                 for t in LibraryState.picture-tags : MenuItem {

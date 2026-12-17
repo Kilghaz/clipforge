@@ -237,3 +237,38 @@ fn without_transform_mode_the_overlay_does_not_exist() {
             .is_none()
     );
 }
+
+/// Two quick left clicks at `at`.
+fn double_click(w: &MainWindow, at: LogicalPosition) {
+    w.window()
+        .dispatch_event(WindowEvent::PointerMoved { position: at });
+    for _ in 0..2 {
+        w.window().dispatch_event(WindowEvent::PointerPressed {
+            position: at,
+            button: PointerEventButton::Left,
+        });
+        w.window().dispatch_event(WindowEvent::PointerReleased {
+            position: at,
+            button: PointerEventButton::Left,
+        });
+    }
+}
+
+#[test]
+fn double_click_on_the_picture_reports_frame_fractions() {
+    let w = transform_window();
+    let c = centre(&overlay(&w));
+    // Transform mode off: the text overlay's background gets the click.
+    w.global::<EditorState>().set_transform_mode(false);
+    let got = Rc::new(RefCell::new(Vec::<(f32, f32)>::new()));
+    let g = Rc::clone(&got);
+    w.global::<EditorState>()
+        .on_preview_picture_double_clicked(move |x, y| g.borrow_mut().push((x, y)));
+    double_click(&w, c);
+    let got = got.borrow();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(
+        (got[0].0 - 0.5).abs() < 0.02 && (got[0].1 - 0.5).abs() < 0.02,
+        "{got:?}"
+    );
+}

@@ -149,6 +149,18 @@ export component TransformOverlay inherits Rectangle {
             background: Theme.guide;
         }
 
+        // The collage cell being transformed (#34): its outline, so the user
+        // sees which picture the handles belong to. Nothing is clipped here.
+        if root.view.cell-mode : Rectangle {
+            x: root.pic-x + root.view.cell-x * root.pic-w;
+            y: root.pic-y + root.view.cell-y * root.pic-h;
+            width: root.view.cell-w * root.pic-w;
+            height: root.view.cell-h * root.pic-h;
+            border-width: 1px;
+            border-color: Theme.selection;
+            accessible-role: none;
+        }
+
         // Outline of the visible part: a dark stroke under the accent one.
         Path {
             x: root.pic-x;

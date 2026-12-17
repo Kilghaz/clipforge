@@ -168,7 +168,8 @@ ClipSource::Collage { duration, collage: Collage { layout, slots, background, sp
    Clip::media_ids / uses          every media a clip shows (prune, used badge, HDR, export)
    Project::collage_limit          shortest video = longest duration (validate, commands, trim)
    Command::SetCollage             layout / cell order / spacing / background / cell framing, one undo step
-   Collage.framing                 per-cell turn + transform, parallel to slots (ADR-0023)
+   Collage.framing                 per-cell turn + transform, parallel to slots (ADR-0023); edited by
+                                   cell transform mode (TransformTarget::Cell; menu "Transform" or double-click)
    make / split (app editor_view)  Batch[RemoveClips, InsertClips]; Collage::arrange picks
                                    the layout and order that crop least
 render: Collage::rects(w, h) ─► per cell: source (photo or video frame at local time,

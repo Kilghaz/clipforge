@@ -696,6 +696,12 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 - [ ] Cell menu (timeline submenu and inspector) "Rotate left / Rotate right" turns only that cell: the same picture in the library, in another clip and in another collage stays as it was; one Undo per click.
 - [ ] Swapping two cells moves each picture with its turn and transform; removing a cell drops its framing; a picture dropped into a collage starts unturned.
 - [ ] The timeline card and the inspector canvas show the cells turned and transformed like the monitor.
+- [ ] Cell menu "Transform" (timeline submenu and inspector picture menu) turns the handles on for that cell: a 1 px accent outline marks the cell, the handles sit on the cell's picture; it is disabled for a video cell.
+- [ ] Cell transform: drag, corner zoom, edge crop, rotate knob, arrows, snapping (cell centre and edges), Reset and Esc/Return work like on a clip; the monitor, timeline card and an export show the same cell; one Undo per drag.
+- [ ] The picture is clipped to its cell in the monitor and export; the overlay itself is not clipped (handles outside the cell can be grabbed).
+- [ ] Double-click a single photo clip's picture in the monitor: Transform turns on; double-click a photo cell of a collage: that cell's transform; double-click a text still edits the text; a video does nothing.
+- [ ] Carry in and out: Make collage keeps each clip's turn and transform; Split gives them back.
+- [ ] Open a project saved before v0.5: collages look as before (cells unturned, no transform).
 
 ### Library sharpness (#30)
 

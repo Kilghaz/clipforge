@@ -2,7 +2,7 @@
 
 Status: draft 2026-12-01
 Implementation: `crates/app/ui/transform_overlay.slint` → `TransformOverlay`
-Gallery rows: "TransformOverlay: turned 12°, cropped, guides on; identity"
+Gallery rows: "TransformOverlay: turned 12°, cropped, guides on; identity", "TransformOverlay: cell mode"
 
 ## References (read, not remembered)
 
@@ -19,6 +19,7 @@ Gallery rows: "TransformOverlay: turned 12°, cropped, guides on; identity"
 |---|---|---|---|---|
 | Frame box | the picture the handles sit on | `pic-w = min(width, height * frame-aspect)`, centred, like `TextOverlay`; a point `(fx, fy)` is at `pic + f * pic-size`; the part outside the frame is not dimmed | ✅ | gallery |
 | Outline | shows the visible part | closed path through `corners`, 1 px `Theme.selection` over a 3 px `Theme.shadow` stroke (contrast on light photos) | ✅ | gallery |
+| Cell outline | which picture the handles belong to (#34) | only when `view.cell-mode`: 1 px `Theme.selection` `Rectangle` border at `cell-x/y/w/h` (frame fractions); nothing is clipped in the overlay, the renderer clips the picture | ✅ | gallery row "cell mode", scene `collage-cell-transform` |
 | Handles | grab points | 8 squares (corners, edge midpoints), 8 px, `Theme.text` fill, 1 px selection border, turned by `view.angle` | ✅ | gallery |
 | Rotate knob | rotation | 10 px `Theme.text` circle at `knob`, 1 px line to the top edge midpoint | ✅ | gallery |
 | Guides | alignment feedback | 1 px `Theme.guide` line (as the text snap guides) through the frame centre while `guide-x` / `guide-y` | ✅ | gallery |

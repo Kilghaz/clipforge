@@ -104,6 +104,7 @@ const SCENES: &[&str] = &[
     "collage",
     "narrow-collage",
     "collage-empty",
+    "collage-cell-transform",
     "quit-export",
     "crop",
     "delete-folder",
@@ -993,7 +994,13 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                 cell_mode: false,
             });
         }
-        "collage" | "narrow-collage" => populate_collage(app, fixtures)?,
+        "collage" | "narrow-collage" => populate_collage(app, fixtures, false)?,
+        // #34: a collage cell in transform mode (second picture turned a
+        // quarter and zoomed 130 % at 8°): the cell outline marks the cell.
+        "collage-cell-transform" => {
+            populate_collage(app, fixtures, true)?;
+            cell_transform_overlay(app);
+        }
         // Quitting while an export runs in the background.
         "quit-export" => {
             editor.set_export_status(1);
@@ -1008,7 +1015,7 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
         }
         "collage-empty" => {
             // A new empty collage, a library drag over its canvas.
-            populate_collage(app, fixtures)?;
+            populate_collage(app, fixtures, false)?;
             let clips = editor.get_clips();
             if let Some(mut row) = clips.row_data(1) {
                 row.cells = ModelRc::default();
@@ -1121,7 +1128,7 @@ fn populate_texts(app: &MainWindow) {
     state.set_selected_texts(1);
 }
 
-fn populate_collage(app: &MainWindow, fixtures: &Path) -> Result<()> {
+fn populate_collage(app: &MainWindow, fixtures: &Path, cell_transform: bool) -> Result<()> {
     use clipforge_core::{Collage, CollageLayout, CollageSpacing};
     use ui::{CollageCellView, CollageLayoutView};
     let editor = app.global::<EditorState>();
@@ -1170,9 +1177,15 @@ fn populate_collage(app: &MainWindow, fixtures: &Path) -> Result<()> {
                     None => thumb::frame_cell_aspect(w, h, aspect),
                 };
                 let size = t.size();
+                // The landscape picture is turned a quarter in its cell (#34).
+                let turn = if i == 1 {
+                    clipforge_core::Quarter::Cw90
+                } else {
+                    clipforge_core::Quarter::None
+                };
                 let k = thumb::thumb_crop(
                     (size.width, size.height),
-                    clipforge_core::Quarter::None,
+                    turn,
                     focus,
                     clipforge_core::Fit::Cover,
                     cell_aspect,
@@ -1229,13 +1242,52 @@ fn populate_collage(app: &MainWindow, fixtures: &Path) -> Result<()> {
     editor.set_only_title_target(true);
     editor.set_has_photo_target(false);
     editor.set_duration_seconds(6.0);
-    editor.set_preview(render_collage(fixtures)?);
+    editor.set_preview(render_collage(fixtures, cell_transform)?);
     editor.set_preview_texts(ModelRc::default());
     Ok(())
 }
 
+/// Transform mode on the second cell of the `populate_collage` collage: the
+/// cell outline and handles on its picture (zoom 130 %, 8 degrees), in frame
+/// fractions as the view model computes them.
+fn cell_transform_overlay(app: &MainWindow) {
+    use clipforge_core::{Collage, CollageLayout, CollageSpacing};
+    let editor = app.global::<EditorState>();
+    let aspect = f64::from(editor.get_frame_aspect());
+    let (fw, fh) = (1000.0 * aspect, 1000.0);
+    let cells = Collage::cell_rects(CollageLayout::ThreeBigLeft, CollageSpacing::Thin, fw, fh);
+    let c = cells[1];
+    let (cx, cy) = (c.x + c.width / 2.0, c.y + c.height / 2.0);
+    // The picture, turned a quarter, covers the cell; zoom 130 % about the centre.
+    let (hw, hh) = (c.width / 2.0 * 1.3, c.height / 2.0 * 1.3);
+    let (sin, cos) = 8.0_f64.to_radians().sin_cos();
+    let at = |dx: f64, dy: f64| ui::TransformPoint {
+        x: ((cx + dx * cos - dy * sin) / fw) as f32,
+        y: ((cy + dx * sin + dy * cos) / fh) as f32,
+    };
+    let corners = [at(-hw, -hh), at(hw, -hh), at(hw, hh), at(-hw, hh)];
+    let edges = [at(0.0, -hh), at(hw, 0.0), at(0.0, hh), at(-hw, 0.0)];
+    editor.set_transform_available(true);
+    editor.set_transform_mode(true);
+    editor.set_can_reset_transform(true);
+    editor.set_transform_view(ui::TransformView {
+        corners: ModelRc::new(VecModel::from(corners.to_vec())),
+        edges: ModelRc::new(VecModel::from(edges.to_vec())),
+        knob: at(0.0, -hh - 0.06 * fh),
+        centre: at(0.0, 0.0),
+        angle: 8.0,
+        guide_x: false,
+        guide_y: false,
+        cell_x: (c.x / fw) as f32,
+        cell_y: (c.y / fh) as f32,
+        cell_w: (c.width / fw) as f32,
+        cell_h: (c.height / fh) as f32,
+        cell_mode: true,
+    });
+}
+
 /// The collage of `populate_collage` rendered by the CPU compositor.
-fn render_collage(fixtures: &Path) -> Result<slint::Image> {
+fn render_collage(fixtures: &Path, cell_transform: bool) -> Result<slint::Image> {
     use clipforge_core::{
         Clip, Collage, CollageLayout, CollageSpacing, Command, CropArea, MediaId, MediaRef,
         Project, RefKind, Ticks,
@@ -1280,7 +1332,24 @@ fn render_collage(fixtures: &Path) -> Result<slint::Image> {
         slots: refs.iter().map(|r| r.id).collect(),
         background: clipforge_core::project::TitleBackground::Black,
         spacing: CollageSpacing::Thin,
-        framing: Vec::new(),
+        // The landscape picture turned a quarter; with `cell_transform` also
+        // zoomed 130 % and tilted 8 degrees (what the cell overlay shows).
+        framing: vec![
+            clipforge_core::CellFraming::PLAIN,
+            clipforge_core::CellFraming {
+                turn: clipforge_core::Quarter::Cw90,
+                transform: if cell_transform {
+                    clipforge_core::Transform {
+                        zoom: 13_000,
+                        angle: 800,
+                        ..clipforge_core::Transform::IDENTITY
+                    }
+                } else {
+                    clipforge_core::Transform::IDENTITY
+                },
+            },
+            clipforge_core::CellFraming::PLAIN,
+        ],
     };
     let mut project = Project::new();
     Command::InsertClips {

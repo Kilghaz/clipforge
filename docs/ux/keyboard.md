@@ -68,6 +68,8 @@ While the monitor shows the transform handles (one photo clip selected, Transfor
 | Key | Action | Since |
 |---|---|---|
 | Transform button (monitor bar, or "Transform" in the Framing inspector) | Turn the handles on or off (no shortcut) | v0.4 |
+| Double-click the picture in the monitor | Transform: a single photo clip or the collage cell under the pointer (a text box still edits its text; videos and titles do nothing) | v0.5 |
+| Cell menu "Transform" (timeline cell submenu, inspector picture menu) | Transform that collage cell; disabled for video cells. The cell transform mode uses the same keys and drags as below; the cell outline shows which picture it is | v0.5 |
 | Drag the picture | Move it; snaps to the frame centre and edges | v0.4 |
 | Drag a corner | Zoom, aspect kept | v0.4 |
 | Drag an edge handle | Crop that edge | v0.4 |
