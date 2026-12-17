@@ -409,7 +409,7 @@ msgstr "Änderungen gelten für die Auswahl"
 
 
 msgid "Framing"
-msgstr "Bildausschnitt"
+msgstr "Darstellung"
 
 
 
