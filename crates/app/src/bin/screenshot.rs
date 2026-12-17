@@ -970,6 +970,11 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                 angle: 8.0,
                 guide_x: false,
                 guide_y: false,
+                cell_x: 0.0,
+                cell_y: 0.0,
+                cell_w: 1.0,
+                cell_h: 1.0,
+                cell_mode: false,
             });
         }
         "collage" | "narrow-collage" => populate_collage(app, fixtures)?,

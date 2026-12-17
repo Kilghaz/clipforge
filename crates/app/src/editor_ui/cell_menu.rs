@@ -105,6 +105,7 @@ impl Inner {
         self.menu_cell = found.as_ref().map(|(id, cell, ..)| (*id, *cell));
         if let Some(w) = self.state() {
             let s = w.global::<EditorState>();
+            s.set_menu_cell_can_transform(self.can_transform_menu_cell());
             match &found {
                 Some((_, cell, _, name)) => {
                     s.set_menu_cell(i32::try_from(*cell).unwrap_or(-1));

@@ -155,6 +155,8 @@ struct Inner {
     /// #27: the clip transform mode was entered on; it ends when another
     /// clip (or none) is the selected photo.
     transform_clip: Option<clipforge_core::ClipId>,
+    /// The collage cell transform mode edits (#34); `None` for a single clip.
+    transform_cell: Option<usize>,
     /// #27: the drag of the picture or a handle in progress.
     transform_drag: Option<transform::TransformDrag>,
     /// The text being edited in place on the preview.
@@ -356,6 +358,7 @@ impl EditorController {
             snapping_hook: None,
             transform_mode: false,
             transform_clip: None,
+            transform_cell: None,
             transform_drag: None,
             editing_text: None,
             text_focus: None,
@@ -410,6 +413,9 @@ impl EditorController {
         on!(on_set_transform_mode, |i, on| i.set_transform_mode(on));
         on!(on_transform_pointer, |i, k, x, y, n| i
             .transform_pointer(k, x, y, n));
+        on!(on_preview_picture_double_clicked, |i, x, y| i
+            .picture_double_clicked(x, y));
+        on!(on_transform_menu_cell, |i| i.transform_menu_cell());
         on!(on_transform_nudge, |i, dx, dy, b| i
             .transform_nudge(dx, dy, b));
         on!(on_motion_changed, |i, idx| i.set_motion(idx));

@@ -150,6 +150,11 @@ export global EditorState {
     callback transform-pointer(int, float, float, bool);
     /// Arrow keys: dx, dy in -1, 0, 1; Shift = big.
     callback transform-nudge(int, int, bool);
+    /// Double-click on the monitor picture, in frame fractions (#34): starts
+    /// Transform for a photo clip or the photo cell under the point.
+    callback preview-picture-double-clicked(float, float);
+    /// Cell menu "Transform": the cell the menu was opened for.
+    callback transform-menu-cell();
     in-out property <int> transition-index;
     in-out property <float> transition-seconds: 1;
     /// The chosen duration is shortened on some target (neighbour too short).
@@ -469,6 +474,8 @@ export global EditorState {
     in-out property <int> menu-cell: -1;
     /// File name of that picture (title of the timeline submenu).
     in-out property <string> menu-cell-title;
+    /// The menu cell holds a photo (a video cell cannot be transformed).
+    in-out property <bool> menu-cell-can-transform;
     /// #26: the clip under the context menu is a single photo or video
     /// (not a collage or colour card): the menu shows "Crop area…".
     in-out property <bool> menu-clip-single-media;

@@ -17,6 +17,13 @@ export struct TransformView {
     /// Show the vertical / horizontal centre guide (snapped while dragging).
     guide-x: bool,
     guide-y: bool,
+    /// The cell being edited, as fractions of the frame (0, 0, 1, 1 for a
+    /// single clip) and whether it is a collage cell (#34).
+    cell-x: float,
+    cell-y: float,
+    cell-w: float,
+    cell-h: float,
+    cell-mode: bool,
 }
 
 /// One 8 px square handle, centred on (cx, cy) and turned with the picture.

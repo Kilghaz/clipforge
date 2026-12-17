@@ -2,12 +2,42 @@
 //! the inspector open the crop area window of a single photo clip.
 //! Part of `editor_ui`; works on the same `Inner` state.
 
-use clipforge_core::{ClipSource, Command, MediaId, Transform};
+use clipforge_core::transform::Area;
+use clipforge_core::{ClipSource, Command, Fit, MediaId, RefKind, Transform};
 use slint::ComponentHandle;
 
 use super::Inner;
-use crate::editor_view;
+use crate::editor_view::{self, transform_edit};
 use crate::ui::EditorState;
+
+/// What transform mode edits: a photo clip, or one photo cell of a collage
+/// clip (#34).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TransformTarget {
+    Clip { index: usize },
+    Cell { index: usize, cell: usize },
+}
+
+impl TransformTarget {
+    /// Index of the clip the target lives on.
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Self::Clip { index } | Self::Cell { index, .. } => index,
+        }
+    }
+}
+
+/// The picture box the transform maths run in: the whole frame for a clip,
+/// the cell for a collage cell.
+#[derive(Copy, Clone, Debug)]
+pub(super) struct TransformSpace {
+    /// The picture before its transform, as fractions of the space.
+    pub(super) base: Area,
+    /// Width / height of the space in pixels.
+    pub(super) aspect: f64,
+    /// The space as fractions of the frame (the unit square for a clip).
+    pub(super) cell: Area,
+}
 
 impl Inner {
     /// The photo behind the clip at `index`, if it is a single photo clip.
@@ -63,12 +93,14 @@ impl Inner {
         s.set_transform_available(target.is_some());
         s.set_transform_mode(self.transform_mode && target.is_some());
         let selected = self.targets();
-        s.set_can_reset_transform(
-            editor_view::photo_targets(&self.project, &selected)
+        s.set_can_reset_transform(match target {
+            Some(t @ TransformTarget::Cell { .. }) => !self.target_transform(t).is_identity(),
+            _ => editor_view::photo_targets(&self.project, &selected)
                 .iter()
                 .any(|&i| !self.project.clips[i].transform.is_identity()),
-        );
-        let t = target.map_or(Transform::IDENTITY, |i| self.project.clips[i].transform);
+        });
+        s.set_menu_cell_can_transform(self.can_transform_menu_cell());
+        let t = target.map_or(Transform::IDENTITY, |t| self.target_transform(t));
         let [zoom, x, y, angle, left, top, right, bottom] = editor_view::transform_fields(t);
         s.set_transform_zoom_text(zoom.into());
         s.set_transform_x_text(x.into());
@@ -81,53 +113,215 @@ impl Inner {
         self.sync_transform_view();
     }
 
-    /// The one selected photo clip, the target of the transform values.
-    pub(super) fn transform_target(&self) -> Option<usize> {
-        match self.targets().as_slice() {
-            [i] if self.photo_of(*i).is_some() => Some(*i),
-            _ => None,
+    /// The one selected photo clip, or the photo cell of the one selected
+    /// collage that transform mode edits: the target of the transform values.
+    pub(super) fn transform_target(&self) -> Option<TransformTarget> {
+        let [index] = self.targets().as_slice().try_into().ok()?;
+        if self.photo_of(index).is_some() {
+            return Some(TransformTarget::Clip { index });
+        }
+        let cell = self.transform_cell?;
+        self.cell_photo(index, cell)?;
+        Some(TransformTarget::Cell { index, cell })
+    }
+
+    /// The photo in cell `cell` of the collage clip at `index`.
+    fn cell_photo(&self, index: usize, cell: usize) -> Option<MediaId> {
+        let media = *self
+            .project
+            .clips
+            .get(index)?
+            .as_collage()?
+            .slots
+            .get(cell)?;
+        let r = self.project.media_ref(media)?;
+        (r.kind == RefKind::Photo).then_some(media)
+    }
+
+    /// The free transform of `target` as stored.
+    pub(super) fn target_transform(&self, target: TransformTarget) -> Transform {
+        match target {
+            TransformTarget::Clip { index } => self.project.clips[index].transform,
+            TransformTarget::Cell { index, cell } => self.project.clips[index]
+                .as_collage()
+                .map_or(Transform::IDENTITY, |c| c.framing_of(cell).transform),
         }
     }
 
-    /// Transform mode on or off; stays off without a target.
+    /// The picture box and its frame the transform maths of `target` run in.
+    pub(super) fn transform_space(&self, target: TransformTarget) -> Option<TransformSpace> {
+        let frame_aspect = self.project.settings.aspect.ratio();
+        match target {
+            TransformTarget::Clip { index } => Some(TransformSpace {
+                base: self.transform_base(index)?,
+                aspect: frame_aspect,
+                cell: Area {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1.0,
+                    height: 1.0,
+                },
+            }),
+            TransformTarget::Cell { index, cell } => {
+                let collage = self.project.clips.get(index)?.as_collage()?;
+                let c = *editor_view::cell_fractions(collage.layout, collage.spacing, frame_aspect)
+                    .get(cell)?;
+                if !(c.width > 0.0 && c.height > 0.0) {
+                    return None;
+                }
+                let r = self.project.media_ref(*collage.slots.get(cell)?)?;
+                let turn = r.rotate.plus(collage.framing_of(cell).turn);
+                let (mut w, mut h) = r.pixel_size?;
+                if turn.swaps_dimensions() {
+                    std::mem::swap(&mut w, &mut h);
+                }
+                let aspect = c.width * frame_aspect / c.height;
+                Some(TransformSpace {
+                    base: transform_edit::base_area(
+                        (w, h),
+                        aspect,
+                        Fit::Cover,
+                        self.project.crop_for(r.id, turn),
+                    ),
+                    aspect,
+                    cell: Area {
+                        x: c.x,
+                        y: c.y,
+                        width: c.width,
+                        height: c.height,
+                    },
+                })
+            }
+        }
+    }
+
+    /// Transform mode on or off for the one selected photo clip; stays off
+    /// without a target.
     pub(super) fn set_transform_mode(&mut self, on: bool) {
+        self.transform_cell = None;
+        self.start_transform(on);
+    }
+
+    fn start_transform(&mut self, on: bool) {
         let target = self.transform_target();
         self.transform_mode = on && target.is_some();
+        if !self.transform_mode {
+            self.transform_cell = None;
+        }
         self.transform_clip = target
             .filter(|_| on)
-            .and_then(|i| self.project.clips.get(i))
+            .and_then(|t| self.project.clips.get(t.index()))
             .map(|c| c.id);
         self.transform_mode_changed();
         self.sync_framing();
     }
 
-    /// Leaves transform mode when its clip is no longer the one selected
-    /// photo (selection, clip or project changed), dropping a running drag
-    /// and rebuilding the preview. Called before the inspector is synced.
+    /// Cell menu "Transform": edits cell `cell` of the selected collage.
+    /// Nothing happens for a video or empty cell.
+    pub(super) fn enter_cell_transform(&mut self, cell: usize) {
+        let Some(index) = self.selected_collage() else {
+            return;
+        };
+        if self.cell_photo(index, cell).is_none() {
+            return;
+        }
+        self.transform_cell = Some(cell);
+        self.start_transform(true);
+    }
+
+    /// Timeline and inspector cell menus "Transform": the cell the menu was
+    /// opened for, selecting its collage first when another clip is selected.
+    pub(super) fn transform_menu_cell(&mut self) {
+        let Some((id, cell)) = self.menu_cell else {
+            return;
+        };
+        let Some(index) = self.project.index_of(id) else {
+            return;
+        };
+        if self.selected_collage() != Some(index) {
+            let clips = self.project.clips.clone();
+            self.selection.click(&clips, index, false, false);
+            self.sync_timeline();
+            self.sync_inspector();
+        }
+        self.enter_cell_transform(cell);
+    }
+
+    /// The menu cell holds a photo.
+    pub(super) fn can_transform_menu_cell(&self) -> bool {
+        let Some((id, cell)) = self.menu_cell else {
+            return false;
+        };
+        self.project
+            .index_of(id)
+            .is_some_and(|index| self.cell_photo(index, cell).is_some())
+    }
+
+    /// Double-click on the monitor picture at (`x`, `y`) in frame fractions:
+    /// one selected photo clip starts Transform; a selected collage starts
+    /// it on the photo cell under the point; anything else does nothing.
+    pub(super) fn picture_double_clicked(&mut self, x: f32, y: f32) {
+        if self.transform_mode || self.playing {
+            return;
+        }
+        if let Some(index) = self.selected_collage() {
+            let Some(collage) = self.project.clips[index].as_collage() else {
+                return;
+            };
+            let aspect = self.project.settings.aspect.ratio();
+            let cells = editor_view::cell_fractions(collage.layout, collage.spacing, aspect);
+            if let Some(cell) = editor_view::cell_at(&cells, f64::from(x), f64::from(y)) {
+                self.enter_cell_transform(cell);
+            }
+        } else if self.transform_target().is_some() {
+            self.set_transform_mode(true);
+        }
+    }
+
+    /// Leaves transform mode when its target is no longer the one selected
+    /// photo clip or cell (selection, clip or project changed), dropping a
+    /// running drag and rebuilding the preview. Called before the inspector
+    /// is synced.
     pub(super) fn drop_transform_mode_without_target(&mut self) {
         if !self.transform_mode {
             return;
         }
-        let current = self
-            .transform_target()
-            .and_then(|i| self.project.clips.get(i))
+        let target = self.transform_target();
+        let current = target
+            .and_then(|t| self.project.clips.get(t.index()))
             .map(|c| c.id);
-        if current.is_none() || current != self.transform_clip {
+        let same_cell = match target {
+            Some(TransformTarget::Cell { cell, .. }) => self.transform_cell == Some(cell),
+            _ => self.transform_cell.is_none(),
+        };
+        if current.is_none() || current != self.transform_clip || !same_cell {
             self.transform_mode = false;
             self.transform_clip = None;
+            self.transform_cell = None;
             self.transform_mode_changed();
         }
     }
 
-    /// Sets the free transform of clip `index`: one undo step.
-    pub(super) fn apply_transform(&mut self, index: usize, t: Transform) {
-        if self.project.clips.get(index).map(|c| c.transform) == Some(t) {
+    /// Sets the free transform of `target`: one undo step.
+    pub(super) fn apply_transform(&mut self, target: TransformTarget, t: Transform) {
+        if self.target_transform(target) == t {
             self.sync_framing();
             return;
         }
-        self.apply(Command::SetTransform {
-            entries: vec![(index, t)],
-        });
+        match target {
+            TransformTarget::Clip { index } => self.apply(Command::SetTransform {
+                entries: vec![(index, t)],
+            }),
+            TransformTarget::Cell { index, cell } => {
+                let Some(mut collage) = self.project.clips[index].as_collage().cloned() else {
+                    return;
+                };
+                let mut framing = collage.framing_of(cell);
+                framing.transform = t;
+                collage.set_framing(cell, framing);
+                self.apply(Command::SetCollage { index, collage });
+            }
+        }
         self.preview_dirty = true;
         self.sync_framing();
     }
@@ -136,10 +330,10 @@ impl Inner {
     /// 4..=7 crop left, top, right, bottom). Unreadable text puts the old
     /// value back.
     pub(super) fn transform_typed(&mut self, field: i32, text: &str) {
-        let Some(index) = self.transform_target() else {
+        let Some(target) = self.transform_target() else {
             return;
         };
-        let old = self.project.clips[index].transform;
+        let old = self.target_transform(target);
         let field = usize::try_from(field).ok();
         // The text the field already shows: nothing to do (no needless undo
         // step from the rounded display).
@@ -149,14 +343,18 @@ impl Inner {
         }
         let new = field.and_then(|f| editor_view::transform_with_field(old, f, text));
         match new {
-            Some(t) => self.apply_transform(index, t),
+            Some(t) => self.apply_transform(target, t),
             None => self.sync_framing(),
         }
     }
 
-    /// Reset: the free transform of every selected photo clip goes, fit and
-    /// crop area stay. One undo step.
+    /// Reset: the free transform of every selected photo clip (or of the
+    /// cell in cell mode) goes; fit, crop area and turn stay. One undo step.
     pub(super) fn reset_transform(&mut self) {
+        if let Some(t @ TransformTarget::Cell { .. }) = self.transform_target() {
+            self.apply_transform(t, Transform::IDENTITY);
+            return;
+        }
         let targets = self.targets();
         let entries: Vec<(usize, Transform)> = editor_view::photo_targets(&self.project, &targets)
             .into_iter()

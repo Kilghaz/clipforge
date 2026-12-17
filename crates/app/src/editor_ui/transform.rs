@@ -1,5 +1,6 @@
 //! Transform mode wiring of the editor, #27: the handles on the monitor, the
-//! live preview while dragging and one undo step per drag or nudge.
+//! live preview while dragging and one undo step per drag or nudge. Works on
+//! a photo clip or, in cell mode (#34), on one photo cell of a collage.
 //! Part of `editor_ui`; works on the same `Inner` state.
 
 use clipforge_core::timeline::placements;
@@ -7,6 +8,7 @@ use clipforge_core::{Motion, Project, Transform};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::Inner;
+use super::framing::{TransformSpace, TransformTarget};
 use crate::editor_view::transform_edit::{self, Handle, Snapped};
 use crate::ui::{EditorState, TransformPoint, TransformView};
 
@@ -25,9 +27,12 @@ fn hit_tolerance(zoom: f32) -> f64 {
 /// the project until release; the preview shows `current`.
 #[derive(Clone, Debug)]
 pub(super) struct TransformDrag {
-    pub(super) index: usize,
+    pub(super) target: TransformTarget,
+    /// The space the drag runs in (the cell, or the whole frame).
+    pub(super) space: TransformSpace,
     pub(super) start: Transform,
     pub(super) handle: Handle,
+    /// Where the drag began, in fractions of the space.
     pub(super) from: (f64, f64),
     pub(super) current: Transform,
     pub(super) snapped: Snapped,
@@ -49,7 +54,7 @@ impl Inner {
     /// The playhead moves to the middle of the clip when it is not inside
     /// the clip's own span.
     fn seek_into_transform_clip(&mut self) {
-        let Some(index) = self.transform_target() else {
+        let Some(index) = self.transform_target().map(TransformTarget::index) else {
             return;
         };
         let Some(p) = placements(&self.project.clips).get(index).copied() else {
@@ -63,7 +68,7 @@ impl Inner {
 
     /// The picture box of clip `index` before its transform, as fractions of
     /// the frame.
-    fn transform_base(&self, index: usize) -> Option<clipforge_core::transform::Area> {
+    pub(super) fn transform_base(&self, index: usize) -> Option<clipforge_core::transform::Area> {
         let clip = self.project.clips.get(index)?;
         let (mut w, mut h) = self.project.media_ref(clip.media)?.pixel_size?;
         let rotate = self.project.clip_rotation(clip);
@@ -94,23 +99,25 @@ impl Inner {
     }
 
     fn transform_press(&mut self, p: (f64, f64)) {
-        let Some(index) = self.transform_target() else {
+        let Some(target) = self.transform_target() else {
             return;
         };
-        let Some(base) = self.transform_base(index) else {
+        let Some(space) = self.transform_space(target) else {
             return;
         };
-        let aspect = self.project.settings.aspect.ratio();
-        let start = self.project.clips[index].transform;
-        let g = transform_edit::geometry(start, base, aspect);
+        let start = self.target_transform(target);
+        let g = transform_edit::geometry(start, space.base, space.aspect);
         let zoom = self
             .state()
             .map_or(1.0, |w| w.global::<EditorState>().get_monitor_zoom());
-        let Some(handle) = transform_edit::hit(&g, p, aspect, hit_tolerance(zoom)) else {
+        let p = transform_edit::to_cell(space.cell, p);
+        let tolerance = transform_edit::cell_tolerance(space.cell, hit_tolerance(zoom));
+        let Some(handle) = transform_edit::hit(&g, p, space.aspect, tolerance) else {
             return;
         };
         self.transform_drag = Some(TransformDrag {
-            index,
+            target,
+            space,
             start,
             handle,
             from: p,
@@ -123,20 +130,17 @@ impl Inner {
         let Some(mut drag) = self.transform_drag.take() else {
             return;
         };
-        if let Some(base) = self.transform_base(drag.index) {
-            let aspect = self.project.settings.aspect.ratio();
-            let (t, snapped) = transform_edit::drag(
-                drag.start,
-                drag.handle,
-                drag.from,
-                p,
-                base,
-                aspect,
-                !no_snap,
-            );
-            drag.current = t;
-            drag.snapped = snapped;
-        }
+        let (t, snapped) = transform_edit::drag(
+            drag.start,
+            drag.handle,
+            drag.from,
+            transform_edit::to_cell(drag.space.cell, p),
+            drag.space.base,
+            drag.space.aspect,
+            !no_snap,
+        );
+        drag.current = t;
+        drag.snapped = snapped;
         self.transform_drag = Some(drag);
         self.snapshot = std::sync::Arc::new(self.preview_project());
         self.preview_dirty = true;
@@ -147,21 +151,21 @@ impl Inner {
         let Some(drag) = self.transform_drag.take() else {
             return;
         };
-        self.apply_transform(drag.index, drag.current);
+        self.apply_transform(drag.target, drag.current);
         self.snapshot = std::sync::Arc::new(self.preview_project());
         self.preview_dirty = true;
     }
 
-    /// Arrow keys: one `SetTransform` per key press.
+    /// Arrow keys: one `SetTransform` (or `SetCollage`) per key press.
     pub(super) fn transform_nudge(&mut self, dx: i32, dy: i32, big: bool) {
         if !self.transform_mode || self.transform_drag.is_some() {
             return;
         }
-        let Some(index) = self.transform_target() else {
+        let Some(target) = self.transform_target() else {
             return;
         };
-        let t = transform_edit::nudge(self.project.clips[index].transform, dx, dy, big);
-        self.apply_transform(index, t);
+        let t = transform_edit::nudge(self.target_transform(target), dx, dy, big);
+        self.apply_transform(target, t);
         self.snapshot = std::sync::Arc::new(self.preview_project());
     }
 
@@ -171,15 +175,29 @@ impl Inner {
         if !self.transform_mode {
             return;
         }
-        if let Some(index) = self.transform_target()
+        if let Some(index) = self.transform_target().map(TransformTarget::index)
             && let Some(c) = p.clips.get_mut(index)
         {
             c.motion = Motion::None;
         }
-        if let Some(d) = &self.transform_drag
-            && let Some(c) = p.clips.get_mut(d.index)
-        {
-            c.transform = d.current;
+        let Some(d) = &self.transform_drag else {
+            return;
+        };
+        match d.target {
+            TransformTarget::Clip { index } => {
+                if let Some(c) = p.clips.get_mut(index) {
+                    c.transform = d.current;
+                }
+            }
+            TransformTarget::Cell { index, cell } => {
+                if let Some(clipforge_core::ClipSource::Collage { collage, .. }) =
+                    p.clips.get_mut(index).map(|c| &mut c.source)
+                {
+                    let mut framing = collage.framing_of(cell);
+                    framing.transform = d.current;
+                    collage.set_framing(cell, framing);
+                }
+            }
         }
     }
 
@@ -190,20 +208,20 @@ impl Inner {
         if !self.transform_mode {
             return;
         }
-        let Some(index) = self.transform_target() else {
+        let Some(target) = self.transform_target() else {
             return;
         };
-        let Some(base) = self.transform_base(index) else {
+        let Some(space) = self.transform_space(target) else {
             return;
         };
         let t = self
             .transform_drag
             .as_ref()
-            .map_or(self.project.clips[index].transform, |d| d.current);
-        let aspect = self.project.settings.aspect.ratio();
-        let g = transform_edit::geometry(t, base, aspect);
+            .map_or(self.target_transform(target), |d| d.current);
+        let g = transform_edit::geometry(t, space.base, space.aspect);
         let snapped = self.transform_drag.as_ref().map(|d| d.snapped);
         let pt = |p: (f64, f64)| {
+            let p = transform_edit::to_frame(space.cell, p);
             #[allow(clippy::cast_possible_truncation)]
             let v = TransformPoint {
                 x: p.0 as f32,
@@ -220,6 +238,11 @@ impl Inner {
             angle: g.angle_degrees as f32,
             guide_x: snapped.is_some_and(|s| s.x),
             guide_y: snapped.is_some_and(|s| s.y),
+            cell_x: space.cell.x as f32,
+            cell_y: space.cell.y as f32,
+            cell_w: space.cell.width as f32,
+            cell_h: space.cell.height as f32,
+            cell_mode: matches!(target, TransformTarget::Cell { .. }),
         };
         s.set_transform_view(view);
     }
@@ -413,5 +436,291 @@ mod tests {
         assert!(i.project.clips[0].transform.is_identity());
         assert_eq!(i.history.undo_label(), before);
         assert_eq!(i.selection.ids.len(), 1);
+    }
+}
+
+/// Transform mode on a collage cell (#34).
+#[cfg(test)]
+mod cell_tests {
+    use clipforge_core::{ClipSource, Quarter, RefKind, Ticks, Transform};
+    use slint::ComponentHandle;
+
+    use super::TransformTarget;
+    use crate::editor_ui::EditorController;
+    use crate::editor_view::{self, transform_edit};
+    use crate::test_support::{TestEnv, env};
+    use crate::ui::EditorState;
+
+    /// Editor with one collage of a landscape and a portrait photo, selected.
+    fn collage_editor(e: &TestEnv) -> EditorController {
+        let ids = e.import(&["photo_landscape.jpg", "photo_portrait.png"], None);
+        let c = e.editor();
+        c.add_media_handle()(ids);
+        e.run_jobs();
+        {
+            let mut i = c.inner.borrow_mut();
+            let all: Vec<usize> = (0..i.project.clips.len()).collect();
+            let (cmd, _) = editor_view::make_collage(&i.project, &all).unwrap();
+            i.apply(cmd);
+            let clips = i.project.clips.clone();
+            i.selection.click(&clips, 0, false, false);
+        }
+        c
+    }
+
+    fn state(e: &TestEnv) -> EditorState<'_> {
+        e.window.global::<EditorState>()
+    }
+
+    /// Centre of cell `cell` as fractions of the frame.
+    fn cell_centre(i: &crate::editor_ui::Inner, cell: usize) -> (f32, f32) {
+        let col = i.project.clips[0].as_collage().unwrap();
+        let aspect = i.project.settings.aspect.ratio();
+        let c = editor_view::cell_fractions(col.layout, col.spacing, aspect)[cell];
+        ((c.x + c.width / 2.0) as f32, (c.y + c.height / 2.0) as f32)
+    }
+
+    fn framing(i: &crate::editor_ui::Inner, cell: usize) -> clipforge_core::CellFraming {
+        i.project.clips[0].as_collage().unwrap().framing_of(cell)
+    }
+
+    fn enter(i: &mut crate::editor_ui::Inner, cell: usize) {
+        let id = i.project.clips[0].id;
+        i.menu_cell = Some((id, cell));
+        i.transform_menu_cell();
+        assert_eq!(
+            i.transform_target(),
+            Some(TransformTarget::Cell { index: 0, cell })
+        );
+        assert!(i.transform_mode);
+    }
+
+    #[test]
+    fn the_cell_menu_starts_transform_on_that_cell() {
+        let e = env();
+        let c = collage_editor(&e);
+        let mut i = c.inner.borrow_mut();
+        let id = i.project.clips[0].id;
+        i.menu_cell = Some((id, 1));
+        assert!(i.can_transform_menu_cell());
+        enter(&mut i, 1);
+        let s = state(&e);
+        assert!(s.get_transform_mode() && s.get_transform_available());
+        let v = s.get_transform_view();
+        assert!(v.cell_mode);
+        assert!(v.cell_w > 0.0 && v.cell_w < 1.0, "the cell, not the frame");
+    }
+
+    #[test]
+    fn a_video_cell_cannot_be_transformed() {
+        let e = env();
+        let c = collage_editor(&e);
+        let mut i = c.inner.borrow_mut();
+        let col = i.project.clips[0].as_collage().unwrap().clone();
+        let media = col.slots[1];
+        i.project.media.get_mut(&media).unwrap().kind = RefKind::Video;
+        let id = i.project.clips[0].id;
+        i.menu_cell = Some((id, 1));
+        assert!(!i.can_transform_menu_cell());
+        i.enter_cell_transform(1);
+        assert!(!i.transform_mode);
+        let p = cell_centre(&i, 1);
+        i.picture_double_clicked(p.0, p.1);
+        assert!(!i.transform_mode, "double-click on a video cell");
+    }
+
+    #[test]
+    fn double_click_starts_transform_on_the_photo_under_the_pointer() {
+        let e = env();
+        let c = collage_editor(&e);
+        let mut i = c.inner.borrow_mut();
+        let p = cell_centre(&i, 1);
+        i.picture_double_clicked(p.0, p.1);
+        assert_eq!(
+            i.transform_target(),
+            Some(TransformTarget::Cell { index: 0, cell: 1 })
+        );
+        i.set_transform_mode(false);
+        assert!(!i.transform_mode);
+        // Outside every cell: nothing.
+        i.picture_double_clicked(-0.5, 0.5);
+        assert!(!i.transform_mode);
+    }
+
+    #[test]
+    fn double_click_on_a_single_photo_clip_starts_clip_mode() {
+        let e = env();
+        let ids = e.import(&["photo_landscape.jpg"], None);
+        let c = e.editor();
+        c.add_media_handle()(ids);
+        e.run_jobs();
+        let mut i = c.inner.borrow_mut();
+        i.picture_double_clicked(0.5, 0.5);
+        assert!(!i.transform_mode, "nothing selected");
+        let clips = i.project.clips.clone();
+        i.selection.click(&clips, 0, false, false);
+        i.picture_double_clicked(0.5, 0.5);
+        assert_eq!(
+            i.transform_target(),
+            Some(TransformTarget::Clip { index: 0 })
+        );
+        assert!(i.transform_mode);
+    }
+
+    #[test]
+    fn playback_and_a_new_selection_leave_cell_mode() {
+        let e = env();
+        let c = collage_editor(&e);
+        let mut i = c.inner.borrow_mut();
+        enter(&mut i, 0);
+        i.set_playing(true);
+        assert!(!i.transform_mode);
+        i.set_playing(false);
+        enter(&mut i, 0);
+        i.selection.clear();
+        i.sync_timeline();
+        assert!(!i.transform_mode, "selection gone");
+        assert!(i.transform_cell.is_none());
+    }
+
+    #[test]
+    fn a_collage_that_lost_the_cell_leaves_cell_mode() {
+        let e = env();
+        let c = collage_editor(&e);
+        let mut i = c.inner.borrow_mut();
+        enter(&mut i, 1);
+        let mut col = i.project.clips[0].as_collage().unwrap().clone();
+        col.slots.truncate(1);
+        col.normalise_framing();
+        i.project.clips[0].source = match i.project.clips[0].source.clone() {
+            ClipSource::Collage { .. } => ClipSource::Collage {
+                collage: col,
+                duration: Ticks::from_seconds(3),
+            },
+            other => other,
+        };
+        i.sync_timeline();
+        assert!(!i.transform_mode);
+    }
+
+    #[test]
+    fn a_corner_drag_zooms_the_cell_in_one_undo_step() {
+        let e = env();
+        let c = collage_editor(&e);
+        let mut i = c.inner.borrow_mut();
+        enter(&mut i, 1);
+        let target = i.transform_target().unwrap();
+        let space = i.transform_space(target).unwrap();
+        let g = transform_edit::geometry(Transform::IDENTITY, space.base, space.aspect);
+        let corner = transform_edit::to_frame(space.cell, g.corners[2]);
+        let (cx, cy) = (corner.0 as f32, corner.1 as f32);
+        i.transform_pointer(0, cx, cy, false);
+        assert!(i.transform_drag.is_some(), "the corner is hit");
+        i.transform_pointer(1, cx + 0.02, cy + 0.02, true);
+        assert!(framing(&i, 1).transform.is_identity(), "preview only");
+        i.transform_pointer(1, cx + 0.05, cy + 0.05, true);
+        i.transform_pointer(2, cx + 0.05, cy + 0.05, true);
+        let after = framing(&i, 1).transform;
+        assert!(after.zoom > 10_000, "zoomed in: {after:?}");
+        assert!(framing(&i, 0).is_plain(), "other cell untouched");
+        i.undo();
+        assert!(framing(&i, 1).is_plain(), "one drag, one undo step");
+    }
+
+    #[test]
+    fn a_body_drag_snaps_to_the_cell_centre_unless_cmd_or_ctrl() {
+        let e = env();
+        let c = collage_editor(&e);
+        let mut i = c.inner.borrow_mut();
+        enter(&mut i, 1);
+        let (cx, cy) = cell_centre(&i, 1);
+        i.transform_pointer(0, cx, cy, false);
+        i.transform_pointer(1, cx + 0.002, cy + 0.002, false);
+        let snapped = i.transform_drag.as_ref().unwrap().current;
+        assert_eq!(snapped.x, 0, "snapped to the centre");
+        assert!(
+            snapped.y.abs() < 10,
+            "snapped (centre or edge): {snapped:?}"
+        );
+        i.transform_pointer(1, cx + 0.002, cy + 0.002, true);
+        let free = i.transform_drag.as_ref().unwrap().current;
+        assert!(free.x != 0 && free.y.abs() >= 10, "{free:?}");
+        i.transform_pointer(2, cx, cy, true);
+    }
+
+    #[test]
+    fn the_rotate_knob_snaps_to_a_quarter_turn() {
+        let e = env();
+        let c = collage_editor(&e);
+        let mut i = c.inner.borrow_mut();
+        enter(&mut i, 1);
+        let target = i.transform_target().unwrap();
+        let space = i.transform_space(target).unwrap();
+        let g = transform_edit::geometry(Transform::IDENTITY, space.base, space.aspect);
+        let knob = transform_edit::to_frame(space.cell, g.knob);
+        i.transform_pointer(0, knob.0 as f32, knob.1 as f32, false);
+        assert!(i.transform_drag.is_some(), "the knob is hit");
+        // 88 degrees clockwise from up, in the cell's pixel proportions.
+        let a = space.aspect;
+        let centre = (g.centre.0 * a, g.centre.1);
+        let r = 0.3;
+        let rad = 88.0_f64.to_radians();
+        let q = ((centre.0 + r * rad.sin()) / a, centre.1 - r * rad.cos());
+        let q = transform_edit::to_frame(space.cell, q);
+        i.transform_pointer(1, q.0 as f32, q.1 as f32, false);
+        let t = i.transform_drag.as_ref().unwrap().current;
+        let angle = transform_edit::geometry(t, space.base, space.aspect).angle_degrees;
+        assert!((angle - 90.0).abs() < 1e-6, "angle {angle}");
+        i.transform_pointer(2, q.0 as f32, q.1 as f32, false);
+        assert!(framing(&i, 1).transform.angle != 0);
+    }
+
+    #[test]
+    fn an_arrow_step_is_one_undo_step() {
+        let e = env();
+        let c = collage_editor(&e);
+        let mut i = c.inner.borrow_mut();
+        enter(&mut i, 0);
+        i.transform_nudge(1, 0, false);
+        i.transform_nudge(1, 0, false);
+        assert!(framing(&i, 0).transform.x > 0);
+        i.undo();
+        assert!(framing(&i, 0).transform.x > 0, "only the second is undone");
+        i.undo();
+        assert!(framing(&i, 0).is_plain());
+    }
+
+    #[test]
+    fn the_inspector_shows_and_edits_the_cell() {
+        let e = env();
+        let c = collage_editor(&e);
+        let mut i = c.inner.borrow_mut();
+        enter(&mut i, 1);
+        assert_eq!(state(&e).get_transform_zoom_text().as_str(), "100");
+        assert!(!state(&e).get_can_reset_transform());
+        i.transform_typed(0, "150");
+        assert_eq!(framing(&i, 1).transform.zoom, 15_000);
+        assert!(framing(&i, 0).is_plain());
+        assert_eq!(state(&e).get_transform_zoom_text().as_str(), "150");
+        assert!(state(&e).get_can_reset_transform());
+        i.undo();
+        assert!(framing(&i, 1).is_plain());
+    }
+
+    #[test]
+    fn reset_clears_the_cell_transform_and_keeps_its_turn() {
+        let e = env();
+        let c = collage_editor(&e);
+        let mut i = c.inner.borrow_mut();
+        enter(&mut i, 1);
+        i.transform_typed(0, "150");
+        let id = i.project.clips[0].id;
+        i.menu_cell = Some((id, 1));
+        i.cell_rotate(1);
+        assert_eq!(framing(&i, 1).turn, Quarter::Cw90);
+        i.reset_transform();
+        let f = framing(&i, 1);
+        assert!(f.transform.is_identity());
+        assert_eq!(f.turn, Quarter::Cw90, "the turn stays");
     }
 }

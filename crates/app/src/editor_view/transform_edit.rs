@@ -110,6 +110,23 @@ pub(crate) fn base_area(
     }
 }
 
+/// A point given as fractions of the frame, as fractions of `cell` (itself
+/// fractions of the frame).
+pub(crate) fn to_cell(cell: Area, p: P) -> P {
+    ((p.0 - cell.x) / cell.width, (p.1 - cell.y) / cell.height)
+}
+
+/// The inverse of [`to_cell`].
+pub(crate) fn to_frame(cell: Area, p: P) -> P {
+    (cell.x + p.0 * cell.width, cell.y + p.1 * cell.height)
+}
+
+/// A hit tolerance given as a fraction of the frame height, as a fraction of
+/// the height of `cell` (the transform maths run in cell fractions).
+pub(crate) fn cell_tolerance(cell: Area, tolerance: f64) -> f64 {
+    tolerance / cell.height
+}
+
 /// Corners and the unit "up" vector of the visible part, in `(aspect, 1)` space.
 fn corners_a(t: Transform, base: Area, aspect: f64) -> [P; 4] {
     t.place(area_to_a(base, aspect), (aspect, 1.0)).corners()
@@ -363,6 +380,32 @@ mod tests {
 
     fn base() -> Area {
         base_area((1500, 1000), ASPECT, Fit::Contain, None)
+    }
+
+    #[test]
+    fn frame_and_cell_fractions_round_trip() {
+        let cell = Area {
+            x: 0.5,
+            y: 0.25,
+            width: 0.5,
+            height: 0.75,
+        };
+        for p in [(0.5, 0.25), (0.75, 0.5), (1.0, 1.0), (0.1, -0.2)] {
+            assert!(close(to_frame(cell, to_cell(cell, p)), p));
+        }
+        assert!(close(to_cell(cell, (0.5, 0.25)), (0.0, 0.0)));
+        assert!(close(to_cell(cell, (1.0, 1.0)), (1.0, 1.0)));
+    }
+
+    #[test]
+    fn the_tolerance_grows_for_a_small_cell() {
+        let cell = Area {
+            x: 0.0,
+            y: 0.0,
+            width: 0.5,
+            height: 0.5,
+        };
+        assert!((cell_tolerance(cell, 0.025) - 0.05).abs() < 1e-12);
     }
 
     fn close(a: (f64, f64), b: (f64, f64)) -> bool {
