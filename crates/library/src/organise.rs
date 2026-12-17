@@ -433,6 +433,29 @@ impl Catalogue {
         }
     }
 
+    /// Stores a score computed from the picture `cleaned` (`None`: the
+    /// original), but only if the item has no score yet and still shows that
+    /// picture. A cleaned copy set meanwhile resets the score to NULL, and
+    /// the stale result of the old picture must not be written then. Returns
+    /// whether the score was stored.
+    pub fn set_sharpness_if_current(
+        &mut self,
+        id: MediaId,
+        score: u8,
+        cleaned: Option<&Path>,
+    ) -> Result<bool> {
+        let changed = self.conn.execute(
+            "UPDATE media SET sharpness = ?2 \
+             WHERE id = ?1 AND sharpness IS NULL AND cleaned_path IS ?3",
+            params![
+                id.to_string(),
+                i64::from(score.min(100)),
+                cleaned.map(path_to_db)
+            ],
+        )?;
+        Ok(changed > 0)
+    }
+
     /// Every cleaned photo file the catalogue refers to.
     pub fn cleaned_paths(&self) -> Result<Vec<PathBuf>> {
         let mut stmt = self.conn.prepare(

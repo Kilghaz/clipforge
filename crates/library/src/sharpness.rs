@@ -109,9 +109,18 @@ fn score_one(shared: &Arc<Shared>, id: MediaId) {
                 img.width,
                 img.height,
             );
-            if let Err(e) = lock(&shared.catalogue).set_sharpness(id, Some(score)) {
-                tracing::warn!(%id, error = %e, "could not store sharpness");
-                return;
+            match lock(&shared.catalogue).set_sharpness_if_current(
+                id,
+                score,
+                record.organise.cleaned.as_deref(),
+            ) {
+                Ok(true) => {}
+                // The picture changed while we decoded: its own job follows.
+                Ok(false) => return,
+                Err(e) => {
+                    tracing::warn!(%id, error = %e, "could not store sharpness");
+                    return;
+                }
             }
             let _ = shared.events.send(LibraryEvent::ItemUpdated(id));
         }
@@ -220,6 +229,30 @@ mod tests {
         run_all(&lib);
         assert_ne!(lib.catalogue().get(id).unwrap().sharpness, Some(7));
         assert!(lib.catalogue().get(id).unwrap().sharpness.is_some());
+    }
+
+    #[test]
+    fn a_score_of_the_old_picture_is_not_stored_after_a_cleaned_copy() {
+        let (_d, lib) = imported();
+        let rec = by_name(&lib, "photo_landscape.jpg");
+        let id = rec.id;
+        lib.rescore(&[id]);
+        let mut cat = lib.catalogue();
+        assert_eq!(cat.get(id).unwrap().sharpness, None);
+        // The job decoded the original; then a cleaned copy was set.
+        cat.set_cleaned(&[id], Some(&rec.path)).unwrap();
+        assert!(!cat.set_sharpness_if_current(id, 50, None).unwrap());
+        assert_eq!(cat.get(id).unwrap().sharpness, None);
+        // The score of the cleaned picture is stored once.
+        assert!(
+            cat.set_sharpness_if_current(id, 60, Some(&rec.path))
+                .unwrap()
+        );
+        assert!(
+            !cat.set_sharpness_if_current(id, 70, Some(&rec.path))
+                .unwrap()
+        );
+        assert_eq!(cat.get(id).unwrap().sharpness, Some(60));
     }
 
     #[test]
