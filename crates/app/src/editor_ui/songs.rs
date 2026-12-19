@@ -345,6 +345,67 @@ mod tests {
         assert_eq!(i.project.music.songs[1].start, s(3));
     }
 
+    /// Press, move in steps and release at strip-window position `from`.
+    fn pointer_drag(w: &crate::ui::MainWindow, from: slint::LogicalPosition, dx: f32) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let at = |x: f32| slint::LogicalPosition::new(x, from.y);
+        let win = w.window();
+        win.dispatch_event(WindowEvent::PointerMoved { position: from });
+        win.dispatch_event(WindowEvent::PointerPressed {
+            position: from,
+            button: PointerEventButton::Left,
+        });
+        for k in 1..=10 {
+            #[allow(clippy::cast_precision_loss)]
+            let step = dx * k as f32 / 10.0;
+            win.dispatch_event(WindowEvent::PointerMoved {
+                position: at(from.x + step),
+            });
+        }
+        win.dispatch_event(WindowEvent::PointerReleased {
+            position: at(from.x + dx),
+            button: PointerEventButton::Left,
+        });
+    }
+
+    /// The real window: the blocks must survive the press (a rebuilt model
+    /// drops the pressed element, and with it the drag).
+    #[test]
+    fn songs_move_and_trim_with_the_pointer_on_the_lane() {
+        use i_slint_backend_testing::ElementHandle;
+        use slint::Model;
+        let env = crate::test_support::env();
+        env.window
+            .window()
+            .set_size(slint::LogicalSize::new(1400.0, 860.0));
+        env.window.show().unwrap();
+        let c = env.editor();
+        setup(&mut c.inner.borrow_mut(), &[3]);
+        c.inner.borrow_mut().sync_all();
+        let title = env
+            .window
+            .global::<EditorState>()
+            .get_song_blocks()
+            .row_data(0)
+            .unwrap()
+            .title;
+        let block = || {
+            ElementHandle::find_by_accessible_label(&env.window, &title)
+                .next()
+                .expect("song block")
+        };
+        let (pos, size) = (block().absolute_position(), block().size());
+        let mid = slint::LogicalPosition::new(pos.x + size.width / 2.0, pos.y + size.height / 2.0);
+        pointer_drag(&env.window, mid, x(s(2)));
+        assert_eq!(c.inner.borrow().project.music.songs[0].start, s(2), "moved");
+        let (pos, size) = (block().absolute_position(), block().size());
+        let end = slint::LogicalPosition::new(pos.x + size.width - 3.0, pos.y + size.height / 2.0);
+        pointer_drag(&env.window, end, -x(s(1)));
+        let song = &c.inner.borrow().project.music.songs[0];
+        assert_eq!(song.start, s(2), "the end edge does not move the song");
+        assert_eq!(song.source_out, Some(s(2)), "trimmed by a second");
+    }
+
     #[test]
     fn edges_trim_and_cmd_flips_snapping_to_the_playhead() {
         let env = crate::test_support::env();
