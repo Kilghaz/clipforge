@@ -86,7 +86,11 @@ jobs:
         run: cargo run --quiet --profile ci -p xtask -- model
       # Tests first: they need full codegen of every dependency and that
       # build is what the cache keeps. Clippy afterwards only adds rmeta.
+      # The Windows runner (16 GB) ran out of memory when rustc built the app
+      # binary, the ui tests and the screenshot binary at once (PR #44).
       - name: Tests
+        env:
+          CARGO_BUILD_JOBS: ${{ runner.os == 'Windows' && '2' || '4' }}
         run: cargo nextest run --workspace --cargo-profile ci --profile ci
       - name: Doc tests
         run: cargo test --workspace --doc --profile ci
