@@ -781,3 +781,10 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 ### Several audio tracks (#31)
 
 - [ ] A real iPhone or camera .mov with several audio tracks (take one with sound, ideally with a spatial or second audio track): the sound is audible in the preview, and in the exported video. A file with an unplayable track plays silent on that track and logs a warning once.
+
+### Moved and missing files (#43)
+
+- [ ] Put a song and a photo from a folder that is not watched on the timeline, close the app, move both files to another folder. Open the app: the song block shows the warning icon and outline, the photo card a warning badge and a faded picture; hovering either says "File missing: <old path>". The Music inspector row says the same; selecting the photo shows "File missing" with the path in the clip inspector.
+- [ ] Import the two files from the new folder: the library says they were already in the library, the marks go away within a moment, Play plays the song. Edit > Undo is not offered for this and the project shows no unsaved changes.
+- [ ] Open another project that uses the same song: it plays without a re-import.
+- [ ] Move a file inside a watched folder: after the rescan the open project follows it without any mark.
