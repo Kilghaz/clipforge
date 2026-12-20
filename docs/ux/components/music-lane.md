@@ -29,6 +29,7 @@ Gallery rows: "MusicLane (40 px): back to back with a looped repeat and fade-out
 | Empty state | Primer: what + one action + drag hint | icon, "Drop songs here or", `ActionButton` "Add music…", secondary `ActionButton` "Generate music…" (#18) | ✅ | gallery row 3 |
 | Empty state, narrow | nothing overlaps or truncates without ellipsis (DESIGN §5) | below 520 px the hint goes, below 400 px "Generate music…" becomes an `IconButton` with that tooltip | ✅ | gallery row 4 |
 | Songs but no clips | — | caption "{n} songs play under the slideshow once it has clips" | ✅ | gallery row 4 |
+| High zoom | — (renderer limit) | blocks, crossfade marks, shades, the lane background and its focus ring are drawn only from the view's left edge to its right edge plus 64 px (`viewport-x`, `viewport-width`): a clipped block 48,000 px wide rendered black. Title and edge handles stay at the song's real start and end | ✅ | gallery row 6 (clipped as by the scroll view), scene `music-zoomed`, `a_long_song_at_the_highest_zoom_draws_only_what_is_in_view` |
 
 ## States
 

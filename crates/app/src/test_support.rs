@@ -1,6 +1,11 @@
 //! Shared fixtures for in-crate tests that need a real window, library and
 //! controllers (testing backend, temporary data folder, manual scheduler).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::print_stderr
+)]
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,6 +29,21 @@ pub(crate) struct TestEnv {
 }
 
 pub(crate) fn env() -> TestEnv {
+    env_with(Backends::new(None))
+}
+
+/// [`env`] whose library reads media with ffmpeg (videos, audio); `None`
+/// when ffmpeg is not installed.
+pub(crate) fn env_with_ffmpeg() -> Option<TestEnv> {
+    let backends = Backends::discover();
+    if !backends.has_ffmpeg() {
+        eprintln!("ffmpeg not installed; skipping");
+        return None;
+    }
+    Some(env_with(backends))
+}
+
+fn env_with(backends: Backends) -> TestEnv {
     i_slint_backend_testing::init_no_event_loop();
     let window = MainWindow::new().unwrap();
     let _ = slint::select_bundled_translation("en");
@@ -37,7 +57,6 @@ pub(crate) fn env() -> TestEnv {
         std::fs::create_dir_all(d).unwrap();
     }
     let scheduler = Arc::new(Scheduler::new(0));
-    let backends = Backends::new(None);
     let library = Arc::new(Library::open(&dirs, backends.clone(), Arc::clone(&scheduler)).unwrap());
     TestEnv {
         window,

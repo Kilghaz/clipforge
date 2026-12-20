@@ -493,4 +493,133 @@ mod tests {
         i.apply(cmd);
         assert_eq!(i.project.music.songs[3].start, s(24), "after the last song");
     }
+
+    /// At the highest zoom a four-minute song is ~48,000 px wide; only the
+    /// part in view is drawn (a clipped element that wide rendered black),
+    /// and the visible part still drags the song by the pointer's distance.
+    #[test]
+    fn a_long_song_at_the_highest_zoom_draws_only_what_is_in_view() {
+        use i_slint_backend_testing::ElementHandle;
+        use slint::Model;
+        use slint::platform::WindowEvent;
+        let env = crate::test_support::env();
+        env.window
+            .window()
+            .set_size(slint::LogicalSize::new(1400.0, 860.0));
+        env.window.show().unwrap();
+        let c = env.editor();
+        setup(&mut c.inner.borrow_mut(), &[240]);
+        let state = env.window.global::<EditorState>();
+        ElementHandle::find_by_accessible_label(&env.window, "Timeline zoom")
+            .next()
+            .expect("zoom slider")
+            .set_accessible_value("200");
+        let title = state.get_song_blocks().row_data(0).unwrap().title;
+        let block = || {
+            ElementHandle::find_by_accessible_label(&env.window, &title)
+                .next()
+                .expect("song block")
+        };
+        // Wide enough for any view and its margin, far below the song.
+        let limit = 1400.0 + 2.0 * 64.0 + 2.0;
+        assert!(block().size().width <= limit, "{}", block().size().width);
+        // Scroll a long way into the song (wheel notches over the lanes).
+        let bar = ElementHandle::find_by_accessible_label(&env.window, "Timeline position")
+            .next()
+            .expect("scrollbar");
+        let over = slint::LogicalPosition::new(
+            bar.absolute_position().x + bar.size().width / 2.0,
+            bar.absolute_position().y - 4.0,
+        );
+        let win = env.window.window();
+        win.dispatch_event(WindowEvent::PointerMoved { position: over });
+        for _ in 0..40 {
+            win.dispatch_event(WindowEvent::PointerScrolled {
+                position: over,
+                delta_x: 0.0,
+                delta_y: -60.0,
+            });
+        }
+        slint::platform::update_timers_and_animations();
+        let (pos, size) = (block().absolute_position(), block().size());
+        assert!(size.width <= limit, "{}", size.width);
+        let view_left = bar.absolute_position().x;
+        assert!(
+            (pos.x - (view_left - 64.0)).abs() < 1.5,
+            "drawn from just before the view: {} {view_left}",
+            pos.x
+        );
+        // A drag in the view moves the song by 2 s.
+        let mid = slint::LogicalPosition::new(view_left + 300.0, pos.y + size.height / 2.0);
+        pointer_drag(&env.window, mid, 400.0);
+        assert_eq!(c.inner.borrow().project.music.songs[0].start, s(2));
+    }
+
+    /// A song imported into the library (read by ffmpeg) and added through
+    /// `songs_command` sounds in the preview from the start and mid-show,
+    /// and still does after a move and a trim with the pointer (#37).
+    #[test]
+    fn a_library_song_sounds_in_the_preview_after_a_pointer_move_and_trim() {
+        use crate::player::tests::{preview_mix, rms};
+        use i_slint_backend_testing::ElementHandle;
+        use slint::Model;
+        let Some(env) = crate::test_support::env_with_ffmpeg() else {
+            return;
+        };
+        let Some(cli) = clipforge_media::FfmpegCli::discover() else {
+            return;
+        };
+        env.window
+            .window()
+            .set_size(slint::LogicalSize::new(1400.0, 860.0));
+        env.window.show().unwrap();
+        let ids = env.import(&["audio_stereo.m4a"], None);
+        let record = env.library.catalogue().get(ids[0]).unwrap();
+        let song = editor_view::media_ref_for(&record).expect("a readable song");
+        assert!(song.duration.is_some_and(|d| d > Ticks::ZERO), "{song:?}");
+        let c = env.editor();
+        {
+            let mut i = c.inner.borrow_mut();
+            let photo = MediaRef::new(MediaId::new(), RefKind::Photo, "/p.jpg");
+            i.apply(Command::InsertClips {
+                entries: (0..3).map(|k| (k, Clip::photo(photo.id, s(4)))).collect(),
+                media: vec![photo],
+            });
+            let cmd = i.songs_command(vec![song]).unwrap();
+            i.apply(cmd);
+            i.snapping = false;
+            i.sync_all();
+        }
+        let loud = |from: i64| {
+            let i = c.inner.borrow();
+            rms(&preview_mix(&i.project, &cli, s(from), 0.5))
+        };
+        assert!(loud(0) > 0.01, "as added: {}", loud(0));
+        assert!(loud(1) > 0.01, "as added, mid-show: {}", loud(1));
+        let title = env
+            .window
+            .global::<EditorState>()
+            .get_song_blocks()
+            .row_data(0)
+            .unwrap()
+            .title;
+        let block = || {
+            ElementHandle::find_by_accessible_label(&env.window, &title)
+                .next()
+                .expect("song block")
+        };
+        let (pos, size) = (block().absolute_position(), block().size());
+        let mid = slint::LogicalPosition::new(pos.x + size.width / 2.0, pos.y + size.height / 2.0);
+        pointer_drag(&env.window, mid, x(s(2)));
+        assert_eq!(c.inner.borrow().project.music.songs[0].start, s(2), "moved");
+        let (pos, size) = (block().absolute_position(), block().size());
+        let start = slint::LogicalPosition::new(pos.x + 3.0, pos.y + size.height / 2.0);
+        pointer_drag(&env.window, start, x(Ticks::from_millis(500)));
+        assert!(
+            c.inner.borrow().project.music.songs[0].source_in > Ticks::ZERO,
+            "trimmed"
+        );
+        assert!(loud(1) < 1e-4, "silent before the song: {}", loud(1));
+        assert!(loud(3) > 0.01, "moved and trimmed: {}", loud(3));
+    }
 }

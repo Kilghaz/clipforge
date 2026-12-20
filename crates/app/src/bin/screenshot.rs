@@ -13,7 +13,8 @@
 //! `generate-running`, `generate-result`, `generate-error`), `settings-key`
 //! (an ElevenLabs key stored), `delete-folder` (the folder delete
 //! confirmation), `transform` (transform mode with its handles),
-//! `monitor-zoom` (transform mode at 25 % with a photo at 300 %)
+//! `monitor-zoom` (transform mode at 25 % with a photo at 300 %),
+//! `music-zoomed` (the music lane at the highest zoom: songs ~48,000 px wide)
 //! and `gallery` (every component in every state, at 2× scale). Default is
 //! all of them, written to `target/screenshots/<scene>.png`.
 
@@ -92,6 +93,7 @@ const SCENES: &[&str] = &[
     "narrow-recovered",
     "library-rebuilt",
     "music",
+    "music-zoomed",
     "title",
     "text",
     "text-edit",
@@ -1078,6 +1080,36 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                 },
             ])));
             editor.set_music_length_text("0:18".into());
+        }
+        // The music lane at the highest zoom (200 px/s): a 4-minute song
+        // crossfading into the next for 100 s, past the end of the show and
+        // fading out; only the part in view is drawn.
+        "music-zoomed" => {
+            deselect_clips(&editor);
+            editor.set_music_selected(true);
+            editor.set_music_selected_count(1);
+            editor.set_pixels_per_second(200.0);
+            let block = |index: i32, x: f32, width: f32, title: &str| SongBlockView {
+                index,
+                x,
+                width,
+                title: title.into(),
+                repeat: false,
+                selected: index == 0,
+                lead: if index == 1 { 20_000.0 } else { 0.0 },
+            };
+            editor.set_song_blocks(ModelRc::new(VecModel::from(vec![
+                block(0, 40.0, 48_000.0, "Sunny road.mp3"),
+                block(1, 28_040.0, 48_000.0, "Evening.m4a"),
+            ])));
+            editor.set_music_crossfades(ModelRc::new(VecModel::from(vec![ui::CrossfadeView {
+                x: 28_040.0,
+                width: 20_000.0,
+            }])));
+            let end = editor.get_music_show_end_x();
+            editor.set_music_songs_end_x(76_040.0);
+            editor.set_music_end_x(end);
+            editor.set_music_fade_x(end - 600.0);
         }
         // #27: one photo selected, Framing open, transform mode on with a
         // non-identity transform (zoom 130 %, angle 8°, right crop 10 %).

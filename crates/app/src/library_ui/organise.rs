@@ -207,3 +207,49 @@ impl Inner {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use i_slint_backend_testing::ElementHandle;
+    use slint::ComponentHandle;
+    use slint::platform::{PointerEventButton, WindowEvent};
+
+    /// A real double-click (two quick press/release pairs) on a folder tile
+    /// opens it: the first press must not be swallowed by the tile's focus.
+    #[test]
+    fn a_double_click_on_a_folder_opens_it() {
+        let env = crate::test_support::env();
+        env.window
+            .window()
+            .set_size(slint::LogicalSize::new(1400.0, 860.0));
+        env.window.show().unwrap();
+        let folder = env
+            .library
+            .catalogue()
+            .create_folder(None, "Trip", clipforge_library::now_ms())
+            .unwrap()
+            .id;
+        let c = env.library_controller();
+        c.inner.borrow_mut().refresh();
+        let tile = ElementHandle::find_by_accessible_label(&env.window, "Folder Trip")
+            .next()
+            .expect("folder tile");
+        let (pos, size) = (tile.absolute_position(), tile.size());
+        let at = slint::LogicalPosition::new(pos.x + size.width / 2.0, pos.y + size.height / 2.0);
+        let win = env.window.window();
+        win.dispatch_event(WindowEvent::PointerMoved { position: at });
+        for _ in 0..2 {
+            win.dispatch_event(WindowEvent::PointerPressed {
+                position: at,
+                button: PointerEventButton::Left,
+            });
+            win.dispatch_event(WindowEvent::PointerReleased {
+                position: at,
+                button: PointerEventButton::Left,
+            });
+        }
+        assert_eq!(c.inner.borrow().view.folder, Some(folder), "opened");
+    }
+}
