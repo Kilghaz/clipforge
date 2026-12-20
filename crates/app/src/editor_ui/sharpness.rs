@@ -527,8 +527,9 @@ mod tests {
                 .all(|p| p.priority == Priority::Interactive),
             "the queued job was raised"
         );
-        assert!(e.scheduler.run_one());
-        assert!(!e.scheduler.run_one(), "a single job");
+        assert!(e.scheduler.run_one(), "the raised sharpness job");
+        assert!(e.scheduler.run_one(), "the missing-files check (#43)");
+        assert!(!e.scheduler.run_one(), "a single sharpness job");
     }
 
     #[test]

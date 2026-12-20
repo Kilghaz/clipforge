@@ -637,11 +637,13 @@ pub(crate) fn media_ref_for(record: &MediaRecord) -> Option<MediaRef> {
 }
 
 /// What the library owns of a media reference (ADR-0013, ADR-0015): the
-/// capture date, the rotation fix, the crop area and the cleaned copy. `Some` with the
-/// project's copy updated from `fresh` when any of them differs.
+/// file's current path (#43), the capture date, the rotation fix, the crop
+/// area and the cleaned copy. `Some` with the project's copy updated from
+/// `fresh` when any of them differs.
 #[must_use]
 pub(crate) fn merge_library_fixes(own: &MediaRef, fresh: &MediaRef) -> Option<MediaRef> {
     let merged = MediaRef {
+        path: fresh.path.clone(),
         captured_at_ms: fresh.captured_at_ms,
         rotate: fresh.rotate,
         crop: fresh.crop,
@@ -1805,6 +1807,15 @@ mod tests {
         assert_eq!(adopt_library_fixes(&mut p, |_| Some(fresh.clone())), 1);
         assert_eq!(p.media[&id].crop, Some(f));
         assert_eq!(adopt_library_fixes(&mut p, |_| Some(fresh.clone())), 0);
+    }
+
+    #[test]
+    fn merging_library_fixes_follows_a_moved_file() {
+        let id = MediaId::new();
+        let own = MediaRef::new(id, RefKind::Audio, "/old/song.mp3");
+        let fresh = MediaRef::new(id, RefKind::Audio, "/new/song.mp3");
+        let m = merge_library_fixes(&own, &fresh).unwrap();
+        assert_eq!(m.path, std::path::Path::new("/new/song.mp3"));
     }
 
     #[test]

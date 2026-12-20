@@ -458,6 +458,17 @@ impl Player {
         latest.map(|(_, img)| img)
     }
 
+    /// Closes the reader of `media` and forgets that it failed (its file
+    /// moved, #43).
+    pub(crate) fn forget(&self, media: MediaId) {
+        if let Ok(mut fetchers) = self.fetchers.lock() {
+            fetchers.remove(&media);
+        }
+        if let Ok(mut broken) = self.broken.lock() {
+            broken.remove(&media);
+        }
+    }
+
     /// True if a fetcher produced a new frame since the last call.
     pub(crate) fn take_changed(&self) -> bool {
         let Ok(fetchers) = self.fetchers.lock() else {

@@ -512,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn projects_adopt_the_library_fixes_but_keep_their_own_paths() {
+    fn projects_adopt_the_library_fixes_and_paths() {
         let mut p = collage_project();
         let id = p.clips[0].media;
         let mut fresh = p.media[&id].clone();
@@ -532,8 +532,8 @@ mod tests {
         assert_eq!(r.rotate, fresh.rotate);
         assert_eq!(
             r.path,
-            std::path::PathBuf::from("/p"),
-            "the project's path stays"
+            std::path::PathBuf::from("/moved/elsewhere.jpg"),
+            "the library's current path (#43)"
         );
         // Nothing new: nothing changes.
         assert_eq!(
