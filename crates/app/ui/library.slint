@@ -620,6 +620,9 @@ export component FolderView inherits Rectangle {
         }
     }
     focus := FocusScope {
+        // The TouchArea below focuses on press; a focusing FocusScope on top
+        // would swallow the first press and so the first double-click.
+        focus-on-click: false;
         key-pressed(event) => {
             if event.text == Key.Return { LibraryState.open-folder(root.folder.id); return accept; }
             if event.text == Key.F2 { LibraryState.renaming-folder = root.folder.id; return accept; }
