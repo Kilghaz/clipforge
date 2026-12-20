@@ -115,7 +115,9 @@ incremental = false
 [profile.ci.package."*"]
 opt-level = 0
 
+# 16 codegen units (Cargo's default) instead of 1: the macOS release build
+# took ~90 min on CI with 1; thin LTO keeps most of the cross-crate inlining.
 [profile.release]
 lto = "thin"
-codegen-units = 1
+codegen-units = 16
 debug = "line-tables-only"
