@@ -588,9 +588,9 @@ fn run_import(
                 }
                 // Same content whose stored file is gone: the file moved,
                 // so the record follows it (as a watched-folder rescan does).
-                crate::Added::Existing(rec)
-                    if rec.path != row.path && (rec.organise.missing || !rec.path.exists()) =>
-                {
+                // Only a file that really is gone: a stale missing mark with
+                // the original back (a drive mounted again) keeps the record.
+                crate::Added::Existing(rec) if rec.path != row.path && !rec.path.exists() => {
                     existing += 1;
                     let mut cat = lock(&shared.catalogue);
                     match cat
@@ -1859,6 +1859,23 @@ mod tests {
         let all = lib.catalogue().query(&Query::all()).unwrap();
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].path, photo);
+    }
+
+    #[test]
+    fn a_stale_missing_mark_does_not_move_the_record_onto_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("a.jpg");
+        let copy = dir.path().join("copy.jpg");
+        std::fs::copy(fixtures().join("photo_landscape.jpg"), &photo).unwrap();
+        std::fs::copy(&photo, &copy).unwrap();
+        let lib = library(dir.path());
+        lib.import(vec![photo.clone()]);
+        run_all(&lib);
+        let id = lib.catalogue().query(&Query::all()).unwrap()[0].id;
+        lib.catalogue().set_missing(&[id], true).unwrap();
+        lib.import(vec![copy]);
+        run_all(&lib);
+        assert_eq!(lib.catalogue().get(id).unwrap().path, photo);
     }
 
     #[test]
