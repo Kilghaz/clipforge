@@ -469,7 +469,7 @@ export component GalleryWindow inherits Window {
             }
         }
         Row {
-            title: "MusicLane (40 px): back to back with a looped repeat and fade-out; a gap, an overlap with its crossfade, a trimmed song, one selected, a song past the end of the show, keyboard focus, drop marker; empty (Add music… and Generate music…), empty at 330 px (narrow window); songs but no clips";
+            title: "MusicLane (40 px): back to back with a looped repeat and fade-out; a gap, an overlap with its crossfade, a trimmed song, one selected, a song past the end of the show, keyboard focus, drop marker; empty (Add music… and Generate music…), empty at 330 px (narrow window); songs but no clips; a long song at a high zoom (drawn only in view)";
             VerticalLayout {
                 spacing: Theme.space-s;
                 MusicLane {
@@ -486,6 +486,16 @@ export component GalleryWindow inherits Window {
                 MusicLane { width: 560px; height: Theme.bar-height; viewport-width: 560px; song-count: 0; }
                 MusicLane { width: 330px; height: Theme.bar-height; viewport-width: 330px; song-count: 0; }
                 MusicLane { width: 560px; height: Theme.bar-height; viewport-width: 560px; song-count: 3; }
+                // Clipped to the view, as the timeline's scroll view does.
+                Rectangle {
+                    width: 560px; height: Theme.bar-height; clip: true;
+                    MusicLane {
+                        // 16,000 px: the 2x gallery renderer's own limit.
+                        x: 0; y: 0; width: 16000px; height: Theme.bar-height; viewport-width: 560px; song-count: 1; selected-count: 1;
+                        blocks: [{ index: 0, x: 40, width: 15900, title: "Long song.mp3", selected: true }];
+                        fade-x: 15340; end-x: 15940; show-end-x: 2400; songs-end-x: 15940;
+                    }
+                }
             }
         }
         Row {

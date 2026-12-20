@@ -214,6 +214,9 @@ Things CI cannot verify. Run before tagging a milestone.
       song's end. Fade in starts with the first song.
 - [ ] A project saved before #37 opens with its songs back to back and
       sounds as before.
+- [ ] Zoom in all the way and scroll along a long song: the lane stays its
+      colour (no black), the title sits at the song's start, the edges trim
+      only at the song's real ends, and dragging still moves the song.
 - [ ] Playback: music plays from the playhead, fades in and out, and gets
       quieter under a video clip with sound (Lower under video sound);
       the export has the same mix.

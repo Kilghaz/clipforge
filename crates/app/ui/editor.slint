@@ -1204,17 +1204,33 @@ export component MusicLane inherits Rectangle {
     in property <int> song-count;
     /// Visible width of the strip, so the empty state stays in view.
     in property <length> viewport-width;
+    /// Left edge of the visible strip (lane x). Blocks, crossfade marks and
+    /// shades are drawn only from here to the right edge of the view (plus
+    /// a margin): a long song at a high zoom is wider than the renderer can
+    /// draw a clipped element, and turned black.
+    in property <length> viewport-x;
     in property <bool> show-focus;
+    /// Drawn range of the lane, a little wider than the view so rounded
+    /// ends and borders cut off by it stay out of sight.
+    property <length> draw-margin: 64px;
+    property <length> draw-left: root.viewport-x - root.draw-margin;
+    property <length> draw-right: root.viewport-x + root.viewport-width + root.draw-margin;
     /// A press on a song block (the lane takes the keyboard).
     callback pressed-any;
     callback add-music;
     callback generate-music;
-    background: Theme.surface-pane;
-    border-radius: Theme.radius-m;
-    border-width: 1px;
-    border-color: Theme.border;
     accessible-role: list;
     accessible-label: root.song-count == 0 ? @tr("Music: no songs") : @tr("Music: {} songs", root.song-count);
+    // The lane's background, also drawn only around the view (it is as
+    // wide as the strip).
+    Rectangle {
+        x: max(0px, root.draw-left);
+        width: max(min(root.width, root.draw-right) - self.x, 0px);
+        background: Theme.surface-pane;
+        border-radius: Theme.radius-m;
+        border-width: 1px;
+        border-color: Theme.border;
+    }
     accessible-action-default => { EditorState.music-lane-pressed(); }
     // Opened by the song blocks (they see the right click first).
     song-menu := ContextMenuArea {
@@ -1240,9 +1256,17 @@ export component MusicLane inherits Rectangle {
         }
     }
     for b in root.blocks : Rectangle {
-        x: b.x * 1px + 1px;
+        // The whole block, and the part of it that is drawn.
+        property <length> real-x: b.x * 1px + 1px;
+        property <length> real-right: self.real-x + max(b.width * 1px - 2px, 1px);
+        property <length> left: max(self.real-x, root.draw-left);
+        /// How far the drawn part starts after the block (strip px).
+        property <float> shift: (self.left - self.real-x) / 1px;
+        property <bool> start-shown: self.real-x >= root.draw-left;
+        property <bool> end-shown: self.real-right <= root.draw-right;
+        x: self.left;
         y: Theme.space-xs;
-        width: max(b.width * 1px - 2px, 1px);
+        width: max(min(self.real-right, root.draw-right) - self.left, 0px);
         height: parent.height - 2 * Theme.space-xs;
         border-radius: Theme.radius-s;
         background: Theme.audio.with-alpha(b.repeat ? 0.22 : (b.selected ? 0.85 : (body.has-hover ? 0.6 : 0.45)));
@@ -1253,7 +1277,8 @@ export component MusicLane inherits Rectangle {
         accessible-label: b.title;
         accessible-item-selectable: !b.repeat;
         accessible-item-selected: b.selected;
-        HorizontalLayout {
+        // The title sits at the song's start; off screen when that is.
+        if start-shown : HorizontalLayout {
             padding-left: Theme.space-s + b.lead * 1px;
             padding-right: Theme.space-s;
             spacing: Theme.space-xs;
@@ -1265,28 +1290,30 @@ export component MusicLane inherits Rectangle {
             pointer-event(e) => {
                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
                     EditorState.song-context(b.index);
-                    song-menu.show({ x: b.x * 1px + self.mouse-x, y: Theme.space-xs + self.mouse-y });
+                    song-menu.show({ x: parent.x + self.mouse-x, y: Theme.space-xs + self.mouse-y });
                 } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                     root.pressed-any();
-                    EditorState.song-pressed(b.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta, 0, b.x + self.mouse-x / 1px);
+                    EditorState.song-pressed(b.index, e.modifiers.shift, e.modifiers.control || e.modifiers.meta, 0, b.x + shift + self.mouse-x / 1px);
                 } else if e.kind == PointerEventKind.move && self.pressed {
-                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.song-dragged(b.x + self.mouse-x / 1px, e.modifiers.control || e.modifiers.meta);
+                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.song-dragged(b.x + shift + self.mouse-x / 1px, e.modifiers.control || e.modifiers.meta);
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
                     EditorState.drag-pointer-active = false; EditorState.song-released();
                 }
             }
         }
+        // Trim handles only where the song really starts and ends.
         for edge[i] in [0, 1] : TouchArea {
             x: edge == 0 ? 0 : parent.width - 8px;
             width: 8px;
-            enabled: !b.repeat;
+            visible: edge == 0 ? start-shown : end-shown;
+            enabled: !b.repeat && self.visible;
             mouse-cursor: b.repeat ? MouseCursor.default : MouseCursor.col-resize;
             pointer-event(e) => {
                 if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                     root.pressed-any();
-                    EditorState.song-pressed(b.index, false, false, edge + 1, b.x + self.x / 1px + self.mouse-x / 1px);
+                    EditorState.song-pressed(b.index, false, false, edge + 1, b.x + shift + self.x / 1px + self.mouse-x / 1px);
                 } else if e.kind == PointerEventKind.move && self.pressed {
-                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.song-dragged(b.x + self.x / 1px + self.mouse-x / 1px, e.modifiers.control || e.modifiers.meta);
+                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.song-dragged(b.x + shift + self.x / 1px + self.mouse-x / 1px, e.modifiers.control || e.modifiers.meta);
                 } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
                     EditorState.drag-pointer-active = false; EditorState.song-released();
                 }
@@ -1301,26 +1328,33 @@ export component MusicLane inherits Rectangle {
     }
     // Crossfades: an X across each overlap of two songs (Premiere's
     // crossfade mark); takes no input.
+    // Only the drawn part of a long one: the lines keep their slope.
     for c in root.crossfades : Path {
-        x: c.x * 1px;
+        property <float> h: (root.height - 2 * Theme.space-xs) / 1px;
+        // Drawn range, relative to the start of the overlap.
+        property <float> from: clamp(root.draw-left / 1px - c.x, 0, c.width);
+        property <float> to: clamp(root.draw-right / 1px - c.x, self.from, c.width);
+        property <float> w: max(self.to - self.from, 0.001);
+        x: (c.x + self.from) * 1px;
         y: Theme.space-xs;
-        width: c.width * 1px;
+        width: (self.to - self.from) * 1px;
         height: root.height - 2 * Theme.space-xs;
-        viewbox-width: c.width;
-        viewbox-height: (root.height - 2 * Theme.space-xs) / 1px;
+        visible: self.to > self.from;
+        viewbox-width: self.w;
+        viewbox-height: self.h;
         stroke: Theme.text;
         stroke-width: 1px;
         opacity: 0.7;
-        MoveTo { x: 0; y: 0; }
-        LineTo { x: c.width; y: (root.height - 2 * Theme.space-xs) / 1px; }
-        MoveTo { x: 0; y: (root.height - 2 * Theme.space-xs) / 1px; }
-        LineTo { x: c.width; y: 0; }
+        MoveTo { x: 0; y: h * from / max(c.width, 0.001); }
+        LineTo { x: w; y: h * to / max(c.width, 0.001); }
+        MoveTo { x: 0; y: h - h * from / max(c.width, 0.001); }
+        LineTo { x: w; y: h - h * to / max(c.width, 0.001); }
     }
     // Songs past the end of the show stay in the project but are silent.
     if root.songs-end-x > root.show-end-x : Rectangle {
-        x: root.show-end-x * 1px;
+        x: max(root.show-end-x * 1px, root.draw-left);
         y: Theme.space-xs;
-        width: (root.songs-end-x - root.show-end-x) * 1px;
+        width: max(min(root.songs-end-x * 1px, root.draw-right) - self.x, 0px);
         height: parent.height - 2 * Theme.space-xs;
         background: Theme.surface-window.with-alpha(0.6);
     }
@@ -1334,11 +1368,17 @@ export component MusicLane inherits Rectangle {
     }
     // Fade-out: the lane darkens towards the end of the music.
     if root.end-x > root.fade-x : Rectangle {
-        x: root.fade-x * 1px;
+        // The drawn part keeps the darkening of the whole fade.
+        property <length> left: max(root.fade-x * 1px, root.draw-left);
+        property <length> right: max(min(root.end-x * 1px, root.draw-right), self.left);
+        property <float> span: max(root.end-x - root.fade-x, 0.001);
+        x: self.left;
         y: Theme.space-xs;
-        width: (root.end-x - root.fade-x) * 1px;
+        width: self.right - self.left;
         height: parent.height - 2 * Theme.space-xs;
-        background: @linear-gradient(90deg, transparent 0%, Theme.surface-window 100%);
+        background: @linear-gradient(90deg,
+            Theme.surface-window.with-alpha((self.left / 1px - root.fade-x) / self.span) 0%,
+            Theme.surface-window.with-alpha((self.right / 1px - root.fade-x) / self.span) 100%);
     }
     if root.blocks.length == 0 : HorizontalLayout {
         x: 0;
@@ -1375,9 +1415,9 @@ export component MusicLane inherits Rectangle {
         }
     }
     if root.show-focus : Rectangle {
-        x: 2px;
+        x: max(2px, root.draw-left);
         y: 2px;
-        width: parent.width - 4px;
+        width: max(min(parent.width - 2px, root.draw-right) - self.x, 0px);
         height: parent.height - 4px;
         border-radius: Theme.radius-m - 1px;
         border-width: 2px;
@@ -1598,14 +1638,20 @@ export component TimelineStrip inherits Rectangle {
                     }
                 }
             }
-            // Time ruler.
+            // Time ruler. Its background is drawn only around the view: a
+            // long song at a high zoom makes the strip wider than a renderer
+            // can draw one rectangle.
             Rectangle {
                 x: 0;
                 y: 0;
                 width: parent.content-width;
                 height: root.ruler-height;
-                background: Theme.surface-pane;
-                Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: Theme.border; }
+                Rectangle {
+                    x: max(0px, -flick.content-x - 64px);
+                    width: max(min(parent.width, -flick.content-x + flick.width + 64px) - self.x, 0px);
+                    background: Theme.surface-pane;
+                    Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: Theme.border; }
+                }
                 for k in root.tick-count : Rectangle {
                     // The second this tick marks.
                     property <int> i: (root.first-tick + k) * root.tick-step;
@@ -1806,6 +1852,7 @@ export component TimelineStrip inherits Rectangle {
                     can-split: EditorState.can-split-songs;
                     song-count: EditorState.songs.length;
                     viewport-width: flick.width;
+                    viewport-x: -flick.content-x;
                     show-focus: lane-focus.has-focus && EditorState.focus-visible;
                     pressed-any => {
                         EditorState.focus-visible = false;
