@@ -317,7 +317,7 @@ impl Inner {
                         .is_some_and(|song| self.song_selection.contains(&song.id)),
             })
             .collect();
-        s.set_song_blocks(ModelRc::new(VecModel::from(blocks)));
+        super::update_rows(&self.song_blocks_model, blocks);
         let crossfades: Vec<CrossfadeView> = lane
             .crossfades
             .iter()

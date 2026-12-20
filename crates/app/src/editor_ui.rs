@@ -105,6 +105,8 @@ struct Inner {
     /// Text lane and preview overlay rows. Updated in place: replacing the
     /// model would rebuild the elements, including the one being dragged.
     text_blocks_model: Rc<VecModel<crate::ui::TextBlockView>>,
+    /// Music lane blocks, updated in place for the same reason.
+    song_blocks_model: Rc<VecModel<crate::ui::SongBlockView>>,
     preview_texts_model: Rc<VecModel<crate::ui::PreviewText>>,
     /// Timeline thumbnails, within `STRIP_THUMB_BUDGET`.
     strip_thumbs: ByteLru<MediaId, slint::Image>,
@@ -212,6 +214,8 @@ impl EditorController {
         state.set_clips(ModelRc::from(Rc::clone(&clips_model)));
         let text_blocks_model = Rc::new(VecModel::default());
         state.set_text_blocks(ModelRc::from(Rc::clone(&text_blocks_model)));
+        let song_blocks_model = Rc::new(VecModel::default());
+        state.set_song_blocks(ModelRc::from(Rc::clone(&song_blocks_model)));
         let preview_texts_model = Rc::new(VecModel::default());
         state.set_preview_texts(ModelRc::from(Rc::clone(&preview_texts_model)));
 
@@ -325,6 +329,7 @@ impl EditorController {
             last_played_frame: -1,
             clips_model,
             text_blocks_model,
+            song_blocks_model,
             preview_texts_model,
             strip_thumbs: ByteLru::new(STRIP_THUMB_BUDGET),
             preview_dirty: true,
@@ -2212,16 +2217,19 @@ fn frame_to_image(frame: &Frame) -> slint::Image {
     slint::Image::from_rgba8(buffer)
 }
 
-/// Replaces a model's rows in place (same length: only changed rows), so
-/// Slint keeps the elements, and a gesture on one of them, alive.
+/// Replaces a model's rows in place: changed rows are set, extra rows are
+/// added or removed at the end only, so Slint keeps the elements of the
+/// rows that stay, and a gesture on one of them, alive.
 pub(crate) fn update_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
-    if model.row_count() == rows.len() {
-        for (i, row) in rows.into_iter().enumerate() {
-            if model.row_data(i).as_ref() != Some(&row) {
-                model.set_row_data(i, row);
-            }
+    let keep = model.row_count().min(rows.len());
+    while model.row_count() > rows.len() {
+        model.remove(model.row_count() - 1);
+    }
+    for (i, row) in rows.into_iter().enumerate() {
+        if i >= keep {
+            model.push(row);
+        } else if model.row_data(i).as_ref() != Some(&row) {
+            model.set_row_data(i, row);
         }
-    } else {
-        model.set_vec(rows);
     }
 }
