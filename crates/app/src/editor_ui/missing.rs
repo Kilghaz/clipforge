@@ -9,8 +9,8 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
-use clipforge_core::{MediaId, MediaRef};
-use clipforge_jobs::Priority;
+use clipforge_core::{MediaId, MediaRef, RefKind};
+use clipforge_jobs::{JobHandle, Priority};
 use crossbeam_channel::{Receiver, Sender};
 
 use super::Inner;
@@ -24,7 +24,9 @@ pub(super) struct MissingFiles {
     /// The (media, path) list the last check was started for.
     asked: Vec<(MediaId, PathBuf)>,
     /// Number of the last check started; older results are dropped.
-    generation: u64,
+    pub(super) generation: u64,
+    /// The running or queued check, cancelled when a newer one starts.
+    job: Option<JobHandle>,
     tx: Sender<Checked>,
     rx: Receiver<Checked>,
 }
@@ -36,6 +38,7 @@ impl MissingFiles {
             ids: HashSet::new(),
             asked: Vec::new(),
             generation: 0,
+            job: None,
             tx,
             rx,
         }
@@ -57,9 +60,14 @@ impl Inner {
         }
         self.missing.asked.clone_from(&list);
         self.missing.generation += 1;
+        if let Some(old) = self.missing.job.take() {
+            self.scheduler.cancel(old.id);
+            old.cancel();
+        }
         let generation = self.missing.generation;
         let tx = self.missing.tx.clone();
-        self.scheduler
+        let job = self
+            .scheduler
             .submit(Priority::Soon, "missing-files", move |ctx| {
                 let mut gone = HashSet::new();
                 for (id, path) in list {
@@ -71,6 +79,7 @@ impl Inner {
                 let _ = tx.send((generation, gone));
                 Ok(())
             });
+        self.missing.job = Some(job);
     }
 
     /// Takes the result of the latest check; `true` when the set changed.
@@ -99,17 +108,45 @@ impl Inner {
     }
 
     /// The library updated items (relinked, marked missing or found): the
-    /// project follows their paths and checks its files again.
+    /// project follows their paths and checks its files again. Most updates
+    /// are something else (a probe, a sharpness score): those whose path
+    /// and missing mark agree with the project's do nothing.
     pub(super) fn library_updated(&mut self, ids: &[MediaId]) {
-        if !ids.iter().any(|id| self.project.media.contains_key(id)) {
+        let ours: Vec<MediaId> = ids
+            .iter()
+            .copied()
+            .filter(|id| self.project.media.contains_key(id))
+            .collect();
+        if ours.is_empty() {
             return;
         }
-        let moved = self.follow_library_paths(ids.iter().copied());
-        self.check_missing(true);
-        if !moved.is_empty() {
-            self.preview_dirty = true;
-            self.sync_all();
+        let marks_differ = {
+            let cat = self.library.catalogue();
+            ours.iter().any(|id| {
+                cat.get(*id)
+                    .is_ok_and(|r| r.organise.missing != self.missing.ids.contains(id))
+            })
+        };
+        let moved = self.follow_library_paths(ours);
+        if moved.is_empty() && !marks_differ {
+            return;
         }
+        self.check_missing(true);
+        if moved.is_empty() {
+            return;
+        }
+        // Sound already playing reads the old file: start it again here.
+        let sounds = moved.iter().any(|id| {
+            self.project
+                .media
+                .get(id)
+                .is_some_and(|m| matches!(m.kind, RefKind::Audio | RefKind::Video))
+        });
+        if self.playing && sounds {
+            self.preview.player.play_audio(&self.project, self.playhead);
+        }
+        self.preview_dirty = true;
+        self.sync_all();
     }
 
     /// After undo or redo: references that came back (or changed path) take
@@ -156,7 +193,7 @@ impl Inner {
 
 #[cfg(test)]
 mod tests {
-    use clipforge_core::{Clip, Command, RefKind, Ticks};
+    use clipforge_core::{Clip, Command, Ticks};
     use slint::{ComponentHandle, Model};
 
     use super::*;
@@ -233,6 +270,50 @@ mod tests {
         );
         c.inner.borrow().sync_inspector();
         assert_eq!(state.get_missing_count(), 0);
+    }
+
+    #[test]
+    fn library_updates_without_a_move_start_no_check() {
+        let env = env();
+        let ids = env.import(&["photo_landscape.jpg", "photo_portrait.png"], None);
+        let c = env.editor();
+        c.add_media_handle()(vec![ids[0]]);
+        env.run_jobs();
+        settle(&env, &c);
+        let generation = c.inner.borrow().missing.generation;
+        // Not in the project.
+        c.library_updated_handle()(vec![ids[1]]);
+        // In the project, same path, same missing state (a probe, a score).
+        c.library_updated_handle()(vec![ids[0]]);
+        assert_eq!(c.inner.borrow().missing.generation, generation);
+        // The library marks it missing: checked again.
+        env.library
+            .catalogue()
+            .set_missing(&[ids[0]], true)
+            .unwrap();
+        c.library_updated_handle()(vec![ids[0]]);
+        assert_eq!(c.inner.borrow().missing.generation, generation + 1);
+    }
+
+    /// A record that cannot give a whole reference (not readable without
+    /// ffmpeg here) still gives its path when a project opens.
+    #[test]
+    fn opening_takes_the_path_of_an_unprobed_record() {
+        let env = env();
+        let ids = env.import(&["audio_stereo.m4a"], None);
+        let id = ids[0];
+        assert!(
+            crate::editor_view::media_ref_for(&env.library.catalogue().get(id).unwrap()).is_none()
+        );
+        let new = move_file(&env, id);
+        env.library.catalogue().relink(id, &new, 1).unwrap();
+        let mut p = clipforge_core::Project::new();
+        p.media.insert(
+            id,
+            MediaRef::new(id, RefKind::Audio, "/old/audio_stereo.m4a"),
+        );
+        crate::editor_ui::files::adopt_fixes(&mut p, &env.library);
+        assert_eq!(p.media[&id].path, new);
     }
 
     #[test]

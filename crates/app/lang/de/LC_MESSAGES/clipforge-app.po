@@ -2097,7 +2097,7 @@ msgid "{} files missing"
 msgstr "{} Dateien fehlen"
 
 msgid "It was moved or deleted. Import it again from where it is now."
-msgstr "Sie wurde verschoben oder gelöscht. Importieren Sie sie erneut von ihrem neuen Ort."
+msgstr "Sie wurde verschoben oder gelöscht. Importiere sie erneut von ihrem neuen Ort."
 
 msgid "They were moved or deleted. Import them again from where they are now."
-msgstr "Sie wurden verschoben oder gelöscht. Importieren Sie sie erneut von ihrem neuen Ort."
+msgstr "Sie wurden verschoben oder gelöscht. Importiere sie erneut von ihrem neuen Ort."
