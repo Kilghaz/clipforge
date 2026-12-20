@@ -90,7 +90,7 @@ jobs:
       # binary, the ui tests and the screenshot binary at once (PR #44).
       - name: Tests
         env:
-          CARGO_BUILD_JOBS: ${{ runner.os == 'Windows' && '2' || '4' }}
+          CARGO_BUILD_JOBS: ${{ runner.os == 'Windows' && '2' || '3' }}
         run: cargo nextest run --workspace --cargo-profile ci --profile ci
       - name: Doc tests
         run: cargo test --workspace --doc --profile ci
