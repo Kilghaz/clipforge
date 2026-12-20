@@ -25,24 +25,50 @@ static MEMO: LazyLock<Mutex<HashMap<PathBuf, Entry>>> = LazyLock::new(Mutex::def
 /// `tracing::warn!(file = %path.display(), track = i, error = %stderr_tail, "audio track cannot be played")`.
 /// Every process is limited to a few seconds. The result is memoised per path and replaced
 /// when the file's size or mtime changes; results caused by a timeout, a spawn error or a
-/// failed probe are not memoised. A missing file, a file without audio or a failed probe
+/// failed probe are not memoised, nor are files whose metadata cannot be read (cloud files);
+/// they are scanned every time. A missing file, a file without audio or a failed probe
 /// returns an empty Vec.
 #[must_use]
 pub fn decodable_audio_tracks(cli: &FfmpegCli, path: &Path) -> Vec<u32> {
-    let Ok(meta) = std::fs::metadata(path) else {
-        tracing::debug!(file = %path.display(), "no audio tracks: file unreadable");
-        return Vec::new();
+    let stamp = match std::fs::metadata(path) {
+        Ok(meta) => Stamp::Known(meta.len(), meta.modified().ok()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            tracing::debug!(file = %path.display(), "no audio tracks: file missing");
+            return Vec::new();
+        }
+        // Cloud files (OneDrive, iCloud on Windows) can refuse their
+        // metadata while ffmpeg reads them fine.
+        Err(error) => {
+            tracing::debug!(file = %path.display(), %error, "file metadata unreadable; scanning anyway");
+            Stamp::Unreadable
+        }
     };
-    let stamp = (meta.len(), meta.modified().ok());
-    if let Ok(memo) = MEMO.lock()
-        && let Some((size, mtime, tracks)) = memo.get(path)
-        && (*size, *mtime) == stamp
+    tracks_for(cli, path, stamp)
+}
+
+/// What the memo checks a file against.
+#[derive(Clone, Copy, PartialEq)]
+enum Stamp {
+    /// Size and modification time.
+    Known(u64, Option<SystemTime>),
+    /// No metadata: scan every time, remember nothing.
+    Unreadable,
+}
+
+fn tracks_for(cli: &FfmpegCli, path: &Path, stamp: Stamp) -> Vec<u32> {
+    if let Stamp::Known(size, mtime) = stamp
+        && let Ok(memo) = MEMO.lock()
+        && let Some((s, m, tracks)) = memo.get(path)
+        && (*s, *m) == (size, mtime)
     {
         return tracks.clone();
     }
     let (tracks, is_final) = scan(cli, path);
-    if is_final && let Ok(mut memo) = MEMO.lock() {
-        memo.insert(path.to_path_buf(), (stamp.0, stamp.1, tracks.clone()));
+    if let Stamp::Known(size, mtime) = stamp
+        && is_final
+        && let Ok(mut memo) = MEMO.lock()
+    {
+        memo.insert(path.to_path_buf(), (size, mtime, tracks.clone()));
     }
     tracks
 }
@@ -152,6 +178,23 @@ mod tests {
         assert_eq!(
             decodable_audio_tracks(&cli, &fixture("video_sdr_h264.mp4")),
             vec![0]
+        );
+    }
+
+    /// OneDrive and iCloud files on Windows can fail `fs::metadata` while
+    /// ffmpeg reads them fine: scan anyway, remember nothing.
+    #[test]
+    fn a_file_without_readable_metadata_is_still_scanned() {
+        let Some(cli) = cli() else { return };
+        // A copy only this test uses: other tests may remember the fixture.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("song.m4a");
+        std::fs::copy(fixture("audio_stereo.m4a"), &path).unwrap();
+        assert_eq!(tracks_for(&cli, &path, Stamp::Unreadable), vec![0]);
+        let memo = MEMO.lock().unwrap();
+        assert!(
+            !memo.contains_key(&path),
+            "nothing to check it against later"
         );
     }
 
