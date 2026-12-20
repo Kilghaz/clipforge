@@ -19,12 +19,16 @@ Decisions:
   library record's current path (by media id): when a project opens and
   whenever the library updates an item the open project uses. This is not
   an edit: no undo step, no unsaved changes; undo and redo never bring an
-  old path back.
+  old path back (ADR-0026, an exception to "commands are the only way").
 - **Where "missing" comes from.** A background job checks that each file of
   the open project exists: on open, when a path changes, when the library
   updates an item the project uses. Never on the UI thread (cloud and
   network folders can be slow). A file put back without the library
   noticing shows as found after the next of these (or a rescan).
+  Updates that change neither the path nor the missing mark (a probe, a
+  sharpness score) start no check; a new check cancels the previous one.
+- **Playback.** A relink of a song or a video with sound while playing
+  restarts the sound at the playhead, so it is heard at once.
 - **Timeline.** A clip card whose file (or a collage picture's file) is
   missing shows its last thumbnail faded to 40 % and a warning badge first
   in the left badge row; the tooltip and the accessible name say "File

@@ -1,7 +1,7 @@
 # ADR-0013: Library organisation, metadata fixes and watched folders
 
 Date: 2026-09-29
-Status: Accepted
+Status: Accepted; file paths in projects amended by ADR-0026
 
 ## Context
 

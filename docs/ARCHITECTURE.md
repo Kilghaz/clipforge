@@ -194,7 +194,7 @@ A project that is opened (or resumed) takes the library's current fixes
 of its media (`editor_view::adopt_library_fixes`: the file's current path,
 capture date, rotation, crop area), so a crop area set while another project
 was open applies everywhere. Paths also follow while a project is open
-(#43): the library's `ItemUpdated` (a relink by import or rescan) reaches
+(#43, ADR-0026): the library's `ItemUpdated` (a relink by import or rescan) reaches
 `editor_ui::missing`, which sets the record's path on the project's
 reference directly (no command: no undo step, no unsaved changes) and again
 after undo or redo. A background job (`missing-files`) stats the project's
