@@ -554,4 +554,72 @@ mod tests {
         pointer_drag(&env.window, mid, 400.0);
         assert_eq!(c.inner.borrow().project.music.songs[0].start, s(2));
     }
+
+    /// A song imported into the library (read by ffmpeg) and added through
+    /// `songs_command` sounds in the preview from the start and mid-show,
+    /// and still does after a move and a trim with the pointer (#37).
+    #[test]
+    fn a_library_song_sounds_in_the_preview_after_a_pointer_move_and_trim() {
+        use crate::player::tests::{preview_mix, rms};
+        use i_slint_backend_testing::ElementHandle;
+        use slint::Model;
+        let Some(env) = crate::test_support::env_with_ffmpeg() else {
+            return;
+        };
+        let Some(cli) = clipforge_media::FfmpegCli::discover() else {
+            return;
+        };
+        env.window
+            .window()
+            .set_size(slint::LogicalSize::new(1400.0, 860.0));
+        env.window.show().unwrap();
+        let ids = env.import(&["audio_stereo.m4a"], None);
+        let record = env.library.catalogue().get(ids[0]).unwrap();
+        let song = editor_view::media_ref_for(&record).expect("a readable song");
+        assert!(song.duration.is_some_and(|d| d > Ticks::ZERO), "{song:?}");
+        let c = env.editor();
+        {
+            let mut i = c.inner.borrow_mut();
+            let photo = MediaRef::new(MediaId::new(), RefKind::Photo, "/p.jpg");
+            i.apply(Command::InsertClips {
+                entries: (0..3).map(|k| (k, Clip::photo(photo.id, s(4)))).collect(),
+                media: vec![photo],
+            });
+            let cmd = i.songs_command(vec![song]).unwrap();
+            i.apply(cmd);
+            i.snapping = false;
+            i.sync_all();
+        }
+        let loud = |from: i64| {
+            let i = c.inner.borrow();
+            rms(&preview_mix(&i.project, &cli, s(from), 0.5))
+        };
+        assert!(loud(0) > 0.01, "as added: {}", loud(0));
+        assert!(loud(1) > 0.01, "as added, mid-show: {}", loud(1));
+        let title = env
+            .window
+            .global::<EditorState>()
+            .get_song_blocks()
+            .row_data(0)
+            .unwrap()
+            .title;
+        let block = || {
+            ElementHandle::find_by_accessible_label(&env.window, &title)
+                .next()
+                .expect("song block")
+        };
+        let (pos, size) = (block().absolute_position(), block().size());
+        let mid = slint::LogicalPosition::new(pos.x + size.width / 2.0, pos.y + size.height / 2.0);
+        pointer_drag(&env.window, mid, x(s(2)));
+        assert_eq!(c.inner.borrow().project.music.songs[0].start, s(2), "moved");
+        let (pos, size) = (block().absolute_position(), block().size());
+        let start = slint::LogicalPosition::new(pos.x + 3.0, pos.y + size.height / 2.0);
+        pointer_drag(&env.window, start, x(Ticks::from_millis(500)));
+        assert!(
+            c.inner.borrow().project.music.songs[0].source_in > Ticks::ZERO,
+            "trimmed"
+        );
+        assert!(loud(1) < 1e-4, "silent before the song: {}", loud(1));
+        assert!(loud(3) > 0.01, "moved and trimmed: {}", loud(3));
+    }
 }

@@ -570,7 +570,7 @@ impl Player {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -628,5 +628,119 @@ mod tests {
         .apply(&mut p)
         .unwrap();
         assert!(!audible_from(&p, Ticks::ZERO));
+    }
+
+    /// RMS of interleaved samples.
+    pub(crate) fn rms(s: &[f32]) -> f32 {
+        #[allow(clippy::cast_precision_loss)]
+        let n = s.len().max(1) as f32;
+        (s.iter().map(|v| v * v).sum::<f32>() / n).sqrt()
+    }
+
+    /// `secs` seconds of the project's sound from `from`, mixed the way the
+    /// preview does (the player's ffmpeg readers).
+    pub(crate) fn preview_mix(
+        project: &Project,
+        cli: &FfmpegCli,
+        from: Ticks,
+        secs: f64,
+    ) -> Vec<f32> {
+        let paths = project
+            .media
+            .values()
+            .map(|m| (m.id, m.path.clone()))
+            .collect();
+        let factory = ReaderFactory::new(cli.clone(), paths);
+        read_all(&mut Mixer::new(project, &factory, from), secs)
+    }
+
+    fn read_all(mixer: &mut Mixer<'_>, secs: f64) -> Vec<f32> {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let frames = (secs * f64::from(AUDIO_SAMPLE_RATE)) as usize;
+        let mut out = vec![0.0f32; frames * AUDIO_CHANNELS];
+        let mut done = 0;
+        while done < out.len() {
+            let n = mixer.fill(&mut out[done..]);
+            if n == 0 {
+                break;
+            }
+            done += n;
+        }
+        out.truncate(done);
+        out
+    }
+
+    /// Loud enough to hear (the fixtures are tones at a moderate level).
+    const AUDIBLE: f32 = 0.01;
+
+    /// A song from a real file sounds in the preview and the export, as
+    /// added and after a move and a trim, from the start and mid-show
+    /// (#37; music was reported silent on Windows while video sound
+    /// played).
+    #[test]
+    #[allow(clippy::print_stderr)]
+    fn a_real_song_sounds_in_preview_and_export_after_moves_and_trims() {
+        use clipforge_media::Prober;
+        let Some(cli) = FfmpegCli::discover() else {
+            eprintln!("ffmpeg not installed; skipping");
+            return;
+        };
+        let file = crate::test_support::fixture("audio_stereo.m4a");
+        let info = cli.probe(&file).unwrap();
+        assert!(info.duration.is_some(), "the probe knows the song's length");
+        let song = MediaRef {
+            duration: info.duration,
+            name: "song".into(),
+            ..MediaRef::new(MediaId::new(), RefKind::Audio, file)
+        };
+        let photo = MediaRef::new(MediaId::new(), RefKind::Photo, "/p.jpg");
+        let mut p = Project::new();
+        Command::InsertClips {
+            entries: vec![(0, Clip::photo(photo.id, Ticks::from_seconds(8)))],
+            media: vec![photo],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let music =
+            clipforge_core::music::add_songs(&p, &p.music, std::slice::from_ref(&song), None);
+        Command::SetMusic {
+            music,
+            media: vec![song],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let preview =
+            |p: &Project, ms: i64| rms(&preview_mix(p, &cli, Ticks::from_millis(ms), 0.5));
+        let export = |p: &Project, ms: i64| {
+            let sources = clipforge_export::sources::FileSources::for_project(
+                p,
+                clipforge_media::Backends::new(Some(cli.clone())),
+            );
+            let all = clipforge_export::audio::mix(p, &sources);
+            #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+            let at = (ms as usize) * AUDIO_SAMPLE_RATE as usize / 1000 * AUDIO_CHANNELS;
+            rms(&all[at..(at + AUDIO_SAMPLE_RATE as usize / 2 * AUDIO_CHANNELS).min(all.len())])
+        };
+        assert!(preview(&p, 0) > AUDIBLE, "as added: {}", preview(&p, 0));
+        assert!(preview(&p, 1_000) > AUDIBLE, "as added, mid-show");
+        assert!(export(&p, 1_000) > AUDIBLE, "as added, exported");
+        // Moved to 2 s and trimmed to start 0.5 s into the file.
+        let mut music = p.music.clone();
+        music.songs[0].start = Ticks::from_seconds(2);
+        music.songs[0].source_in = Ticks::from_millis(500);
+        Command::SetMusic {
+            music,
+            media: vec![],
+        }
+        .apply(&mut p)
+        .unwrap();
+        assert!(preview(&p, 500) < 1e-4, "silent before the moved song");
+        assert!(
+            preview(&p, 2_000) > AUDIBLE,
+            "moved: {}",
+            preview(&p, 2_000)
+        );
+        assert!(preview(&p, 3_000) > AUDIBLE, "moved, mid-song");
+        assert!(export(&p, 2_500) > AUDIBLE, "moved, exported");
     }
 }
