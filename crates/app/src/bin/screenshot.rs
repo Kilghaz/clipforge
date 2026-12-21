@@ -94,6 +94,7 @@ const SCENES: &[&str] = &[
     "library-rebuilt",
     "music",
     "music-zoomed",
+    "missing",
     "title",
     "text",
     "text-edit",
@@ -697,6 +698,8 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             // Photos show the traffic light (a mix); videos and cards none.
             sharpness: if is_video || is_title { -1 } else { i % 3 },
             sharpness_score: [82, 41, 18][usize::try_from(i % 3).unwrap_or(0)],
+            missing: false,
+            missing_path: slint::SharedString::default(),
         });
         x += width - 40.0 + 4.0;
     }
@@ -724,6 +727,8 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                 repeat: *repeat,
                 selected: false,
                 lead: 0.0,
+                missing: false,
+                missing_path: slint::SharedString::default(),
             };
             sx += w;
             b
@@ -738,10 +743,14 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
         SongItem {
             title: "Sunny road.mp3".into(),
             duration_text: "0:09".into(),
+            missing: false,
+            missing_path: slint::SharedString::default(),
         },
         SongItem {
             title: "Evening.m4a".into(),
             duration_text: "0:06".into(),
+            missing: false,
+            missing_path: slint::SharedString::default(),
         },
     ])));
     editor.set_music_length_text("0:15".into());
@@ -1053,6 +1062,13 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                     repeat: index < 0,
                     selected,
                     lead: if index == 1 { 60.0 } else { 0.0 },
+                    // Waves.flac was moved (#43).
+                    missing: index == 2,
+                    missing_path: if index == 2 {
+                        "D:\\Music\\Sea\\Waves.flac".into()
+                    } else {
+                        slint::SharedString::default()
+                    },
                 };
             editor.set_song_blocks(ModelRc::new(VecModel::from(vec![
                 block(0, 40.0, 300.0, "Sunny road.mp3", false),
@@ -1069,14 +1085,20 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                 SongItem {
                     title: "Sunny road.mp3".into(),
                     duration_text: "0:07".into(),
+                    missing: false,
+                    missing_path: slint::SharedString::default(),
                 },
                 SongItem {
                     title: "Evening.m4a".into(),
                     duration_text: "0:05".into(),
+                    missing: false,
+                    missing_path: slint::SharedString::default(),
                 },
                 SongItem {
                     title: "Waves.flac".into(),
                     duration_text: "0:04".into(),
+                    missing: true,
+                    missing_path: "D:\\Music\\Sea\\Waves.flac".into(),
                 },
             ])));
             editor.set_music_length_text("0:18".into());
@@ -1097,6 +1119,8 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                 repeat: false,
                 selected: index == 0,
                 lead: if index == 1 { 20_000.0 } else { 0.0 },
+                missing: false,
+                missing_path: slint::SharedString::default(),
             };
             editor.set_song_blocks(ModelRc::new(VecModel::from(vec![
                 block(0, 40.0, 48_000.0, "Sunny road.mp3"),
@@ -1208,6 +1232,25 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
                 };
             }
             editor.set_preview(slint::Image::from_rgba8(black));
+        }
+        // #43: the selected photo's file was moved; the inspector says so.
+        "missing" => {
+            let model = editor.get_clips();
+            for i in 0..model.row_count() {
+                if let Some(mut c) = model.row_data(i) {
+                    c.selected = i == 3;
+                    if i == 3 {
+                        c.missing = true;
+                        c.missing_path =
+                            "C:\\Users\\you\\OneDrive\\Pictures\\Italy 2026\\IMG_4024.jpg".into();
+                    }
+                    model.set_row_data(i, c);
+                }
+            }
+            editor.set_missing_count(1);
+            editor.set_missing_path(
+                "C:\\Users\\you\\OneDrive\\Pictures\\Italy 2026\\IMG_4024.jpg".into(),
+            );
         }
         "title" => {
             // The opening colour card is selected: background, duration.

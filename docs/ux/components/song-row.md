@@ -19,6 +19,7 @@ Gallery rows: "SongRow: rows in timeline order with Remove, trimmed length, long
 | leading icon | list item: optional | music note 16 px, `Theme.audio` | ✅ | gallery |
 | primary text | list item title | song file name, 14 px, elided | ✅ | gallery |
 | secondary text | optional second line | played (trimmed) length `m:ss`, 11 px, secondary colour | ✅ | gallery |
+| missing file (#43) | icon + text, not colour alone | `warning` icon in `Theme.warning`; second line "File missing: <path>" in `Theme.warning`, elided, full text in the tooltip and the accessible name | ✅ | gallery, scene `music` |
 | item actions | beside the item | quiet `IconButton`: remove | ✅ | gallery |
 | reorder | Fluent: drag reorder supported | — the order is time: songs move on the music lane (#37) | ➖ | |
 

@@ -579,13 +579,37 @@ fn run_import(
             .add_many(&rows, now_ms())
             .map_err(|e| JobError::Failed(e.to_string()))?;
         let mut batch_new = Vec::new();
-        for o in outcomes {
-            if o.is_new() {
-                added += 1;
-                batch_new.push(o.record().id);
-            } else {
-                existing += 1;
+        let mut relinked = Vec::new();
+        for (o, row) in outcomes.into_iter().zip(&rows) {
+            match o {
+                crate::Added::New(rec) => {
+                    added += 1;
+                    batch_new.push(rec.id);
+                }
+                // Same content whose stored file is gone: the file moved,
+                // so the record follows it (as a watched-folder rescan does).
+                // Only a file that really is gone: a stale missing mark with
+                // the original back (a drive mounted again) keeps the record.
+                crate::Added::Existing(rec) if rec.path != row.path && !rec.path.exists() => {
+                    existing += 1;
+                    let mut cat = lock(&shared.catalogue);
+                    match cat
+                        .relink(rec.id, &row.path, row.mtime_ms)
+                        .and_then(|()| cat.set_missing(&[rec.id], false))
+                    {
+                        Ok(()) => relinked.push(rec.id),
+                        Err(e) => tracing::warn!(
+                            path = %row.path.display(),
+                            error = %e,
+                            "could not relink a moved file"
+                        ),
+                    }
+                }
+                crate::Added::Existing(_) => existing += 1,
             }
+        }
+        for id in relinked {
+            let _ = shared.events.send(LibraryEvent::ItemUpdated(id));
         }
         done += chunk.len();
         if folder.is_some() && !batch_new.is_empty() {
@@ -1782,6 +1806,76 @@ mod tests {
         lib.rescan_watched();
         run_all(&lib);
         assert!(!lib.catalogue().get(b).unwrap().organise.missing);
+    }
+
+    #[test]
+    fn importing_a_moved_file_again_relinks_its_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old");
+        let new = dir.path().join("new");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::copy(fixtures().join("photo_landscape.jpg"), old.join("a.jpg")).unwrap();
+        let lib = library(dir.path());
+        lib.import(vec![old.join("a.jpg")]);
+        run_all(&lib);
+        let id = lib.catalogue().query(&Query::all()).unwrap()[0].id;
+        lib.catalogue().set_missing(&[id], true).unwrap();
+        drain(&lib);
+
+        std::fs::rename(old.join("a.jpg"), new.join("b.jpg")).unwrap();
+        lib.import(vec![new.join("b.jpg")]);
+        run_all(&lib);
+        let events = drain(&lib);
+        let rec = lib.catalogue().get(id).unwrap();
+        assert_eq!(rec.path, new.join("b.jpg"));
+        assert!(!rec.organise.missing);
+        assert_eq!(lib.catalogue().query(&Query::all()).unwrap().len(), 1);
+        assert!(
+            events.contains(&LibraryEvent::ItemUpdated(id)),
+            "{events:?}"
+        );
+        assert!(
+            events.contains(&LibraryEvent::ImportFinished {
+                added: 0,
+                existing: 1,
+                failed: 0
+            }),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn importing_a_copy_keeps_the_path_of_a_file_that_still_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = fixtures().join("photo_landscape.jpg");
+        let copy = dir.path().join("copy.jpg");
+        std::fs::copy(&photo, &copy).unwrap();
+        let lib = library(dir.path());
+        lib.import(vec![photo.clone()]);
+        run_all(&lib);
+        lib.import(vec![copy]);
+        run_all(&lib);
+        let all = lib.catalogue().query(&Query::all()).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].path, photo);
+    }
+
+    #[test]
+    fn a_stale_missing_mark_does_not_move_the_record_onto_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("a.jpg");
+        let copy = dir.path().join("copy.jpg");
+        std::fs::copy(fixtures().join("photo_landscape.jpg"), &photo).unwrap();
+        std::fs::copy(&photo, &copy).unwrap();
+        let lib = library(dir.path());
+        lib.import(vec![photo.clone()]);
+        run_all(&lib);
+        let id = lib.catalogue().query(&Query::all()).unwrap()[0].id;
+        lib.catalogue().set_missing(&[id], true).unwrap();
+        lib.import(vec![copy]);
+        run_all(&lib);
+        assert_eq!(lib.catalogue().get(id).unwrap().path, photo);
     }
 
     #[test]

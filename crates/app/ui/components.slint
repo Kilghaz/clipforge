@@ -855,13 +855,18 @@ export component SwatchGroup inherits HorizontalLayout {
 export component SongRow inherits Rectangle {
     in property <string> title;
     in property <string> duration-text;
+    /// The song's file was not found (#43): warning icon, the path below.
+    in property <bool> missing;
+    in property <string> missing-path;
     callback remove;
+    property <string> detail: root.missing ? @tr("File missing: {}", root.missing-path) : root.duration-text;
     height: Theme.bar-height;
     accessible-role: list-item;
-    accessible-label: root.title + ", " + root.duration-text;
+    accessible-label: root.title + ", " + root.detail;
+    if root.missing : Tooltip { text: @markdown("\{root.detail}"); }
     HorizontalLayout {
         spacing: Theme.space-xs;
-        Icon { source: Icons.music-note; size: Theme.icon-s; color: Theme.audio; y: (parent.height - self.height) / 2; }
+        Icon { source: root.missing ? Icons.warning : Icons.music-note; size: Theme.icon-s; color: root.missing ? Theme.warning : Theme.audio; y: (parent.height - self.height) / 2; }
         Rectangle { width: Theme.space-xs; }
         // Name above, length below: the name gets the whole remaining width.
         VerticalLayout {
@@ -869,7 +874,7 @@ export component SongRow inherits Rectangle {
             min-width: 0;
             alignment: center;
             Text { text: root.title; color: Theme.text; font-size: Theme.font-body; overflow: elide; }
-            Text { text: root.duration-text; color: Theme.text-secondary; font-size: Theme.font-caption; }
+            Text { text: root.detail; color: root.missing ? Theme.warning : Theme.text-secondary; font-size: Theme.font-caption; overflow: elide; }
         }
         IconButton { icon: Icons.dismiss; tooltip: @tr("Remove song"); quiet: true; clicked => { root.remove(); } }
     }
@@ -1281,6 +1286,8 @@ export component InfoBar inherits Rectangle {
     /// each on their own line. Set by the parent from a width it knows (the
     /// bar's own width would loop through its layout).
     in property <bool> stacked;
+    /// Lines the stacked message has room for (a long path needs more).
+    in property <int> message-lines: 3;
     HorizontalLayout {
         padding-left: Theme.space-m;
         padding-right: Theme.space-xs;
@@ -1334,7 +1341,7 @@ export component InfoBar inherits Rectangle {
                 wrap: word-wrap;
                 // Slint sizes wrapped text for fewer lines than it draws in
                 // a narrow column; room for three so nothing is cut off.
-                min-height: 3 * Theme.font-body * 1.4;
+                min-height: root.message-lines * Theme.font-body * 1.4;
             }
             if root.action-text != "" : HorizontalLayout {
                 alignment: start;

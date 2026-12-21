@@ -40,6 +40,7 @@ mod gallery;
 mod generate;
 mod gestures;
 mod library_sync;
+mod missing;
 mod music_titles;
 mod preview;
 mod sharpness;
@@ -198,6 +199,8 @@ struct Inner {
     gallery: gallery::Gallery,
     /// Timeline sharpness scores and their jobs (#30).
     sharp: sharpness::Sharpness,
+    /// Media whose file is missing and the checks that find them (#43).
+    missing: missing::MissingFiles,
 }
 
 impl EditorController {
@@ -387,6 +390,7 @@ impl EditorController {
             text_measure: std::cell::OnceCell::new(),
             gallery: gallery::Gallery::new(window),
             sharp: sharpness::Sharpness::new(),
+            missing: missing::MissingFiles::new(),
         }));
         gallery::wire(&inner, window);
 
@@ -890,6 +894,13 @@ impl EditorController {
     pub(crate) fn media_fixed_handle(&self) -> Rc<dyn Fn(Vec<clipforge_core::MediaRef>)> {
         let inner = Rc::clone(&self.inner);
         Rc::new(move |refs| run_or_defer(&inner, move |i| i.media_fixed(refs)))
+    }
+
+    /// The library updated items (relinked, missing or found again): the
+    /// open project follows their paths (#43), without an undo step.
+    pub(crate) fn library_updated_handle(&self) -> Rc<dyn Fn(Vec<MediaId>)> {
+        let inner = Rc::clone(&self.inner);
+        Rc::new(move |ids| run_or_defer(&inner, move |i| i.library_updated(&ids)))
     }
 
     /// The projects folder, shared with the project browser.
@@ -1573,6 +1584,7 @@ impl Inner {
         let before = self.project.media.clone();
         if self.history.undo(&mut self.project).is_some() {
             self.write_fixes_back(&before);
+            self.follow_library_paths_after(&before);
             self.selection.retain_existing(&self.project.clips);
             self.retain_text_selection();
             self.retain_song_selection();
@@ -1586,6 +1598,7 @@ impl Inner {
         let before = self.project.media.clone();
         if self.history.redo(&mut self.project).is_some() {
             self.write_fixes_back(&before);
+            self.follow_library_paths_after(&before);
             self.selection.retain_existing(&self.project.clips);
             self.retain_text_selection();
             self.retain_song_selection();
@@ -1842,7 +1855,7 @@ impl Inner {
     fn tick(&mut self) {
         let now = Instant::now();
         self.gallery_tick(now);
-        if self.pick_up_sharpness() {
+        if self.pick_up_sharpness() | self.pick_up_missing() {
             self.sync_timeline();
         }
         if self.playing {
@@ -1949,6 +1962,7 @@ impl Inner {
         self.sync_inspector();
         self.sync_project();
         self.report_used();
+        self.check_missing(false);
     }
 
     fn sync_timeline(&mut self) {
@@ -2014,6 +2028,7 @@ impl Inner {
             .zip(crops)
             .enumerate()
         {
+            let missing = self.missing_path(&clip.media_ids()).map(path_text);
             let sharp = crate::library_view::sharpness_cell(match self.clip_state(clip, out) {
                 sharpness::ClipSharpness::Score(s) => Some(s),
                 _ => None,
@@ -2054,6 +2069,8 @@ impl Inner {
                 crop,
                 sharpness: sharp.0,
                 sharpness_score: sharp.1,
+                missing: missing.is_some(),
+                missing_path: missing.unwrap_or_default(),
             });
         }
         // Reuse the model in place to avoid flicker.
@@ -2123,6 +2140,16 @@ impl Inner {
             _ => None,
         };
         s.set_trim_visible(trim.is_some());
+        // Selected clips whose file is missing (#43).
+        let gone: Vec<&std::path::Path> = targets
+            .iter()
+            .flat_map(|&i| self.project.clips[i].media_ids())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .filter_map(|id| self.missing_path(&[id]))
+            .collect();
+        s.set_missing_count(i32::try_from(gone.len()).unwrap_or(i32::MAX));
+        s.set_missing_path(gone.first().map(|p| path_text(p)).unwrap_or_default());
         if let Some((a, b)) = trim {
             s.set_trim_in_text(format::time_field(a).into());
             s.set_trim_out_text(format::time_field(b).into());
@@ -2197,6 +2224,11 @@ impl Inner {
         s.set_can_redo(self.history.can_redo());
         self.export_refresh();
     }
+}
+
+/// A path as the user reads it.
+fn path_text(path: &std::path::Path) -> SharedString {
+    SharedString::from(path.display().to_string())
 }
 
 /// Seed for the shuffle actions: the clock, so every click gives a new mix.

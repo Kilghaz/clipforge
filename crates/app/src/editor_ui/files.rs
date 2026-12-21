@@ -257,9 +257,20 @@ impl Inner {
 /// rotation, crop area) of its media.
 pub(super) fn adopt_fixes(project: &mut Project, library: &Library) {
     let cat = library.catalogue();
-    let n = editor_view::adopt_library_fixes(project, |id| {
+    let mut n = editor_view::adopt_library_fixes(project, |id| {
         cat.get(id).ok().as_ref().and_then(media_ref_for)
     });
+    // A record that gives no whole reference (not probed, unreadable) still
+    // gives the file's current path (#43), as it does while the project is open.
+    for r in project.media.values_mut() {
+        if let Ok(rec) = cat.get(r.id)
+            && media_ref_for(&rec).is_none()
+            && rec.path != r.path
+        {
+            r.path = rec.path;
+            n += 1;
+        }
+    }
     if n > 0 {
         info!(n, "project follows library fixes made while it was closed");
     }

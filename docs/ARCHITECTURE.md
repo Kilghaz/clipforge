@@ -191,9 +191,15 @@ the editor finds the cell and calls the hook that
 library's crop area, rotate, tag and reveal items for that one picture.
 
 A project that is opened (or resumed) takes the library's current fixes
-of its media (`editor_view::adopt_library_fixes`: capture date, rotation,
-crop area), so a crop area set while another project was open applies
-everywhere. Videos in a collage are silent: the audio mixer only mixes
+of its media (`editor_view::adopt_library_fixes`: the file's current path,
+capture date, rotation, crop area), so a crop area set while another project
+was open applies everywhere. Paths also follow while a project is open
+(#43, ADR-0026): the library's `ItemUpdated` (a relink by import or rescan) reaches
+`editor_ui::missing`, which sets the record's path on the project's
+reference directly (no command: no undo step, no unsaved changes) and again
+after undo or redo. A background job (`missing-files`) stats the project's
+files on open, on every path change and on library updates; songs and clips
+whose file is missing show a warning on the timeline and in the inspector. Videos in a collage are silent: the audio mixer only mixes
 `ClipSource::Video`. Export keeps `sources::reader_limit` readers and
 stills (the two busiest neighbouring clips).
 

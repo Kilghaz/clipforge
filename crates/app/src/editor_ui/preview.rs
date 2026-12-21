@@ -51,6 +51,13 @@ impl PreviewSources {
         }
     }
 
+    /// Drops what is known about a video whose file moved: the next render
+    /// probes and opens it at its new path.
+    pub(super) fn forget_video(&self, media: MediaId) {
+        lock(&self.videos).remove(&media);
+        self.player.forget(media);
+    }
+
     /// Ids the last render could not draw; cleared for the next render.
     pub(super) fn take_missing(&self) -> Vec<MediaId> {
         lock(&self.missing).drain().collect()

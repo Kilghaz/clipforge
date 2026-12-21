@@ -294,6 +294,23 @@ export component GalleryWindow inherits Window {
             ClipView { width: 160px; height: 100px; item: { sharpness: 2, sharpness-score: 12, index: 4, id: "s5", title: "IMG_5005.jpg", thumb: root.sample, has-thumb: true, width: 160, selected: true, duration-text: "4.0 s" }; }
         }
         Row {
+            title: "Timeline clips, missing file (#43): photo, moving photo with sharpness and dissolve, selected muted video, no thumbnail; InfoBar in the clip inspector (296 px)";
+            ClipView { width: 160px; height: 100px; item: { sharpness: -1, index: 0, id: "m1", title: "IMG_6001.jpg", thumb: root.sample, has-thumb: true, width: 160, duration-text: "4.0 s", missing: true, missing-path: "D:\\Pictures\\IMG_6001.jpg" }; }
+            ClipView { width: 160px; height: 100px; item: { sharpness: 1, sharpness-score: 41, index: 1, id: "m2", title: "IMG_6002.jpg", thumb: root.sample, has-thumb: true, width: 160, overlap: 40, transition: 1, moving: true, duration-text: "4.0 s", missing: true, missing-path: "D:\\Pictures\\IMG_6002.jpg" }; }
+            ClipView { width: 220px; height: 100px; item: { sharpness: -1, index: 2, id: "m3", title: "Clip 7.mov", thumb: root.sample, has-thumb: true, width: 220, is-video: true, muted: true, selected: true, duration-text: "0:06", missing: true, missing-path: "D:\\Videos\\Clip 7.mov" }; }
+            ClipView { width: 120px; height: 100px; item: { sharpness: -1, index: 3, id: "m4", title: "IMG_6004.jpg", width: 120, duration-text: "4.0 s", missing: true, missing-path: "D:\\Pictures\\IMG_6004.jpg" }; }
+            Rectangle {
+                width: 296px;
+                background: Theme.surface-pane;
+                VerticalLayout {
+                    padding: Theme.space-l;
+                    spacing: Theme.space-xs;
+                    InfoBar { severity: 2; stacked: true; closable: false; message-lines: 4; title: "File missing"; message: "C:\\Users\\you\\OneDrive\\Pictures\\Italy 2026\\IMG_4024.jpg"; }
+                    Caption { text: "It was moved or deleted. Import it again from where it is now."; wrap: word-wrap; overflow: clip; }
+                }
+            }
+        }
+        Row {
             title: "FontPicker closed, and open with its inline list (each family in its own font, first row highlighted); IconChoiceGroup alignment: left / centre (selected) / right, disabled";
             Rectangle {
                 width: 280px;
@@ -469,7 +486,7 @@ export component GalleryWindow inherits Window {
             }
         }
         Row {
-            title: "MusicLane (40 px): back to back with a looped repeat and fade-out; a gap, an overlap with its crossfade, a trimmed song, one selected, a song past the end of the show, keyboard focus, drop marker; empty (Add music… and Generate music…), empty at 330 px (narrow window); songs but no clips; a long song at a high zoom (drawn only in view)";
+            title: "MusicLane (40 px): back to back with a looped repeat and fade-out; a gap, an overlap with its crossfade, a trimmed song, one selected, a song past the end of the show, keyboard focus, drop marker; missing files (#43), one selected; empty (Add music… and Generate music…), empty at 330 px (narrow window); songs but no clips; a long song at a high zoom (drawn only in view)";
             VerticalLayout {
                 spacing: Theme.space-s;
                 MusicLane {
@@ -482,6 +499,12 @@ export component GalleryWindow inherits Window {
                     blocks: [{ index: 0, x: 40, width: 200, title: "Sunny road.mp3" }, { index: 1, x: 190, width: 150, title: "Evening (trimmed).m4a", selected: true, lead: 50 }, { index: 2, x: 400, width: 160, title: "Past the end.flac" }];
                     crossfades: [{ x: 190, width: 50 }];
                     fade-x: 380; end-x: 480; show-end-x: 480; songs-end-x: 560; drop-x: 360;
+                }
+                // #43: the middle song's file is missing (one unselected, one selected).
+                MusicLane {
+                    width: 560px; height: Theme.bar-height; viewport-width: 560px; song-count: 3; selected-count: 1;
+                    blocks: [{ index: 0, x: 0, width: 180, title: "Sunny road.mp3" }, { index: 1, x: 180, width: 200, title: "Waves.flac", missing: true, missing-path: "D:\\Music\\Waves.flac" }, { index: 2, x: 380, width: 180, title: "Gone too.mp3", selected: true, missing: true, missing-path: "D:\\Music\\Gone too.mp3" }];
+                    fade-x: 500; end-x: 560; show-end-x: 560; songs-end-x: 560;
                 }
                 MusicLane { width: 560px; height: Theme.bar-height; viewport-width: 560px; song-count: 0; }
                 MusicLane { width: 330px; height: Theme.bar-height; viewport-width: 330px; song-count: 0; }
@@ -514,7 +537,7 @@ export component GalleryWindow inherits Window {
             }
         }
         Row {
-            title: "SongRow: rows in timeline order with Remove, trimmed length, long name; SwatchGroup default / keyboard focus / disabled; ChoiceGroup compact (4 options)";
+            title: "SongRow: rows in timeline order with Remove, trimmed length, long name, missing file (#43); SwatchGroup default / keyboard focus / disabled; ChoiceGroup compact (4 options)";
             Rectangle {
                 width: 280px;
                 background: Theme.surface-pane;
@@ -524,6 +547,7 @@ export component GalleryWindow inherits Window {
                     SongRow { title: "Sunny road.mp3"; duration-text: "3:12"; }
                     SongRow { title: "Evening.m4a"; duration-text: "0:48"; }
                     SongRow { title: "A very long song name that keeps going.flac"; duration-text: "12:04"; }
+                    SongRow { title: "Waves.flac"; duration-text: "2:10"; missing: true; missing-path: "C:\\Users\\you\\OneDrive\\Music\\Waves.flac"; }
                     SwatchGroup { label: "Background"; colors: Theme.title-backgrounds; names: ["Black", "Charcoal", "Blue", "Red", "White"]; selected-index: 2; }
                     SwatchGroup { label: "Background"; colors: Theme.title-backgrounds; names: ["Black", "Charcoal", "Blue", "Red", "White"]; selected-index: 4; }
                     SwatchGroup { label: "Background"; colors: Theme.title-backgrounds; names: ["Black", "Charcoal", "Blue", "Red", "White"]; selected-index: 0; enabled: false; }

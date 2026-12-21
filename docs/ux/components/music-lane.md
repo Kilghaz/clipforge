@@ -24,6 +24,7 @@ Gallery rows: "MusicLane (40 px): back to back with a looped repeat and fade-out
 | Past the show | — (ours) | `surface-window` at 60 % from the show's end to the last song's end (silent there) | ✅ | gallery row 2 |
 | Drop marker | drop indicator | 3 px `Theme.accent` line where dropped songs start | ✅ | gallery row 2 |
 | Song name | label on the block | music icon 16 px + caption 11 px, elided | ✅ | gallery |
+| Missing file (#43) | Spectrum Badge; `docs/ux/decisions/missing-files.md` | `warning` icon in `Theme.warning` instead of the music note, 1 px `Theme.warning` outline (selection keeps its 2 px border), tooltip and accessible name "File missing: <path>" | ✅ | gallery row "missing files", scene `music`, `a_song_with_a_missing_file_is_shown_as_missing` |
 | Looped repeat | — (ours) | same block at 22 %, not selectable, from the last song's end | ✅ | gallery row 1 |
 | Fade-out | waveform/ramp in editors | gradient to `surface-window` from fade start to music end | ✅ | gallery rows 1–2 |
 | Empty state | Primer: what + one action + drag hint | icon, "Drop songs here or", `ActionButton` "Add music…", secondary `ActionButton` "Generate music…" (#18) | ✅ | gallery row 3 |

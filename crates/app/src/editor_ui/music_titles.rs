@@ -300,10 +300,19 @@ impl Inner {
         let boxes = self.display_boxes();
         let shown = self.display_music();
         let lane = song_view::music_lane(&self.project, shown, &clips, &boxes);
+        let song_missing = |i: usize| {
+            shown
+                .songs
+                .get(i)
+                .and_then(|song| self.missing_path(&[song.media]))
+                .map(|p| SharedString::from(p.display().to_string()))
+        };
         let blocks: Vec<SongBlockView> = lane
             .blocks
             .iter()
             .map(|b| SongBlockView {
+                missing: song_missing(b.song).is_some(),
+                missing_path: song_missing(b.song).unwrap_or_default(),
                 index: if b.repeat { -1 } else { count(b.song) },
                 x: b.x,
                 width: b.width,
@@ -339,7 +348,12 @@ impl Inner {
             .map(|i| {
                 let song = &music.songs[i];
                 let m = self.project.media_ref(song.media);
+                let gone = self.missing_path(&[song.media]);
                 SongItem {
+                    missing: gone.is_some(),
+                    missing_path: gone
+                        .map(|p| SharedString::from(p.display().to_string()))
+                        .unwrap_or_default(),
                     title: SharedString::from(m.map(|m| m.name.as_str()).unwrap_or_default()),
                     duration_text: SharedString::from(
                         Some(song_length(&self.project, song))

@@ -66,6 +66,9 @@ export struct TimelineClip {
     /// or not a photo), 0 sharp, 1 slightly blurry, 2 too blurry.
     sharpness: int,
     sharpness-score: int,
+    /// Its file (or a collage picture's) was not found (#43); the path.
+    missing: bool,
+    missing-path: string,
 }
 
 /// One text on the text lane (strip x scale).
@@ -104,6 +107,9 @@ export struct SongBlockView {
     selected: bool,
     /// Width of the crossfade at the block's start (the title starts after it).
     lead: float,
+    /// The song's file was not found (#43); the path.
+    missing: bool,
+    missing-path: string,
 }
 
 /// Where two songs overlap and crossfade on the music lane (strip x).
@@ -116,6 +122,9 @@ export struct CrossfadeView {
 export struct SongItem {
     title: string,
     duration-text: string,
+    /// The song's file was not found (#43); the path.
+    missing: bool,
+    missing-path: string,
 }
 
 /// All editor state, owned and driven by Rust.
@@ -396,6 +405,9 @@ export global EditorState {
     in-out property <bool> drag-pointer-active;
     /// Exactly one video selected: its trim points as editable times.
     in-out property <bool> trim-visible;
+    /// Selected clips whose file is missing (#43) and the first one's path.
+    in-out property <int> missing-count;
+    in-out property <string> missing-path;
     in-out property <string> trim-in-text;
     in-out property <string> trim-out-text;
     /// Typed trim points (start, end in the video); the app parses them.
@@ -560,7 +572,7 @@ export component ClipView inherits Rectangle {
     clip: true;
     animate background { duration: Theme.motion-fast; }
     accessible-role: list-item;
-    accessible-label: (root.item.is-title ? @tr("Colour card") : root.item.is-collage ? (root.item.cells.length == 0 ? @tr("Collage, empty") : root.item.cells.length == 1 ? @tr("Collage, 1 picture") : @tr("Collage, {} pictures", root.item.cells.length)) : root.item.title) + ", " + root.item.duration-text + (root.item.muted ? ", " + @tr("Muted") : "");
+    accessible-label: (root.item.is-title ? @tr("Colour card") : root.item.is-collage ? (root.item.cells.length == 0 ? @tr("Collage, empty") : root.item.cells.length == 1 ? @tr("Collage, 1 picture") : @tr("Collage, {} pictures", root.item.cells.length)) : root.item.title) + ", " + root.item.duration-text + (root.item.muted ? ", " + @tr("Muted") : "") + (root.item.missing ? ", " + @tr("File missing: {}", root.item.missing-path) : "");
     accessible-item-selectable: true;
     accessible-item-selected: root.item.selected;
 
@@ -588,6 +600,8 @@ export component ClipView inherits Rectangle {
             vertical-stretch: 1;
             background: root.item.is-title ? root.item.title-bg : root.item.is-collage ? root.item.collage-bg : Theme.surface-canvas;
             clip: true;
+            // A missing file (#43): the last known picture, faded.
+            opacity: root.item.missing ? 0.4 : 1;
             // The collage's layout in miniature, each cell with its picture.
             for cell in root.item.is-collage ? root.item.cells : [] : Rectangle {
                 x: cell.x * parent.width;
@@ -678,7 +692,16 @@ export component ClipView inherits Rectangle {
     }
     // Badges sit at the left, just after this clip's own transition overlay:
     // the right end of a clip is covered by the next clip's overlap.
-    property <length> badge-x: (root.item.transition != 0 ? max(root.item.overlap * 1px, 10px) : 0px) + Theme.space-s;
+    property <length> first-badge-x: (root.item.transition != 0 ? max(root.item.overlap * 1px, 10px) : 0px) + Theme.space-s;
+    // The file is missing (#43): first in the row, the others move along.
+    if root.item.missing : Badge {
+        x: root.first-badge-x;
+        y: Theme.space-s;
+        icon: Icons.warning;
+        tint: Theme.warning;
+        label: @tr("File missing: {}", root.item.missing-path);
+    }
+    property <length> badge-x: root.first-badge-x + (root.item.missing ? 22px + Theme.space-xs : 0px);
     if root.item.moving : Badge {
         x: root.badge-x;
         y: Theme.space-s;
@@ -1270,11 +1293,12 @@ export component MusicLane inherits Rectangle {
         height: parent.height - 2 * Theme.space-xs;
         border-radius: Theme.radius-s;
         background: Theme.audio.with-alpha(b.repeat ? 0.22 : (b.selected ? 0.85 : (body.has-hover ? 0.6 : 0.45)));
-        border-width: b.selected ? 2px : 0;
-        border-color: Theme.selection;
+        // A missing file (#43): warning outline, warning icon, tooltip.
+        border-width: b.selected ? 2px : (b.missing ? 1px : 0);
+        border-color: b.selected ? Theme.selection : Theme.warning;
         clip: true;
         accessible-role: list-item;
-        accessible-label: b.title;
+        accessible-label: b.missing ? b.title + ", " + @tr("File missing: {}", b.missing-path) : b.title;
         accessible-item-selectable: !b.repeat;
         accessible-item-selected: b.selected;
         // The title sits at the song's start; off screen when that is.
@@ -1282,9 +1306,10 @@ export component MusicLane inherits Rectangle {
             padding-left: Theme.space-s + b.lead * 1px;
             padding-right: Theme.space-s;
             spacing: Theme.space-xs;
-            Icon { source: Icons.music-note; size: Theme.icon-s; color: Theme.text; y: (parent.height - self.height) / 2; }
+            Icon { source: b.missing ? Icons.warning : Icons.music-note; size: Theme.icon-s; color: b.missing ? Theme.warning : Theme.text; y: (parent.height - self.height) / 2; }
             Text { text: b.title; color: Theme.text; font-size: Theme.font-caption; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; min-width: 0; }
         }
+        if b.missing : Tooltip { text: @markdown("\{@tr("File missing: {}", b.missing-path)}"); }
         body := TouchArea {
             enabled: !b.repeat;
             pointer-event(e) => {
@@ -2296,6 +2321,26 @@ component Inspector inherits Rectangle {
                     overflow: clip;
                 }
             }
+            // A selected clip's file was moved or deleted (#43).
+            if EditorState.missing-count > 0 : VerticalLayout {
+                padding-bottom: Theme.space-m;
+                spacing: Theme.space-xs;
+                InfoBar {
+                    severity: 2;
+                    stacked: true;
+                    closable: false;
+                    title: EditorState.missing-count == 1 ? @tr("File missing") : @tr("{} files missing", EditorState.missing-count);
+                    message: EditorState.missing-path;
+                    message-lines: 4;
+                }
+                Caption {
+                    text: EditorState.missing-count == 1
+                        ? @tr("It was moved or deleted. Import it again from where it is now.")
+                        : @tr("They were moved or deleted. Import them again from where they are now.");
+                    wrap: word-wrap;
+                    overflow: clip;
+                }
+            }
             if EditorState.has-collage-target : AccordionSection {
                 expanded <=> InspectorSections.collage;
                 summary: EditorState.collage-cells.length == 0 ? @tr("Empty") : EditorState.collage-cells.length == 1 ? @tr("1 picture") : @tr("{} pictures", EditorState.collage-cells.length);
@@ -2827,6 +2872,8 @@ component Inspector inherits Rectangle {
                 for song[i] in EditorState.songs : SongRow {
                     title: song.title;
                     duration-text: song.duration-text;
+                    missing: song.missing;
+                    missing-path: song.missing-path;
                     remove => { EditorState.song-remove(i); }
                 }
                 ActionButton { text: @tr("Add music…"); icon: Icons.add; clicked => { EditorState.add-music(); } }

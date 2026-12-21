@@ -90,6 +90,9 @@ struct Inner {
     width: f32,
     /// Editor hook: the library fixed these items (date, rotation).
     media_fixed: Option<Rc<dyn Fn(Vec<clipforge_core::MediaRef>)>>,
+    /// Tells the editor which items the library updated (relinked, missing,
+    /// found again), so the open project follows their paths (#43).
+    library_updated: Option<Rc<dyn Fn(Vec<MediaId>)>>,
     /// The file dialogs of the import buttons (replaceable in tests).
     picker: picker::Picker,
     /// Editor hook: "Add as collage".
@@ -185,6 +188,7 @@ impl LibraryController {
             list_mode: false,
             width: 0.0,
             media_fixed: None,
+            library_updated: None,
             picker: picker::system_picker(window.as_weak()),
             add_collage: None,
             add_to_collage: None,
@@ -470,6 +474,11 @@ impl LibraryController {
     /// rotation) so clips of the open project follow.
     pub(crate) fn connect_media_fixed(&self, hook: Rc<dyn Fn(Vec<clipforge_core::MediaRef>)>) {
         self.inner.borrow_mut().media_fixed = Some(hook);
+    }
+
+    /// The library tells the editor which items it updated (#43).
+    pub(crate) fn connect_library_updated(&self, hook: Rc<dyn Fn(Vec<MediaId>)>) {
+        self.inner.borrow_mut().library_updated = Some(hook);
     }
 
     /// Gives the remove objects window what it needs to run jobs: the
@@ -977,6 +986,18 @@ impl Inner {
         }
         let Some(w) = self.state() else { return };
         let s = w.global::<LibraryState>();
+        let updated: Vec<MediaId> = events
+            .iter()
+            .filter_map(|ev| match ev {
+                LibraryEvent::ItemUpdated(id) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        if !updated.is_empty()
+            && let Some(hook) = self.library_updated.clone()
+        {
+            hook(updated);
+        }
         for ev in events {
             match ev {
                 LibraryEvent::ImportStarted { total } => {
@@ -1240,5 +1261,33 @@ fn inspector_info(r: &MediaRecord, tags: &[(Tag, u64)]) -> InspectorInfo {
             minute: i32::try_from(min).unwrap_or(0),
             second: 0,
         },
+    }
+}
+
+#[cfg(test)]
+mod updated_tests {
+    use std::cell::RefCell;
+
+    use super::*;
+    use crate::test_support::env;
+
+    /// A relink by re-import reaches the editor (#43).
+    #[test]
+    fn updated_items_are_passed_to_the_editor() {
+        let e = env();
+        let ids = e.import(&["photo_landscape.jpg"], None);
+        let c = e.library_controller();
+        let told = Rc::new(RefCell::new(Vec::new()));
+        let t = Rc::clone(&told);
+        c.connect_library_updated(Rc::new(move |ids| t.borrow_mut().extend(ids)));
+        c.inner.borrow_mut().pump_events();
+        told.borrow_mut().clear();
+        let old = e.library.catalogue().get(ids[0]).unwrap().path;
+        let new = e.dirs.data.join("moved.jpg");
+        std::fs::rename(&old, &new).unwrap();
+        e.library.import(vec![new]);
+        e.run_jobs();
+        c.inner.borrow_mut().pump_events();
+        assert_eq!(*told.borrow(), ids);
     }
 }
