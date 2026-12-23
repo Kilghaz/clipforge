@@ -43,7 +43,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # Windows only until 1.0 (ADR-0028); the macOS steps below stay for
+        # the day macos-latest comes back.
+        os: [windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -168,8 +170,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            formats: app,dmg
+          # ADR-0028: `- os: macos-latest` with `formats: app,dmg` until then.
           - os: windows-latest
             formats: nsis
     steps:
@@ -268,10 +269,6 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
-          name: clipforge-macos-latest
-          path: artifacts/macos
-      - uses: actions/download-artifact@v4
-        with:
           name: clipforge-windows-latest
           path: artifacts/windows
       - uses: actions/download-artifact@v4
@@ -292,13 +289,12 @@ jobs:
             echo "::error::Tag $TAG already exists."
             exit 1
           fi
-      # D2: the four assets of a release.
+      # D2: the assets of a release (Windows only, ADR-0028).
       - name: Collect the assets and checksums
         run: |
           mkdir release
-          cp "$(find artifacts/macos -name '*.dmg' | head -n1)" release/
           cp "$(find artifacts/windows -name '*.exe' | head -n1)" release/
-          cp "$(find artifacts/macos -name THIRD_PARTY_LICENSES.html | head -n1)" release/
+          cp "$(find artifacts/windows -name THIRD_PARTY_LICENSES.html | head -n1)" release/
           cd release
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
@@ -321,7 +317,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-latest]
         key: [check, package]
     steps:
       - uses: actions/checkout@v4

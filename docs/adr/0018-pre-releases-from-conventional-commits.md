@@ -1,7 +1,7 @@
 # ADR-0018: Pre-releases from conventional commits
 
 Date: 2026-10-08
-Status: Accepted
+Status: Accepted (no `.dmg` until 1.0, see ADR-0028)
 
 ## Context
 
