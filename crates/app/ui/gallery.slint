@@ -11,7 +11,7 @@ import { CellView, KindBadge, CleanedBadge, MediaCell, ListItemView, FolderView,
 import { BlurryPhotoList } from "export_window.slint";
 import { RetouchCanvas } from "retouch_window.slint";
 import { ProjectCardView } from "projects_window.slint";
-import { ClipView, ValueSlider, TimelineClip, TimelineStrip, EditorState, MusicLane, TextLane, TextOverlay, CollageSlots } from "editor.slint";
+import { ClipView, ValueSlider, DurationField, DurationKind, TimelineClip, TimelineStrip, EditorState, MusicLane, TextLane, TextOverlay, CollageSlots } from "editor.slint";
 
 component Row inherits VerticalLayout {
     in property <string> title;
@@ -557,6 +557,13 @@ export component GalleryWindow inherits Window {
             }
         }
         Row {
+            title: "DurationField (inspector form), 248 px wide: default, hundredths, at the shortest, disabled";
+            DurationField { width: 248px; kind: DurationKind.photo; value: 4; label: "Photo duration"; }
+            DurationField { width: 248px; kind: DurationKind.transition; value: 1.25; maximum: 10; step: 0.1; label: "Transition duration"; }
+            DurationField { width: 248px; kind: DurationKind.music-fade-in; value: 0; minimum: 0; label: "Fade in"; }
+            DurationField { width: 248px; kind: DurationKind.transition; value: 1; enabled: false; label: "Transition duration"; }
+        }
+        Row {
             title: "Section + ValueSlider (inspector form), 280 px wide; EmptyState; DialogButtons Windows / macOS";
             Rectangle {
                 width: 280px;
@@ -566,7 +573,7 @@ export component GalleryWindow inherits Window {
                     spacing: Theme.space-xl;
                     Section {
                         title: "Photo duration";
-                        ValueSlider { minimum: 0.5; maximum: 20; step: 0.5; value: 4; value-text: "4 s"; label: "Photo duration"; }
+                        DurationField { kind: DurationKind.photo; value: 4; label: "Photo duration"; }
                         ChoiceGroup { label: "Photo duration presets"; options: ["2 s", "3 s", "4 s", "5 s", "8 s"]; selected-index: 2; }
                     }
                     Section {

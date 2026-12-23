@@ -780,7 +780,7 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 
 ### v0.7 fixes
 
-- [ ] Two songs with a gap, Fade in and Fade out at 3 s: both songs fade at both ends in the preview and in the export; overlapping songs crossfade instead. Moving a fade slider during playback is heard at once.
+- [ ] Two songs with a gap, Fade in and Fade out at 3 s: both songs fade at both ends in the preview and in the export; overlapping songs crossfade instead. Changing a fade during playback is heard at once.
 - [ ] Export a long photo with three texts one after another: all three are in the video, animations included.
 - [ ] Drag the playhead on the ruler near a clip edge: it sticks to the edge; with Cmd/Ctrl held or snapping off it does not.
 - [ ] Alt+Cmd/Ctrl+C on a text, select others, Alt+Cmd/Ctrl+V: they take its look (macOS and Windows), one undo.
@@ -795,3 +795,10 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 - [ ] Import the two files from the new folder: the library says they were already in the library, the marks go away within a moment, Play plays the song. Edit > Undo is not offered for this and the project shows no unsaved changes.
 - [ ] Open another project that uses the same song: it plays without a re-import.
 - [ ] Move a file inside a watched folder: after the rescan the open project follows it without any mark.
+
+### Exact durations, song edges, text beside a clip (v0.7.0)
+
+- [ ] Photo, transition, text, animation and music fade durations are typed numbers with step buttons; "3,25" and "3.25" both work.
+- [ ] Type a duration, then click another clip without Enter: the first clip gets the time, the second keeps its own.
+- [ ] Two overlapping songs: the end of the first and the start of the second can both be dragged, whichever song is selected.
+- [ ] Right-click the text track just past the last clip > Add text here: the text spans that clip; far past it, it starts at the end of the show.

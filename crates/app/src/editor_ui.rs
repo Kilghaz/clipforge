@@ -33,6 +33,7 @@ use crate::ui::{EditorState, ExportState, ExportWindow, MainWindow, TimelineClip
 
 mod cell_menu;
 mod collage;
+mod durations;
 mod export;
 mod files;
 mod framing;
@@ -182,6 +183,8 @@ struct Inner {
     clipboard_media: Vec<clipforge_core::MediaRef>,
     /// "Copy text style": the look for "Paste text style".
     copied_look: Option<crate::text_view::TextLook>,
+    /// Typed into a duration field, not applied yet.
+    pending_duration: Option<durations::PendingDuration>,
     /// The collage the inspector shows (a new one drops a picked cell).
     collage_shown: Option<clipforge_core::ClipId>,
     /// Library hook preparing the picture menu for a picture.
@@ -357,6 +360,7 @@ impl EditorController {
             clipboard: Vec::new(),
             clipboard_media: Vec::new(),
             copied_look: None,
+            pending_duration: None,
             trim: None,
             export: None,
             last_export: None,
@@ -401,12 +405,15 @@ impl EditorController {
             ($setter:ident, |$i:ident $(, $arg:ident)*| $body:expr) => {{
                 let inner = Rc::clone(&inner);
                 state.$setter(move |$($arg),*| {
-                    #[allow(unused_mut)]
                     let mut $i = inner.borrow_mut();
+                    // A duration typed but not applied yet belongs to what
+                    // is selected now: apply it before anything else.
+                    $i.duration_finish();
                     $body
                 });
             }};
         }
+        durations::wire(&inner, &state);
         on!(on_clip_pressed, |i, idx, shift, toggle| i
             .clip_pressed(idx, shift, toggle));
         on!(on_clip_dragged, |i, x, reorder| i.clip_dragged(x, reorder));
@@ -430,10 +437,7 @@ impl EditorController {
         on!(on_duplicate_selected, |i| i.duplicate_selected());
         on!(on_undo, |i| i.undo());
         on!(on_redo, |i| i.redo());
-        on!(on_duration_changed, |i, secs| i.set_duration(secs));
         on!(on_fit_changed, |i, idx| i.set_fit(idx));
-        on!(on_transition_duration_changed, |i, secs| i
-            .set_transition_duration(secs));
         on!(on_transition_changed, |i, idx, secs| i
             .set_transition(idx, secs));
         on!(on_rotate_selected, |i| i.rotate_selected());
@@ -539,7 +543,8 @@ impl EditorController {
             let inner = Rc::clone(&inner);
             state.on_save_project_as(move || {
                 let (name, window) = {
-                    let i = inner.borrow();
+                    let mut i = inner.borrow_mut();
+                    i.duration_finish();
                     (i.copy_file_name(), i.window.clone())
                 };
                 let dialog = rfd::FileDialog::new().set_file_name(name);
@@ -738,14 +743,9 @@ impl EditorController {
         on!(on_text_box_changed, |i, on| i.text_box(on));
         on!(on_text_box_color_changed, |i, idx| i.text_box_color(idx));
         on!(on_text_shadow_changed, |i, on| i.text_shadow(on));
-        on!(on_text_duration_changed, |i, v| i.text_duration(v));
         on!(on_text_enter_changed, |i, idx, secs| i
             .text_enter(idx, secs));
         on!(on_text_exit_changed, |i, idx, secs| i.text_exit(idx, secs));
-        on!(on_text_enter_duration_changed, |i, secs| i
-            .text_enter_duration(secs));
-        on!(on_text_exit_duration_changed, |i, secs| i
-            .text_exit_duration(secs));
         on!(on_title_background_changed, |i, idx| i
             .title_background_changed(idx));
         on!(on_add_opening_title, |i| i.add_title(false));
@@ -776,8 +776,6 @@ impl EditorController {
         on!(on_song_context, |i, idx| i.song_context(idx));
         on!(on_split_songs, |i| i.split_songs_at_playhead());
         on!(on_music_volume_changed, |i, v| i.music_volume(v));
-        on!(on_music_fades_changed, |i, fade_in, fade_out| i
-            .music_fades(fade_in, fade_out));
         on!(on_music_loop_changed, |i, on| i.music_loop(on));
         on!(on_music_duck_changed, |i, on| i.music_duck(on));
         on!(on_fit_to_music, |i| i.fit_to_music());
@@ -1668,16 +1666,18 @@ impl Inner {
         self.preview_dirty = true;
     }
 
-    fn set_duration(&mut self, secs: f32) {
+    fn set_duration(&mut self, duration: Ticks) {
         let indices: Vec<usize> = self
             .targets()
             .into_iter()
-            .filter(|&i| self.project.clips[i].is_still())
+            .filter(|&i| {
+                let clip = &self.project.clips[i];
+                clip.is_still() && clip.duration() != duration
+            })
             .collect();
         if indices.is_empty() {
             return;
         }
-        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.1)));
         self.apply(Command::SetPhotoDuration { indices, duration });
         self.preview_dirty = true;
     }
@@ -1696,7 +1696,7 @@ impl Inner {
         let kind = TransitionKind::from_index(usize::try_from(idx).unwrap_or(0));
         let transition = Transition {
             kind,
-            duration: Ticks::from_seconds_f64(f64::from(secs.max(0.1))),
+            duration: durations::exact(secs.max(0.1)),
         };
         let indices = self.targets();
         if indices.is_empty() {
@@ -1709,9 +1709,8 @@ impl Inner {
         self.preview_dirty = true;
     }
 
-    /// The transition length slider: every target keeps its own kind.
-    fn set_transition_duration(&mut self, secs: f32) {
-        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.1)));
+    /// The transition duration field: every target keeps its own kind.
+    fn set_transition_duration(&mut self, duration: Ticks) {
         let entries =
             editor_view::transition_durations(&self.project.clips, &self.targets(), duration);
         if entries.is_empty() {

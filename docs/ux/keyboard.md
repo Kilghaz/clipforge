@@ -92,6 +92,7 @@ While the monitor shows the transform handles (one photo clip selected, Transfor
 | ↑ / ↓ (text lane) | Previous / next text, selected, playhead to its start; Shift extends the selection, Cmd/Ctrl moves the focus only (as for clips) | Audit |
 | Alt/Option + ← / → (texts selected, text lane) | Move the selected texts one frame earlier / later; with Shift ten frames (one undo step) | Audit |
 | Cmd/Ctrl+A (text lane) | Select all texts | Audit |
+| ↑ / ↓, Page Up / Page Down (duration field) | One step, ten steps longer / shorter; Enter applies what is typed, Escape puts the old value back | v0.7.0 |
 | Shift+click on a text | Select the texts from the anchor to this one | Audit |
 | Start field in the inspector (text selected) | Type when the text starts | Audit |
 | Enter / Space (text lane) | Select the focused text; Enter again edits it in place | M5 |

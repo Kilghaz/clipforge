@@ -56,6 +56,7 @@ Gallery rows: "MusicLane (40 px): back to back with a looped repeat, each song f
 | Rule | Reference | Ours | Status | Evidence |
 |---|---|---|---|---|
 | click selects a song, Shift ranges, Cmd/Ctrl toggles; clears clips and texts | DESIGN §3 selection | `song_pressed` → `song_selection` | ✅ | `editor_ui::songs` tests |
+| both trim edges of every song can be grabbed, also where songs overlap (the selected song wins where two edges meet) | NN/G direct manipulation | `SongTrimHandles`, drawn above all blocks; the selection outline stays whole there | ✅ | `both_edges_in_an_overlap_can_be_trimmed` |
 | drag moves the selected songs, edges trim; stops where a third song would join | NN/G direct manipulation | `SongDrag` + `core::music::{move_songs, trim_song}` | ✅ | `song_view`, `core::music` tests |
 | snapping to clip edges, playhead, other songs; Cmd/Ctrl flips; Esc cancels | text-snapping.md | `snap_targets`, `cancel_song_drag` | ✅ | `editor_ui::songs` tests |
 | Cmd/Ctrl+B / context menu / Edit menu: Split at playhead | Premiere | `split_songs_at_playhead` | ✅ | `editor_ui::songs` tests |

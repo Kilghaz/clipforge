@@ -406,9 +406,79 @@ mod tests {
         assert_eq!(song.source_out, Some(s(2)), "trimmed by a second");
     }
 
-    /// The real inspector: moving the "Fade in" slider reaches the project.
+    /// The real inspector: typing into the fade fields reaches the project.
+    /// Reported against v0.6.3: the later song's block covered the earlier
+    /// one's end handle. Selected or not, both can be dragged.
+    fn trim_both_edges_in_an_overlap(selected: Option<usize>) {
+        use i_slint_backend_testing::ElementHandle;
+        let env = crate::test_support::env();
+        let w = &env.window;
+        w.window().set_size(slint::LogicalSize::new(1400.0, 1000.0));
+        w.show().unwrap();
+        let c = env.editor();
+        let ids = {
+            let mut i = c.inner.borrow_mut();
+            let ids = setup(&mut i, &[6, 6]);
+            // The second song starts 2 s before the first one ends.
+            let mut music = i.project.music.clone();
+            music.songs[1].start = s(4);
+            i.apply(Command::SetMusic {
+                music,
+                media: Vec::new(),
+            });
+            i.song_selection = selected.map(|k| ids[k]).into_iter().collect();
+            i.sync_all();
+            ids
+        };
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
+        let songs: Vec<_> = ElementHandle::find_by_accessible_label(w, "a.mp3")
+            .filter(|e| {
+                e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::ListItem)
+                    && e.accessible_item_selectable() == Some(true)
+            })
+            .collect();
+        assert_eq!(songs.len(), 2);
+        let edge = |k: usize, end: bool| {
+            let (p, z) = (songs[k].absolute_position(), songs[k].size());
+            let dx = if end { z.width - 3.0 } else { 3.0 };
+            slint::LogicalPosition::new(p.x + dx, p.y + z.height / 2.0)
+        };
+        let (end_of_first, start_of_second) = (edge(0, true), edge(1, false));
+        let second = x(s(1));
+        pointer_drag(w, end_of_first, -second);
+        {
+            let i = c.inner.borrow();
+            let first = &i.project.music.songs[0];
+            let len = clipforge_core::music::song_length(&i.project, first);
+            let got = (first.start + len).as_seconds_f64();
+            assert!((got - 5.0).abs() < 0.1, "{selected:?}: ends at {got}");
+            assert_eq!(i.song_selection, vec![ids[0]], "{selected:?}");
+            assert_eq!(i.project.music.songs[1].start, s(4), "{selected:?}");
+        }
+        pointer_drag(w, start_of_second, second / 2.0);
+        let i = c.inner.borrow();
+        let got = i.project.music.songs[1].start.as_seconds_f64();
+        assert!((got - 4.5).abs() < 0.1, "{selected:?}: starts at {got}");
+        assert_eq!(i.song_selection, vec![ids[1]], "{selected:?}");
+    }
+
     #[test]
-    fn the_fade_sliders_change_the_music() {
+    fn both_edges_in_an_overlap_can_be_trimmed() {
+        trim_both_edges_in_an_overlap(None);
+    }
+
+    #[test]
+    fn both_edges_can_be_trimmed_with_the_first_song_selected() {
+        trim_both_edges_in_an_overlap(Some(0));
+    }
+
+    #[test]
+    fn both_edges_can_be_trimmed_with_the_second_song_selected() {
+        trim_both_edges_in_an_overlap(Some(1));
+    }
+
+    #[test]
+    fn the_fade_fields_change_the_music() {
         use i_slint_backend_testing::ElementHandle;
         let env = crate::test_support::env();
         env.window
@@ -427,24 +497,18 @@ mod tests {
             .global::<crate::ui::InspectorSections>()
             .set_fades(true);
         i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
-        let slider = |name: &str| {
-            ElementHandle::find_by_accessible_label(&env.window, name)
-                .find(|e| {
-                    e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Slider)
-                })
-                .expect("slider")
-        };
-        for name in ["Fade in", "Fade out"] {
-            let e = slider(name);
-            let (pos, size) = (e.absolute_position(), e.size());
-            let at =
-                slint::LogicalPosition::new(pos.x + size.width * 0.5, pos.y + size.height / 2.0);
-            pointer_drag(&env.window, at, size.width * 0.1);
+        for (name, value) in [("Fade in, seconds", "4.25"), ("Fade out, seconds", "5,5")] {
+            let field = ElementHandle::find_by_accessible_label(&env.window, name)
+                .next()
+                .expect("field");
+            field.set_accessible_value(value);
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(100));
         }
+        env.window.global::<EditorState>().invoke_duration_finish();
         let i = c.inner.borrow();
         let music = &i.project.music;
-        assert!(music.fade_in > s(4), "fade in {:?}", music.fade_in);
-        assert!(music.fade_out > s(4), "fade out {:?}", music.fade_out);
+        assert_eq!(music.fade_in, Ticks::from_millis(4_250));
+        assert_eq!(music.fade_out, Ticks::from_millis(5_500));
     }
 
     #[test]

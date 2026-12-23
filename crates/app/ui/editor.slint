@@ -135,6 +135,17 @@ export struct SongItem {
     missing-path: string,
 }
 
+/// Which duration a `DurationField` edits.
+export enum DurationKind {
+    photo,
+    transition,
+    text,
+    text-enter,
+    text-exit,
+    music-fade-in,
+    music-fade-out,
+}
+
 /// All editor state, owned and driven by Rust.
 export global EditorState {
     in-out property <[TimelineClip]> clips;
@@ -337,11 +348,23 @@ export global EditorState {
     callback duplicate-selected();
     callback undo();
     callback redo();
-    callback duration-changed(float);
+    /// A duration field (docs/ux/components/duration-field.md): text typed
+    /// but not applied yet (-1: not a time) ...
+    callback duration-typing(DurationKind, float);
+    /// ... applied by Enter, a step button or a preset ...
+    callback duration-commit(DurationKind, float);
+    /// ... or by leaving the field.
+    callback duration-finish();
+    /// Counts up when Rust applied or dropped the typed duration of
+    /// `duration-reset-kind`: that field shows its real value again.
+    in-out property <int> duration-reset;
+    in-out property <DurationKind> duration-reset-kind;
+    /// Seconds in a typed time ("3.25", "3,25", "1:02.5"); -1 if it is none.
+    /// Rust replaces this body, which only knows plain numbers.
+    pure callback parse-seconds(string) -> float;
+    parse-seconds(t) => { return t.is-float() && t.to-float() >= 0 ? t.to-float() : -1; }
     callback fit-changed(int);
     callback transition-changed(int, float);
-    /// The transition length slider: each clip keeps its own kind.
-    callback transition-duration-changed(float);
     callback motion-changed(int);
     callback shuffle-motion();
     callback rotate-selected();
@@ -468,12 +491,8 @@ export global EditorState {
     callback text-box-changed(bool);
     callback text-box-color-changed(int);
     callback text-shadow-changed(bool);
-    callback text-duration-changed(float);
     callback text-enter-changed(int, float);
     callback text-exit-changed(int, float);
-    /// Animation length sliders: each text keeps its own animation.
-    callback text-enter-duration-changed(float);
-    callback text-exit-duration-changed(float);
     callback title-background-changed(int);
     callback add-opening-title();
     callback add-closing-card();
@@ -495,7 +514,6 @@ export global EditorState {
     /// Cmd/Ctrl+B, "Split at playhead".
     callback split-songs();
     callback music-volume-changed(float);
-    callback music-fades-changed(float, float);
     callback music-loop-changed(bool);
     callback music-duck-changed(bool);
     callback fit-to-music();
@@ -798,6 +816,109 @@ export component ClipView inherits Rectangle {
                 EditorState.drag-pointer-active = false; EditorState.transition-released(root.item.index, root.item.x + (self.x + self.mouse-x) / 1px);
             }
         }
+    }
+}
+
+/// A duration in seconds to type exactly (Fluent "NumberBox", Spectrum
+/// "NumberField"): the number, its unit and two step buttons. Enter, a step
+/// or leaving the field applies it; Escape or unreadable input puts the old
+/// value back.
+export component DurationField inherits HorizontalLayout {
+    in property <DurationKind> kind;
+    in property <float> value;
+    in property <float> minimum: 0.1;
+    in property <float> maximum: 600;
+    in property <float> step: 0.5;
+    in property <bool> enabled: true;
+    in property <string> label;
+    /// Typed, but not applied yet.
+    property <bool> dirty;
+    pure function shown(v: float) -> string { return round(v * 100) / 100; }
+    /// The typed time within the limits; -1 when it is not a time.
+    pure function typed() -> float {
+        return EditorState.parse-seconds(field.text) < 0 ? -1 : clamp(EditorState.parse-seconds(field.text), root.minimum, root.maximum);
+    }
+    function restore() {
+        root.dirty = false;
+        field.text = root.shown(root.value);
+    }
+    function commit(v: float) {
+        root.dirty = false;
+        EditorState.duration-commit(root.kind, v);
+        root.restore();
+    }
+    function step-by(n: float) {
+        root.commit(clamp((root.dirty && root.typed() >= 0 ? root.typed() : root.value) + n * root.step, root.minimum, root.maximum));
+    }
+    changed value => { root.restore(); }
+    // Also when the value is the same: another selection may have it too.
+    property <int> reset: EditorState.duration-reset;
+    changed reset => {
+        if EditorState.duration-reset-kind == root.kind { root.restore(); }
+    }
+    spacing: Theme.space-xs;
+    field := LineEdit {
+        height: Theme.control-height;
+        enabled: root.enabled;
+        text: root.shown(root.value);
+        accessible-label: @tr("{}, seconds", root.label);
+        edited => {
+            root.dirty = true;
+            EditorState.duration-typing(root.kind, root.typed());
+        }
+        accepted => {
+            if !root.dirty { root.commit(root.value); } else if root.typed() >= 0 { root.commit(root.typed()); } else { root.restore(); }
+        }
+        key-pressed(event) => {
+            // Nothing typed: undo and redo mean the project, as elsewhere
+            // (the text field would swallow them).
+            if !root.dirty && (event.modifiers.control || event.modifiers.meta) && !event.modifiers.alt {
+                if event.text.to-lowercase() == "z" {
+                    if event.modifiers.shift { EditorState.redo(); } else { EditorState.undo(); }
+                    return accept;
+                }
+                if event.text.to-lowercase() == "y" { EditorState.redo(); return accept; }
+            }
+            if event.text == Key.UpArrow { root.step-by(1); return accept; }
+            if event.text == Key.DownArrow { root.step-by(-1); return accept; }
+            if event.text == Key.PageUp { root.step-by(10); return accept; }
+            if event.text == Key.PageDown { root.step-by(-10); return accept; }
+            if event.text == Key.Escape && root.dirty {
+                EditorState.duration-typing(root.kind, -1);
+                root.restore();
+                return accept;
+            }
+            return reject;
+        }
+        changed has-focus => {
+            if !self.has-focus && root.dirty {
+                EditorState.duration-finish();
+                root.restore();
+            }
+        }
+    }
+    Text {
+        text: @tr("s");
+        color: root.enabled ? Theme.text-secondary : Theme.text-disabled;
+        font-size: Theme.font-body;
+        vertical-alignment: center;
+    }
+    // The arrow keys do the same, so the buttons are no tab stops.
+    IconButton {
+        icon: Icons.chevron-up;
+        tooltip: @tr("Longer");
+        quiet: true;
+        focusable: false;
+        enabled: root.enabled && root.value < root.maximum;
+        clicked => { root.step-by(1); }
+    }
+    IconButton {
+        icon: Icons.chevron-down;
+        tooltip: @tr("Shorter");
+        quiet: true;
+        focusable: false;
+        enabled: root.enabled && root.value > root.minimum;
+        clicked => { root.step-by(-1); }
     }
 }
 
@@ -1233,6 +1354,62 @@ export component TextOverlay inherits Rectangle {
     }
 }
 
+/// The two trim handles of a song block and, on the selected layer, its
+/// selection outline. No input anywhere else, so the blocks below keep it.
+component SongTrimHandles inherits Rectangle {
+    in property <SongBlockView> block;
+    /// This is the layer of the selected songs.
+    in property <bool> raised;
+    in property <length> draw-left;
+    in property <length> draw-right;
+    callback pressed-any;
+    /// Right-click on a handle, relative to this element.
+    callback context(length, length);
+    // A short song's handles stay inside it.
+    clip: true;
+    property <length> real-x: root.block.x * 1px + 1px;
+    property <length> real-right: self.real-x + max(root.block.width * 1px - 2px, 1px);
+    property <length> left: max(self.real-x, root.draw-left);
+    property <float> shift: (self.left - self.real-x) / 1px;
+    property <bool> on-layer: !root.block.repeat && root.block.selected == root.raised;
+    x: self.left;
+    width: max(min(self.real-right, root.draw-right) - self.left, 0px);
+    // The outline stays whole where another song covers the block.
+    if root.on-layer && root.raised : Rectangle {
+        border-radius: Theme.radius-s;
+        border-width: 2px;
+        border-color: Theme.selection;
+    }
+    // Only where the song really starts and ends.
+    for edge in [0, 1] : touch := TouchArea {
+        x: edge == 0 ? 0 : parent.width - 8px;
+        width: 8px;
+        visible: edge == 0 ? root.real-x >= root.draw-left : root.real-right <= root.draw-right;
+        // A press selects the song, which moves it to the other layer: the
+        // handle keeps the drag it started.
+        enabled: (root.on-layer && self.visible) || self.pressed;
+        mouse-cursor: MouseCursor.col-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.pressed-any();
+                EditorState.song-pressed(root.block.index, false, false, edge + 1, root.block.x + root.shift + self.x / 1px + self.mouse-x / 1px);
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.context(self.x + self.mouse-x, self.mouse-y);
+            } else if e.kind == PointerEventKind.move && self.pressed {
+                EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.song-dragged(root.block.x + root.shift + self.x / 1px + self.mouse-x / 1px, e.modifiers.control || e.modifiers.meta);
+            } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                EditorState.drag-pointer-active = false; EditorState.song-released();
+            }
+        }
+        if root.on-layer && (root.raised || touch.has-hover) : Rectangle {
+            x: edge == 0 ? 0 : parent.width - 3px;
+            width: 3px;
+            background: Theme.text;
+            opacity: 0.6;
+        }
+    }
+}
+
 /// Music lane under the clips (Premiere / Clipchamp audio track): one
 /// block per song on the strip's time scale, where it sits (also past the
 /// end of the show, shaded). Drag a song to move it, its edges to trim;
@@ -1351,29 +1528,10 @@ export component MusicLane inherits Rectangle {
                 }
             }
         }
-        // Trim handles only where the song really starts and ends.
-        for edge[i] in [0, 1] : TouchArea {
-            x: edge == 0 ? 0 : parent.width - 8px;
-            width: 8px;
-            visible: edge == 0 ? start-shown : end-shown;
-            enabled: !b.repeat && self.visible;
-            mouse-cursor: b.repeat ? MouseCursor.default : MouseCursor.col-resize;
-            pointer-event(e) => {
-                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                    root.pressed-any();
-                    EditorState.song-pressed(b.index, false, false, edge + 1, b.x + shift + self.x / 1px + self.mouse-x / 1px);
-                } else if e.kind == PointerEventKind.move && self.pressed {
-                    EditorState.drag-pointer-x = (self.absolute-position.x + self.mouse-x) / 1px; EditorState.drag-pointer-active = true; EditorState.song-dragged(b.x + shift + self.x / 1px + self.mouse-x / 1px, e.modifiers.control || e.modifiers.meta);
-                } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                    EditorState.drag-pointer-active = false; EditorState.song-released();
-                }
-            }
-            if !b.repeat && (b.selected || body.has-hover) : Rectangle {
-                x: edge == 0 ? 0 : parent.width - 3px;
-                width: 3px;
-                background: Theme.text;
-                opacity: 0.6;
-            }
+        // Hover shows both ends of the block (the handles are drawn below).
+        if !b.repeat && !b.selected && body.has-hover : Rectangle {
+            Rectangle { x: 0; width: start-shown ? 3px : 0; background: Theme.text; opacity: 0.6; }
+            Rectangle { x: parent.width - 3px; width: end-shown ? 3px : 0; background: Theme.text; opacity: 0.6; }
         }
     }
     // Crossfades: an X across each overlap of two songs (Premiere's
@@ -1433,6 +1591,24 @@ export component MusicLane inherits Rectangle {
         background: @linear-gradient(90deg,
             Theme.surface-window.with-alpha(0.6 * (f.rising ? 1 - self.from : self.from)) 0%,
             Theme.surface-window.with-alpha(0.6 * (f.rising ? 1 - self.to : self.to)) 100%);
+    }
+    // Trim handles, above every block: where songs overlap, the later block
+    // covers the earlier one's end. The selected songs come last, so their
+    // handles win where two handles meet.
+    for selected-layer in [false, true] : Rectangle {
+        for b in root.blocks : handles := SongTrimHandles {
+            block: b;
+            raised: selected-layer;
+            draw-left: root.draw-left;
+            draw-right: root.draw-right;
+            y: Theme.space-xs;
+            height: root.height - 2 * Theme.space-xs;
+            pressed-any => { root.pressed-any(); }
+            context(x, y) => {
+                EditorState.song-context(b.index);
+                song-menu.show({ x: handles.x + x, y: Theme.space-xs + y });
+            }
+        }
     }
     if root.blocks.length == 0 : HorizontalLayout {
         x: 0;
@@ -2434,16 +2610,15 @@ component Inspector inherits Rectangle {
             }
             if !EditorState.only-video-target : AccordionSection {
                 expanded <=> InspectorSections.duration;
-                summary: round(EditorState.duration-seconds * 10) / 10 + " s";
+                summary: round(EditorState.duration-seconds * 100) / 100 + " s";
                 title: EditorState.only-title-target ? @tr("Duration") : @tr("Photo duration");
-                ValueSlider {
-                    minimum: 0.5;
-                    maximum: 20;
+                DurationField {
+                    kind: DurationKind.photo;
+                    minimum: 0.1;
+                    maximum: 600;
                     step: 0.5;
-                    value <=> EditorState.duration-seconds;
-                    value-text: round(EditorState.duration-seconds * 10) / 10 + " s";
+                    value: EditorState.duration-seconds;
                     label: @tr("Photo duration");
-                    released(v) => { EditorState.duration-changed(v); }
                 }
                 ChoiceGroup {
                     label: @tr("Photo duration presets");
@@ -2452,7 +2627,7 @@ component Inspector inherits Rectangle {
                     selected-index: EditorState.duration-seconds == 2 ? 0 : EditorState.duration-seconds == 3 ? 1 : EditorState.duration-seconds == 4 ? 2 : EditorState.duration-seconds == 5 ? 3 : EditorState.duration-seconds == 8 ? 4 : -1;
                     changed(i) => {
                         EditorState.duration-seconds = i == 0 ? 2 : i == 1 ? 3 : i == 2 ? 4 : i == 3 ? 5 : 8;
-                        EditorState.duration-changed(EditorState.duration-seconds);
+                        EditorState.duration-commit(DurationKind.photo, EditorState.duration-seconds);
                     }
                 }
             }
@@ -2621,7 +2796,7 @@ component Inspector inherits Rectangle {
             }
             AccordionSection {
                 expanded <=> InspectorSections.transition;
-                summary: [@tr("Cut"), @tr("Cross dissolve"), @tr("Fade through black"), @tr("Fade through white"), @tr("Slide left"), @tr("Slide right"), @tr("Slide up"), @tr("Slide down"), @tr("Wipe left"), @tr("Wipe right"), @tr("Wipe up"), @tr("Wipe down"), @tr("Zoom")][EditorState.transition-index] + (EditorState.transition-index == 0 ? "" : " · " + round(EditorState.transition-seconds * 10) / 10 + " s");
+                summary: [@tr("Cut"), @tr("Cross dissolve"), @tr("Fade through black"), @tr("Fade through white"), @tr("Slide left"), @tr("Slide right"), @tr("Slide up"), @tr("Slide down"), @tr("Wipe left"), @tr("Wipe right"), @tr("Wipe up"), @tr("Wipe down"), @tr("Zoom")][EditorState.transition-index] + (EditorState.transition-index == 0 ? "" : " · " + round(EditorState.transition-seconds * 100) / 100 + " s");
                 title: @tr("Transition into clip");
                 transition-picker := ComboBox {
                     height: Theme.control-height;
@@ -2635,15 +2810,14 @@ component Inspector inherits Rectangle {
                     selected => { EditorState.transition-changed(self.current-index, EditorState.transition-seconds); }
                     accessible-label: @tr("Transition into clip");
                 }
-                ValueSlider {
+                DurationField {
+                    kind: DurationKind.transition;
                     enabled: EditorState.transition-index != 0;
-                    minimum: 0.2;
-                    maximum: 3;
+                    minimum: 0.1;
+                    maximum: 10;
                     step: 0.1;
-                    value <=> EditorState.transition-seconds;
-                    value-text: round(EditorState.transition-seconds * 10) / 10 + " s";
+                    value: EditorState.transition-seconds;
                     label: @tr("Transition duration");
-                    released(v) => { EditorState.transition-duration-changed(v); }
                 }
                 if EditorState.transition-capped && EditorState.transition-index != 0 : Caption {
                     text: @tr("Shortened where clips are too short");
@@ -2803,7 +2977,7 @@ component Inspector inherits Rectangle {
             }
             AccordionSection {
                 expanded <=> InspectorSections.timing;
-                summary: round(EditorState.text-duration * 10) / 10 + " s";
+                summary: round(EditorState.text-duration * 100) / 100 + " s";
                 title: @tr("Timing");
                 SecondaryText { text: @tr("Start"); }
                 LineEdit {
@@ -2814,14 +2988,13 @@ component Inspector inherits Rectangle {
                     changed has-focus => { if !self.has-focus { EditorState.text-start-typed(self.text); } }
                 }
                 SecondaryText { text: @tr("Duration"); }
-                ValueSlider {
-                    minimum: 0.5;
-                    maximum: 30;
+                DurationField {
+                    kind: DurationKind.text;
+                    minimum: 0.2;
+                    maximum: 3600;
                     step: 0.5;
-                    value <=> EditorState.text-duration;
-                    value-text: round(EditorState.text-duration * 10) / 10 + " s";
+                    value: EditorState.text-duration;
                     label: @tr("Text duration");
-                    released(v) => { EditorState.text-duration-changed(v); }
                 }
                 Caption { text: @tr("Drag the text's block on the timeline to move it; drag its edges to change when it starts or ends."); wrap: word-wrap; overflow: clip; }
             }
@@ -2836,15 +3009,14 @@ component Inspector inherits Rectangle {
                     selected => { EditorState.text-enter-changed(self.current-index, EditorState.text-enter-seconds); }
                     accessible-label: @tr("Animation in");
                 }
-                ValueSlider {
+                DurationField {
+                    kind: DurationKind.text-enter;
                     enabled: EditorState.text-enter-index != 0;
                     minimum: 0.1;
-                    maximum: 3;
+                    maximum: 10;
                     step: 0.1;
-                    value <=> EditorState.text-enter-seconds;
-                    value-text: round(EditorState.text-enter-seconds * 10) / 10 + " s";
+                    value: EditorState.text-enter-seconds;
                     label: @tr("Animation in duration");
-                    released(v) => { EditorState.text-enter-duration-changed(v); }
                 }
             }
             AccordionSection {
@@ -2858,15 +3030,14 @@ component Inspector inherits Rectangle {
                     selected => { EditorState.text-exit-changed(self.current-index, EditorState.text-exit-seconds); }
                     accessible-label: @tr("Animation out");
                 }
-                ValueSlider {
+                DurationField {
+                    kind: DurationKind.text-exit;
                     enabled: EditorState.text-exit-index != 0;
                     minimum: 0.1;
-                    maximum: 3;
+                    maximum: 10;
                     step: 0.1;
-                    value <=> EditorState.text-exit-seconds;
-                    value-text: round(EditorState.text-exit-seconds * 10) / 10 + " s";
+                    value: EditorState.text-exit-seconds;
                     label: @tr("Animation out duration");
-                    released(v) => { EditorState.text-exit-duration-changed(v); }
                 }
             }
             Divider { }
@@ -2935,28 +3106,26 @@ component Inspector inherits Rectangle {
             }
             AccordionSection {
                 expanded <=> InspectorSections.fades;
-                summary: @tr("In {0} s · out {1} s", round(EditorState.music-fade-in * 10) / 10, round(EditorState.music-fade-out * 10) / 10);
+                summary: @tr("In {0} s · out {1} s", round(EditorState.music-fade-in * 100) / 100, round(EditorState.music-fade-out * 100) / 100);
                 title: @tr("Fades");
                 Caption { text: @tr("Every song fades at its start and end. Overlapping songs crossfade instead."); wrap: word-wrap; overflow: clip; }
                 SecondaryText { text: @tr("Fade in"); }
-                ValueSlider {
+                DurationField {
+                    kind: DurationKind.music-fade-in;
                     minimum: 0;
-                    maximum: 10;
+                    maximum: 60;
                     step: 0.5;
-                    value <=> EditorState.music-fade-in;
-                    value-text: round(EditorState.music-fade-in * 10) / 10 + " s";
+                    value: EditorState.music-fade-in;
                     label: @tr("Fade in");
-                    released(v) => { EditorState.music-fades-changed(v, EditorState.music-fade-out); }
                 }
                 SecondaryText { text: @tr("Fade out"); }
-                ValueSlider {
+                DurationField {
+                    kind: DurationKind.music-fade-out;
                     minimum: 0;
-                    maximum: 10;
+                    maximum: 60;
                     step: 0.5;
-                    value <=> EditorState.music-fade-out;
-                    value-text: round(EditorState.music-fade-out * 10) / 10 + " s";
+                    value: EditorState.music-fade-out;
                     label: @tr("Fade out");
-                    released(v) => { EditorState.music-fades-changed(EditorState.music-fade-in, v); }
                 }
             }
             AccordionSection {

@@ -78,11 +78,10 @@ impl Inner {
         self.set_music(music, Vec::new());
     }
 
-    pub(super) fn music_fades(&mut self, fade_in: f32, fade_out: f32) {
-        let secs = |s: f32| Ticks::from_seconds_f64(f64::from(s.max(0.0)));
+    pub(super) fn music_fades(&mut self, fade_in: Ticks, fade_out: Ticks) {
         let music = Music {
-            fade_in: secs(fade_in),
-            fade_out: secs(fade_out),
+            fade_in,
+            fade_out,
             ..self.project.music.clone()
         };
         if music != self.project.music {

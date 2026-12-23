@@ -199,6 +199,7 @@ All live in `crates/app/ui/components.slint` unless noted; tokens in
 | `TagChipView`, `TagDots`, `TagPanel` | Spectrum "Tag" | Coloured tag chips (removable), dots on cells, and the tags flyout (filter, new, edit, delete). |
 | Timeline clip (`editor.slint`) | Spectrum "Card" + custom | Type colour stripe, thumbnail, solid label footer, transition overlay with a high-contrast end edge, mute / motion badge at the left after the overlay, trim handles shown on hover. |
 | Timeline ruler (`editor.slint`) | Premiere / Spectrum "Slider" ticks | One tick per second, labels thinned by zoom level, playhead with grab head. |
+| `DurationField` (`editor.slint`) | Fluent "NumberBox", Spectrum "NumberField" | Exact seconds to type, with unit and step buttons; Enter, a step or leaving the field applies. For every duration; percentages keep `ValueSlider`. |
 | `ValueSlider` (`editor.slint`) | Spectrum "Slider" | Slider with live value read-out and accessible label. |
 | Panel divider (`main.slint`) | Fluent "SplitView" | 1 px line, 8 px grab area, accent on hover, double-click resets. |
 | `TextLane` (`editor.slint`) | Premiere text track, NN/G direct manipulation | Texts on the strip's time scale above the clips; drag to move, edges to trim, overlaps in up to three rows; double-click to add (as long as the clip under it); moves and trims snap to clip edges with a guide line (toolbar toggle, View > Snapping, S; Cmd/Ctrl inverts per drag). |

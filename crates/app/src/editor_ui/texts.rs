@@ -235,7 +235,10 @@ impl Inner {
     pub(super) fn text_lane_context(&mut self, index: i32, x: f32, lane: i32) {
         self.end_inline_edit();
         let boxes = layout(&self.project.clips, self.pps);
-        let time = editor_view::time_at_x(&self.project.clips, &boxes, x).max(Ticks::ZERO);
+        // Beside a clip, "Add text here" means that clip.
+        let time = text_view::clip_near(&self.project.clips, &boxes, x)
+            .unwrap_or_else(|| editor_view::time_at_x(&self.project.clips, &boxes, x))
+            .max(Ticks::ZERO);
         let lane = u8::try_from(lane.max(0)).unwrap_or(0);
         self.text_menu_at = (time, lane);
         let target = usize::try_from(index)
@@ -264,8 +267,9 @@ impl Inner {
         self.sync_all();
     }
 
-    /// Context menu "Add text here": at the right-click time, in the lane
-    /// under the pointer if it has room, else the first free lane.
+    /// Context menu "Add text here": with the clip under or beside the
+    /// right-click (its start and end), else at that time; in the lane under
+    /// the pointer if it has room, else the first free lane.
     pub(super) fn text_lane_add_here(&mut self) {
         let (time, lane) = self.text_menu_at;
         let placeholder = self
@@ -818,14 +822,14 @@ impl Inner {
         self.edit_texts(|t| t.style.shadow = on);
     }
 
-    pub(super) fn text_duration(&mut self, secs: f32) {
-        let d = Ticks::from_seconds_f64(f64::from(secs)).max(TextItem::MIN_DURATION);
+    pub(super) fn text_duration(&mut self, duration: Ticks) {
+        let d = duration.max(TextItem::MIN_DURATION);
         self.edit_texts(|t| t.duration = d);
     }
 
     pub(super) fn text_enter(&mut self, index: i32, secs: f32) {
         let kind = TextMotion::from_index(usize::try_from(index).unwrap_or(0));
-        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.0)));
+        let duration = super::durations::exact(secs);
         self.edit_texts(|t| {
             t.enter.kind = kind;
             t.enter.duration = duration;
@@ -834,7 +838,7 @@ impl Inner {
 
     pub(super) fn text_exit(&mut self, index: i32, secs: f32) {
         let kind = TextMotion::from_index(usize::try_from(index).unwrap_or(0));
-        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.0)));
+        let duration = super::durations::exact(secs);
         self.edit_texts(|t| {
             t.exit.kind = kind;
             t.exit.duration = duration;
@@ -864,14 +868,12 @@ impl Inner {
         self.preview_dirty = true;
     }
 
-    /// The animation length sliders: every text keeps its own animation.
-    pub(super) fn text_enter_duration(&mut self, secs: f32) {
-        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.0)));
+    /// The animation duration fields: every text keeps its own animation.
+    pub(super) fn text_enter_duration(&mut self, duration: Ticks) {
         self.edit_texts(|t| t.enter.duration = duration);
     }
 
-    pub(super) fn text_exit_duration(&mut self, secs: f32) {
-        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.0)));
+    pub(super) fn text_exit_duration(&mut self, duration: Ticks) {
         self.edit_texts(|t| t.exit.duration = duration);
     }
 
@@ -1126,6 +1128,18 @@ mod tests {
         i.text_menu_at = (s(5), 1);
         i.text_lane_add_here();
         assert_eq!(span(&i), (s(4), s(10), 1), "Add text here");
+        // Past the last clip: beside it that clip is meant, further off
+        // the text keeps its own length.
+        #[allow(clippy::cast_precision_loss)]
+        let end = i.pps * 15.0;
+        i.text_lane_context(-1, end + 20.0, 0);
+        i.text_lane_add_here();
+        assert_eq!((span(&i).0, span(&i).1), (s(10), s(15)), "beside a clip");
+        i.undo();
+        i.text_lane_context(-1, end + 200.0, 0);
+        i.text_lane_add_here();
+        assert_eq!((span(&i).0, span(&i).1), (s(15), s(19)), "no clip near");
+        i.undo();
         i.playhead = s(1);
         i.gallery_activate(0);
         assert_eq!(span(&i), (s(0), s(4), 0), "a gallery block");

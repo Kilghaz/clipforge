@@ -388,6 +388,24 @@ pub(crate) fn clip_at(clips: &[Clip], t: Ticks) -> Option<Placement> {
     placements(clips).get(at.current.0).copied()
 }
 
+/// Px beside a clip that still mean the clip ("Add text here").
+const CLIP_REACH: f32 = 48.0;
+
+/// The start of the clip whose start or end is closest to strip x, when `x`
+/// lies beside the clips but within [`CLIP_REACH`] of one. `None` on a clip.
+#[must_use]
+pub(crate) fn clip_near(clips: &[Clip], boxes: &[ClipBox], x: f32) -> Option<Ticks> {
+    let distance = |b: &ClipBox| (b.x - x).max(x - (b.x + b.width)).max(0.0);
+    let (i, d) = boxes
+        .iter()
+        .map(distance)
+        .enumerate()
+        .min_by(|a, b| a.1.total_cmp(&b.1))?;
+    (d > 0.0 && d <= CLIP_REACH)
+        .then(|| placements(clips).get(i).map(|p| p.start))
+        .flatten()
+}
+
 /// How a text looks and moves, without its wording, time and place: what
 /// "Copy text style" takes and "Paste text style" gives.
 #[derive(Clone, Debug, PartialEq, Eq)]
