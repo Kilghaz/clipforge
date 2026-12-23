@@ -4,8 +4,8 @@
 //! Each video clip contributes its audio from `in_point`, scaled by the
 //! clip gain, with linear fades across transition overlaps so that
 //! dissolves also cross-fade the sound. The songs play under it where they
-//! sit on the music lane, each with its equal-power crossfades
-//! ([`SongSpan::crossfade_at`]) times the fades and ducking of
+//! sit on the music lane, each with its own fades and crossfades
+//! ([`SongSpan::level_at`]) times the volume and ducking of
 //! [`MusicEnvelope`]. [`Mixer`] produces the
 //! result incrementally from any start time, so the preview can play it and
 //! the export can write it to a WAV file without holding it in memory.
@@ -52,8 +52,8 @@ enum Shape {
         fade_in: usize,
         fade_out: usize,
     },
-    /// A song: level from the music envelope times its own crossfades
-    /// (index into `Mixer::fades`; empty when it overlaps nothing).
+    /// A song: level from the music envelope times its own fades and
+    /// crossfades (index into `Mixer::fades`).
     Music { fades: usize },
 }
 
@@ -79,7 +79,7 @@ pub struct Mixer<'a> {
     /// Voices not yet finished, ordered by start.
     voices: Vec<Voice>,
     envelope: MusicEnvelope,
-    /// Crossfade ramps of the songs, one entry per song voice.
+    /// Fades and crossfades of the songs, one entry per song voice.
     fades: Vec<SongSpan>,
     /// Next timeline frame to produce, and the end of the show.
     pos: usize,
@@ -254,8 +254,8 @@ impl<'a> Mixer<'a> {
                         let t = (frame - block_start) as f32 / n as f32;
                         let level = g0 + (g1 - g0) * t;
                         match self.fades.get(fades) {
-                            Some(span) if !span.fades.is_empty() => {
-                                level * span.crossfade_at(frame as f64 / rate)
+                            Some(span) if !span.is_level() => {
+                                level * span.level_at(frame as f64 / rate)
                             }
                             _ => level,
                         }
@@ -652,6 +652,27 @@ mod tests {
         );
         assert!((at(&out, 6_000) - 0.5).abs() < 1e-6);
         assert!(at(&out, 9_000).abs() < 1e-6, "silent after the last song");
+    }
+
+    #[test]
+    fn songs_fade_at_their_own_ends_in_the_mix() {
+        let (mut p, _) = with_music(photo_show(20), &[6, 6]);
+        p.music.looped = false;
+        p.music.fade_in = Ticks::from_seconds(2);
+        p.music.fade_out = Ticks::from_seconds(2);
+        place(&mut p, 1, 10_000, 0, None); // 0..6 s, a gap, 10..16 s
+        let out = mix(&p, &Factory);
+        for start in [0, 10_000] {
+            for (t, want) in [(1_000, 0.25), (3_000, 0.5), (5_000, 0.25)] {
+                let got = at(&out, start + t);
+                assert!((got - want).abs() < 1e-3, "{} ms: {got}", start + t);
+            }
+        }
+        // Playback from inside a fade continues it.
+        let mut m = Mixer::new(&p, &Factory, Ticks::from_seconds(11));
+        let mut buf = vec![0.0f32; 512];
+        m.fill(&mut buf);
+        assert!((buf[0] - 0.25).abs() < 1e-3, "{}", buf[0]);
     }
 
     #[test]
