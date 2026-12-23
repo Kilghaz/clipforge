@@ -76,7 +76,10 @@ impl StillDecoder for ImageBackend {
 }
 
 /// Downscales (never upscales) and applies a rotation. Shared with the
-/// ffmpeg backend, which hands over already decoded frames.
+/// ffmpeg backend, which hands over already decoded frames. Pictures are
+/// opaque: transparency is dropped here, so that the preview, the export and
+/// both compositors show the same (a PNG saved half transparent came out of
+/// the GPU export almost black).
 pub(crate) fn scale_and_rotate(
     img: DynamicImage,
     max_edge: u32,
@@ -84,7 +87,11 @@ pub(crate) fn scale_and_rotate(
 ) -> Result<DecodedImage> {
     let (w, h) = (img.width(), img.height());
     let (tw, th) = fit_within(w, h, max_edge);
-    let src = img.into_rgba8();
+    let mut src = img.into_rgba8();
+    // Before scaling, which weighs colours by their alpha.
+    for px in src.pixels_mut() {
+        px.0[3] = u8::MAX;
+    }
     let scaled: image::RgbaImage = if (tw, th) == (w, h) {
         src
     } else {
@@ -164,6 +171,20 @@ mod tests {
             b.probe(Path::new("/nope/missing.jpg")),
             Err(MediaError::Io { .. })
         ));
+    }
+
+    /// The fixture is a gradient with an alpha of 21 to 47 of 255.
+    #[test]
+    fn transparency_is_dropped_and_colours_stay() {
+        let path = fixture("photo_portrait.png");
+        let raw = image::open(&path).unwrap().into_rgba8();
+        assert!(raw.pixels().all(|p| p.0[3] < 60), "a transparent picture");
+        for edge in [4000, 80] {
+            let img = ImageBackend.decode_scaled(&path, edge).unwrap();
+            assert!(img.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+        }
+        let full = ImageBackend.decode_scaled(&path, 4000).unwrap();
+        assert_eq!(full.rgba[..3], raw.as_raw()[..3]);
     }
 
     #[test]
