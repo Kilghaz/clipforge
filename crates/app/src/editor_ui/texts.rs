@@ -120,12 +120,22 @@ impl Inner {
             .unwrap_or_default();
         let item = text_view::new_text(
             &placeholder,
-            self.playhead,
+            self.new_text_time(),
             total_duration(&self.project.clips),
             &self.project.texts,
         );
         let item = text_view::on_clip(item, None, &self.project.clips, &self.project.texts);
         self.insert_text(item, true);
+    }
+
+    /// Where a text added "at the playhead" goes: at the end of the show
+    /// (Home/End, snapping) that is the last clip.
+    pub(super) fn new_text_time(&self) -> Ticks {
+        let total = total_duration(&self.project.clips);
+        match clipforge_core::timeline::placements(&self.project.clips).last() {
+            Some(last) if self.playhead >= total => last.start,
+            _ => self.playhead,
+        }
     }
 
     /// Double-click on empty text lane space.
@@ -236,6 +246,8 @@ impl Inner {
             if !self.text_selection.contains(&id) {
                 self.select_text(i, false, false);
             }
+            // The menu's "Copy text style" takes this one.
+            self.text_focus = Some(id);
         }
         let moving: Vec<(usize, TextItem)> = self
             .selected_text_indices()
@@ -1117,6 +1129,15 @@ mod tests {
         i.playhead = s(1);
         i.gallery_activate(0);
         assert_eq!(span(&i), (s(0), s(4), 0), "a gallery block");
+        // The end of the show, reached by snapping, is the last clip's.
+        i.snapping = true;
+        let end = i.pps * 15.0 - 5.0;
+        i.scrub(end, false);
+        assert_eq!(i.playhead, s(15));
+        assert!(i.shown_time() < s(15), "the last frame, not black");
+        i.add_text();
+        let t = i.project.texts.last().unwrap();
+        assert_eq!((t.start, t.end()), (s(10), s(15)), "at the end");
     }
 
     #[test]
@@ -1154,6 +1175,14 @@ mod tests {
         i.undo();
         assert_eq!(i.project.texts[1].style, b.style, "one undo step");
         assert_eq!(i.project.texts[2].style, d.style);
+        // The context menu copies the text it was opened on.
+        i.text_selection = vec![ids[0], ids[1]];
+        i.text_focus = Some(ids[1]);
+        i.text_lane_context(0, 0.0, 0);
+        i.copy_text_style();
+        i.text_selection = vec![ids[2]];
+        i.paste_text_style();
+        assert_eq!(i.project.texts[2].style, styled.style);
     }
 
     #[test]

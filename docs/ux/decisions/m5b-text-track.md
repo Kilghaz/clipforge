@@ -85,8 +85,9 @@ cards become plain colour cards; the title text lives on the text track.
   Ctrl/Cmd+T adds a text at the playhead.
 - **Timing on the lane:** drag a block to move it in time; drag its edges to
   change start or end (at least 0.2 s); one undo step each. Double-click on
-  empty lane space adds a 4 s text there.
-- **New text:** "Your text" at the playhead (or 0), 4 s, centred, default
+  empty lane space adds a text there.
+- **New text:** "Your text" at the playhead (at the end of the show: on the
+  last clip), as long as its clip, centred, default
   style, fade in and out; selected, and the inline editor opens so typing
   replaces the placeholder.
 - **Bulk:** inspector controls apply to all selected texts in one step; a

@@ -300,7 +300,7 @@ impl Inner {
         let item = tg::text_at_playhead(
             &p,
             &wording,
-            self.playhead,
+            self.new_text_time(),
             total_duration(&self.project.clips),
             &self.project.texts,
         );

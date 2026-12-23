@@ -1062,8 +1062,10 @@ impl Inner {
         // Text commands also close the lanes they leave empty, in the same
         // undo step (the one place for this: undo and redo replay inverses).
         let command = crate::text_view::compact_after(&self.project, command);
+        let music = self.project.music.clone();
         match self.history.apply(&mut self.project, command) {
             Ok(()) => {
+                self.music_changed_from(&music);
                 self.selection.retain_existing(&self.project.clips);
                 self.retain_text_selection();
                 self.retain_song_selection();
@@ -1071,6 +1073,14 @@ impl Inner {
                 self.sync_all();
             }
             Err(e) => warn!(error = %e, "command rejected"),
+        }
+    }
+
+    /// Playback mixes a copy of the project: changed music (fades, volume,
+    /// moved songs) starts it again at the playhead, so it is heard at once.
+    fn music_changed_from(&self, before: &clipforge_core::Music) {
+        if self.playing && self.project.music != *before {
+            self.preview.player.play_audio(&self.project, self.playhead);
         }
     }
 
@@ -1588,7 +1598,9 @@ impl Inner {
 
     fn undo(&mut self) {
         let before = self.project.media.clone();
+        let music = self.project.music.clone();
         if self.history.undo(&mut self.project).is_some() {
+            self.music_changed_from(&music);
             self.write_fixes_back(&before);
             self.follow_library_paths_after(&before);
             self.selection.retain_existing(&self.project.clips);
@@ -1602,7 +1614,9 @@ impl Inner {
 
     fn redo(&mut self) {
         let before = self.project.media.clone();
+        let music = self.project.music.clone();
         if self.history.redo(&mut self.project).is_some() {
+            self.music_changed_from(&music);
             self.write_fixes_back(&before);
             self.follow_library_paths_after(&before);
             self.selection.retain_existing(&self.project.clips);
@@ -1963,13 +1977,24 @@ impl Inner {
 
     // ----- preview ----------------------------------------------------------
 
+    /// The time the monitor shows: at the very end of the show, where no
+    /// clip plays any more, the last frame.
+    fn shown_time(&self) -> Ticks {
+        let total = total_duration(&self.project.clips);
+        if self.playhead < total {
+            return self.playhead;
+        }
+        let frame = self.project.settings.frame_rate.frame_duration();
+        (total - frame).max(Ticks::ZERO)
+    }
+
     /// Hands the current playhead to the worker thread. The finished frame
     /// is picked up in `tick`.
     fn render_preview(&mut self) {
         self.preview_dirty = false;
         self.last_preview = Instant::now();
         self.worker
-            .request(Arc::clone(&self.snapshot), self.playhead);
+            .request(Arc::clone(&self.snapshot), self.shown_time());
         if !self.playing {
             self.prefetch_neighbours();
         }

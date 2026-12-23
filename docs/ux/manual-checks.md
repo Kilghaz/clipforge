@@ -213,7 +213,7 @@ Things CI cannot verify. Run before tagging a milestone.
       trims counted). Loop on: the whole arrangement repeats from the last
       song's end. Every song fades in and out at its own ends, except where it crossfades.
 - [ ] A project saved before #37 opens with its songs back to back and
-      sounds as before.
+      sounds as before, except that every song now fades at its own ends.
 - [ ] Zoom in all the way and scroll along a long song: the lane stays its
       colour (no black), the title sits at the song's start, the edges trim
       only at the song's real ends, and dragging still moves the song.
@@ -780,7 +780,7 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 
 ### v0.7 fixes
 
-- [ ] Two songs with a gap, Fade in and Fade out at 3 s: both songs fade at both ends in the preview and in the export; overlapping songs crossfade instead.
+- [ ] Two songs with a gap, Fade in and Fade out at 3 s: both songs fade at both ends in the preview and in the export; overlapping songs crossfade instead. Moving a fade slider during playback is heard at once.
 - [ ] Export a long photo with three texts one after another: all three are in the video, animations included.
 - [ ] Drag the playhead on the ruler near a clip edge: it sticks to the edge; with Cmd/Ctrl held or snapping off it does not.
 - [ ] Alt+Cmd/Ctrl+C on a text, select others, Alt+Cmd/Ctrl+V: they take its look (macOS and Windows), one undo.
