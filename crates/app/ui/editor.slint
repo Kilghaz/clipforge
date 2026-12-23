@@ -1416,7 +1416,8 @@ export component MusicLane inherits Rectangle {
         height: parent.height;
         background: Theme.accent;
     }
-    // Fades: the lane darkens towards the silent end of each.
+    // Fades: the lane darkens towards the silent end of each (60 % at most,
+    // so titles and the selection border stay readable).
     for f in root.fades : Rectangle {
         // The drawn part keeps the darkening of the whole fade.
         property <length> left: max(f.x * 1px, root.draw-left);
@@ -1430,8 +1431,8 @@ export component MusicLane inherits Rectangle {
         width: self.right - self.left;
         height: parent.height - 2 * Theme.space-xs;
         background: @linear-gradient(90deg,
-            Theme.surface-window.with-alpha(f.rising ? 1 - self.from : self.from) 0%,
-            Theme.surface-window.with-alpha(f.rising ? 1 - self.to : self.to) 100%);
+            Theme.surface-window.with-alpha(0.6 * (f.rising ? 1 - self.from : self.from)) 0%,
+            Theme.surface-window.with-alpha(0.6 * (f.rising ? 1 - self.to : self.to)) 100%);
     }
     if root.blocks.length == 0 : HorizontalLayout {
         x: 0;
