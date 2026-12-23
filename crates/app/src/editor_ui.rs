@@ -180,6 +180,8 @@ struct Inner {
     /// another project too).
     clipboard: Vec<clipforge_core::Clip>,
     clipboard_media: Vec<clipforge_core::MediaRef>,
+    /// "Copy text style": the look for "Paste text style".
+    copied_look: Option<crate::text_view::TextLook>,
     /// The collage the inspector shows (a new one drops a picked cell).
     collage_shown: Option<clipforge_core::ClipId>,
     /// Library hook preparing the picture menu for a picture.
@@ -354,6 +356,7 @@ impl EditorController {
             menu_cell: None,
             clipboard: Vec::new(),
             clipboard_media: Vec::new(),
+            copied_look: None,
             trim: None,
             export: None,
             last_export: None,
@@ -409,7 +412,8 @@ impl EditorController {
         on!(on_clip_dragged, |i, x, reorder| i.clip_dragged(x, reorder));
         on!(on_clip_released, |i, x, reorder| i
             .clip_released(x, reorder));
-        on!(on_scrub, |i, x| i.scrub(x));
+        on!(on_scrub, |i, x, invert| i.scrub(x, invert));
+        on!(on_seek, |i, x| i.seek(x));
         on!(on_toggle_play, |i| i.toggle_play());
         on!(on_zoom_changed, |i, pps| {
             i.pps = pps;
@@ -679,6 +683,8 @@ impl EditorController {
             i.copy_clips();
         });
         on!(on_paste_clips, |i| i.paste_clips());
+        on!(on_copy_text_style, |i| i.copy_text_style());
+        on!(on_paste_text_style, |i| i.paste_text_style());
         on!(on_sort_clips_by_date, |i| {
             let indices = i.targets();
             if let Some(cmd) = editor_view::sort_by_date(&i.project, &indices) {
@@ -1833,15 +1839,37 @@ impl Inner {
 
     // ----- transport --------------------------------------------------------
 
-    fn scrub(&mut self, x: f32) {
+    /// A press or drag on the ruler or empty strip space: the playhead goes
+    /// there, onto a clip edge close by when snapping is on.
+    fn scrub(&mut self, x: f32, invert_snap: bool) {
+        let boxes = layout(&self.project.clips, self.pps);
+        let raw = editor_view::time_at_x(&self.project.clips, &boxes, x);
+        let edge = crate::text_view::snap_dt(
+            &[Ticks::ZERO],
+            raw,
+            &crate::text_view::clip_edges(&self.project.clips),
+            self.pps,
+            self.project.settings.frame_rate,
+            self.snapping != invert_snap,
+        )
+        .edge;
+        self.move_playhead(edge.unwrap_or(raw));
+    }
+
+    /// Playhead to strip x exactly (Home, End).
+    fn seek(&mut self, x: f32) {
+        let boxes = layout(&self.project.clips, self.pps);
+        self.move_playhead(editor_view::time_at_x(&self.project.clips, &boxes, x));
+    }
+
+    fn move_playhead(&mut self, t: Ticks) {
         if self.music_selected() || !self.text_selection.is_empty() {
             // A click on empty strip space leaves the music and the texts.
             self.leave_music();
             self.leave_texts();
             self.sync_all();
         }
-        let boxes = layout(&self.project.clips, self.pps);
-        self.playhead = editor_view::time_at_x(&self.project.clips, &boxes, x);
+        self.playhead = t;
         self.set_playing(false);
         self.preview_dirty = true;
         self.sync_transport();

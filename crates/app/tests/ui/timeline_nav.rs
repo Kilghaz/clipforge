@@ -285,13 +285,13 @@ fn clip_navigation_still_reveals_the_clip() {
 
 // ST-21
 
-/// What the Rust side does on `scrub`: the playhead jumps to the pixel.
+/// What the Rust side does on `seek`: the playhead jumps to the pixel.
 fn scrub_follows(w: &MainWindow) -> std::rc::Rc<std::cell::Cell<Option<f32>>> {
     let seen = std::rc::Rc::new(std::cell::Cell::new(None));
     let s = w.global::<EditorState>();
     let weak = w.as_weak();
     let log = seen.clone();
-    s.on_scrub(move |x| {
+    s.on_seek(move |x| {
         log.set(Some(x));
         if let Some(w) = weak.upgrade() {
             w.global::<EditorState>().set_playhead_x(x);

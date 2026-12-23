@@ -735,8 +735,11 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
         })
         .collect();
     editor.set_song_blocks(ModelRc::new(VecModel::from(blocks)));
-    editor.set_music_end_x(sx);
-    editor.set_music_fade_x(sx - 120.0);
+    editor.set_music_fades(ModelRc::new(VecModel::from(vec![ui::MusicFadeView {
+        x: sx - 120.0,
+        width: 120.0,
+        rising: false,
+    }])));
     editor.set_music_show_end_x(sx);
     editor.set_music_songs_end_x(610.0);
     editor.set_songs(ModelRc::new(VecModel::from(vec![
@@ -1132,8 +1135,11 @@ fn populate(app: &MainWindow, scene: &str, fixtures: &Path) -> Result<()> {
             }])));
             let end = editor.get_music_show_end_x();
             editor.set_music_songs_end_x(76_040.0);
-            editor.set_music_end_x(end);
-            editor.set_music_fade_x(end - 600.0);
+            editor.set_music_fades(ModelRc::new(VecModel::from(vec![ui::MusicFadeView {
+                x: end - 600.0,
+                width: 600.0,
+                rising: false,
+            }])));
         }
         // #27: one photo selected, Framing open, transform mode on with a
         // non-identity transform (zoom 130 %, angle 8°, right crop 10 %).

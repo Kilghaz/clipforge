@@ -3,6 +3,8 @@
 //! the strip's x scale, the move and trim gestures with snapping, the
 //! selection range and which songs a split cuts. No Slint here.
 
+use std::collections::BTreeSet;
+
 use clipforge_core::music::{
     self, SongEdge, SongId, music_end_of, placed_spans, song_length, song_spans_of, songs_at,
 };
@@ -28,18 +30,27 @@ pub(crate) struct SongBlock {
 }
 
 /// The music lane: song blocks as placed (also past the end of the show)
-/// and their looped repeats, where songs crossfade, where the fade-out
-/// starts and the music ends, where the show ends and the last song ends
+/// and their looped repeats, where songs crossfade, where they fade in and
+/// out, where the show ends and the last song ends
 /// (strip x).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct MusicLane {
     pub blocks: Vec<SongBlock>,
     /// (x, width) of every overlap of two songs.
     pub crossfades: Vec<(f32, f32)>,
-    pub fade_x: f32,
-    pub end_x: f32,
+    /// Every song's own fades.
+    pub fades: Vec<LaneFade>,
     pub show_end_x: f32,
     pub songs_end_x: f32,
+}
+
+/// A fade at one end of a song (strip x).
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub(crate) struct LaneFade {
+    pub x: f32,
+    pub width: f32,
+    /// Fade in, else fade out.
+    pub rising: bool,
 }
 
 #[must_use]
@@ -87,17 +98,28 @@ pub(crate) fn music_lane(
             }
         }
     }
-    let end = played
+    // The pieces of a split song share the fades of the whole: draw once.
+    let ranges: BTreeSet<(Ticks, Ticks, bool)> = played
         .iter()
-        .map(music::SongSpan::end)
-        .max()
-        .unwrap_or(Ticks::ZERO);
-    let fade = music.fade_out.max(Ticks::ZERO).min(end);
+        .flat_map(|s| {
+            let fade_in = s.edges.fade_in.map(|(a, b)| (a, b, true));
+            fade_in
+                .into_iter()
+                .chain(s.edges.fade_out.map(|(a, b)| (a, b, false)))
+        })
+        .collect();
+    let fades = ranges
+        .into_iter()
+        .map(|(a, b, rising)| LaneFade {
+            x: x(a),
+            width: x(b) - x(a),
+            rising,
+        })
+        .collect();
     MusicLane {
         blocks,
         crossfades,
-        fade_x: x(end - fade),
-        end_x: x(end),
+        fades,
         show_end_x: x(show_end),
         songs_end_x: x(music_end_of(project, music)),
     }
@@ -347,8 +369,22 @@ mod tests {
             ]
         );
         assert_eq!(lane.blocks[0].title, "a.mp3");
-        assert!((lane.end_x - 400.0).abs() < 1e-3);
-        assert!((lane.fade_x - 340.0).abs() < 1e-3, "3 s fade out");
+        // Every song fades out over its last 3 s; the last repeat is cut
+        // to 1 s by the end of the show.
+        let fades: Vec<(f32, f32, bool)> = lane
+            .fades
+            .iter()
+            .map(|f| (f.x.round(), f.width.round(), f.rising))
+            .collect();
+        assert_eq!(
+            fades,
+            vec![
+                (80.0, 60.0, false),
+                (180.0, 60.0, false),
+                (320.0, 60.0, false),
+                (380.0, 20.0, false),
+            ]
+        );
         assert!(lane.crossfades.is_empty());
         assert!((lane.songs_end_x - 240.0).abs() < 1e-3);
     }
@@ -366,7 +402,8 @@ mod tests {
         assert!((lane.blocks[1].width - 60.0).abs() < 1e-3, "drawn whole");
         assert!((lane.show_end_x - 80.0).abs() < 1e-3);
         assert!((lane.songs_end_x - 100.0).abs() < 1e-3);
-        assert!((lane.end_x - 80.0).abs() < 1e-3, "the show cuts the music");
+        let fades_end = lane.fades.iter().map(|f| f.x + f.width).fold(0.0, f32::max);
+        assert!((fades_end - 80.0).abs() < 1e-3, "the show cuts the music");
     }
 
     #[test]

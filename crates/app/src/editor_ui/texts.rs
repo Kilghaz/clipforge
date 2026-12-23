@@ -124,6 +124,7 @@ impl Inner {
             total_duration(&self.project.clips),
             &self.project.texts,
         );
+        let item = text_view::on_clip(item, None, &self.project.clips, &self.project.texts);
         self.insert_text(item, true);
     }
 
@@ -136,6 +137,7 @@ impl Inner {
             .map(|w| w.global::<Strings>().get_new_text().to_string())
             .unwrap_or_default();
         let item = text_view::new_text_at(&placeholder, t, &self.project.texts);
+        let item = text_view::on_clip(item, None, &self.project.clips, &self.project.texts);
         self.insert_text(item, true);
     }
 
@@ -177,6 +179,42 @@ impl Inner {
         self.apply(Command::RemoveTexts { indices });
         self.preview_dirty = true;
         true
+    }
+
+    // ----- copying the look -------------------------------------------------
+
+    /// "Copy text style": the look of the focused selected text, else of
+    /// the first selected one.
+    pub(super) fn copy_text_style(&mut self) {
+        let Some(text) = self
+            .text_focus
+            .filter(|id| self.text_selection.contains(id))
+            .and_then(|id| self.project.text_index(id))
+            .or_else(|| self.selected_text_indices().first().copied())
+            .and_then(|i| self.project.texts.get(i))
+        else {
+            return;
+        };
+        self.copied_look = Some(text_view::TextLook::of(text));
+        if let Some(w) = self.state() {
+            w.global::<EditorState>().set_can_paste_text_style(true);
+        }
+    }
+
+    /// "Paste text style": the copied look on every selected text (one undo
+    /// step); wording, time and place stay.
+    pub(super) fn paste_text_style(&mut self) {
+        let Some(look) = &self.copied_look else {
+            return;
+        };
+        let entries = look.entries(&self.project.texts, &self.selected_text_indices());
+        if entries.is_empty() {
+            return;
+        }
+        self.end_inline_edit();
+        self.apply(Command::SetTexts { entries });
+        self.preview_dirty = true;
+        self.sync_all();
     }
 
     // ----- context menu -----------------------------------------------------
@@ -222,10 +260,8 @@ impl Inner {
             .state()
             .map(|w| w.global::<Strings>().get_new_text().to_string())
             .unwrap_or_default();
-        let mut item = text_view::new_text_at(&placeholder, time, &self.project.texts);
-        if clipforge_core::text::lane_free(&self.project.texts, lane, item.start, item.end(), &[]) {
-            item.lane = lane;
-        }
+        let item = text_view::new_text_at(&placeholder, time, &self.project.texts);
+        let item = text_view::on_clip(item, Some(lane), &self.project.clips, &self.project.texts);
         self.insert_text(item, true);
     }
 
@@ -1037,5 +1073,106 @@ mod tests {
             })
             .collect();
         assert_eq!(parsed, TEXT_COLORS.to_vec());
+    }
+
+    fn s(n: i64) -> Ticks {
+        Ticks::from_seconds(n)
+    }
+
+    /// Photos of 4, 6 and 5 s, back to back.
+    fn photos(i: &mut Inner) {
+        use clipforge_core::project::{MediaRef, RefKind};
+        use clipforge_core::{Clip, MediaId};
+        let mut entries = Vec::new();
+        let mut media = Vec::new();
+        for (k, secs) in [4, 6, 5].into_iter().enumerate() {
+            let id = MediaId::new();
+            media.push(MediaRef::new(id, RefKind::Photo, "/p"));
+            entries.push((k, Clip::photo(id, s(secs))));
+        }
+        i.apply(Command::InsertClips { entries, media });
+    }
+
+    #[test]
+    fn a_new_text_starts_and_ends_with_the_clip_it_is_put_on() {
+        let env = crate::test_support::env();
+        let c = env.editor();
+        let mut i = c.inner.borrow_mut();
+        photos(&mut i);
+        let span = |i: &Inner| {
+            let t = i.project.texts.last().unwrap();
+            (t.start, t.end(), t.lane)
+        };
+        i.playhead = s(7);
+        i.add_text();
+        assert_eq!(span(&i), (s(4), s(10), 0), "Cmd/Ctrl+T");
+        assert_eq!(i.playhead, s(7), "the playhead stays");
+        #[allow(clippy::cast_precision_loss)]
+        let x = i.pps * 12.0;
+        i.text_lane_double_clicked(x);
+        assert_eq!(span(&i), (s(10), s(15), 0), "double-click");
+        i.text_menu_at = (s(5), 1);
+        i.text_lane_add_here();
+        assert_eq!(span(&i), (s(4), s(10), 1), "Add text here");
+        i.playhead = s(1);
+        i.gallery_activate(0);
+        assert_eq!(span(&i), (s(0), s(4), 0), "a gallery block");
+    }
+
+    #[test]
+    fn a_text_style_is_copied_onto_the_selected_texts() {
+        let env = crate::test_support::env();
+        let c = env.editor();
+        let mut i = c.inner.borrow_mut();
+        let mut styled = TextItem::new("A", s(0), s(2));
+        styled.style.points = 120;
+        styled.style.italic = true;
+        styled.enter.kind = TextMotion::Pop;
+        let mut b = TextItem::new("B", s(3), s(2));
+        b.y = 8_000;
+        let d = TextItem::new("C", s(6), s(2));
+        let ids = [styled.id, b.id, d.id];
+        i.apply(Command::InsertTexts {
+            entries: vec![(0, styled.clone()), (1, b.clone()), (2, d.clone())],
+        });
+        i.text_selection = vec![ids[1]];
+        i.paste_text_style();
+        assert_eq!(i.project.texts[1].style, b.style, "nothing copied yet");
+        i.text_selection = vec![ids[0]];
+        i.copy_text_style();
+        i.text_selection = vec![ids[1], ids[2]];
+        i.paste_text_style();
+        for (k, before) in [(1, &b), (2, &d)] {
+            let t = &i.project.texts[k];
+            assert_eq!(t.style, styled.style);
+            assert_eq!((t.enter, t.exit), (styled.enter, styled.exit));
+            assert_eq!(
+                (&t.text, t.start, t.y),
+                (&before.text, before.start, before.y)
+            );
+        }
+        i.undo();
+        assert_eq!(i.project.texts[1].style, b.style, "one undo step");
+        assert_eq!(i.project.texts[2].style, d.style);
+    }
+
+    #[test]
+    fn the_playhead_snaps_to_clip_edges() {
+        let env = crate::test_support::env();
+        let c = env.editor();
+        let mut i = c.inner.borrow_mut();
+        photos(&mut i);
+        i.snapping = true;
+        let near = i.pps * 4.0 + 5.0;
+        i.scrub(near, false);
+        assert_eq!(i.playhead, s(4), "5 px from the edge");
+        i.scrub(near, true);
+        assert!(i.playhead > s(4), "Cmd/Ctrl: exactly there");
+        let far = i.pps * 4.0 + 12.0;
+        i.scrub(far, false);
+        assert!(i.playhead > s(4), "too far to snap");
+        i.snapping = false;
+        i.scrub(near, false);
+        assert!(i.playhead > s(4), "snapping off");
     }
 }

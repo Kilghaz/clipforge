@@ -406,6 +406,47 @@ mod tests {
         assert_eq!(song.source_out, Some(s(2)), "trimmed by a second");
     }
 
+    /// The real inspector: moving the "Fade in" slider reaches the project.
+    #[test]
+    fn the_fade_sliders_change_the_music() {
+        use i_slint_backend_testing::ElementHandle;
+        let env = crate::test_support::env();
+        env.window
+            .window()
+            .set_size(slint::LogicalSize::new(1400.0, 1400.0));
+        env.window.show().unwrap();
+        let c = env.editor();
+        {
+            let mut i = c.inner.borrow_mut();
+            setup(&mut i, &[10]);
+            i.song_pressed(0, false, false, 0, x(s(1)));
+            i.song_released();
+            i.sync_all();
+        }
+        env.window
+            .global::<crate::ui::InspectorSections>()
+            .set_fades(true);
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
+        let slider = |name: &str| {
+            ElementHandle::find_by_accessible_label(&env.window, name)
+                .find(|e| {
+                    e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Slider)
+                })
+                .expect("slider")
+        };
+        for name in ["Fade in", "Fade out"] {
+            let e = slider(name);
+            let (pos, size) = (e.absolute_position(), e.size());
+            let at =
+                slint::LogicalPosition::new(pos.x + size.width * 0.5, pos.y + size.height / 2.0);
+            pointer_drag(&env.window, at, size.width * 0.1);
+        }
+        let i = c.inner.borrow();
+        let music = &i.project.music;
+        assert!(music.fade_in > s(4), "fade in {:?}", music.fade_in);
+        assert!(music.fade_out > s(4), "fade out {:?}", music.fade_out);
+    }
+
     #[test]
     fn edges_trim_and_cmd_flips_snapping_to_the_playhead() {
         let env = crate::test_support::env();

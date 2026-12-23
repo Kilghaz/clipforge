@@ -180,7 +180,7 @@ Things CI cannot verify. Run before tagging a milestone.
       they are imported and appear as songs a moment later ("Added N songs").
 - [ ] The lane shows songs where they sit on the clips' time scale; with
       Loop on, the songs repeat (dimmed) from the end of the last song until
-      the show ends; the fade-out darkens the end.
+      the show ends; the lane darkens at every fade in and out.
 - [ ] Clicking a song selects it and the inspector shows Songs (in timeline
       order, Remove per row), Volume, Fades, Length; Escape, a clip click or
       empty lane / strip space leaves it. Tab reaches the lane; Enter
@@ -211,7 +211,7 @@ Things CI cannot verify. Run before tagging a milestone.
       at once). "Add music…" puts songs after the last song.
 - [ ] "Fit slideshow to music" ends the show with the last song (gaps and
       trims counted). Loop on: the whole arrangement repeats from the last
-      song's end. Fade in starts with the first song.
+      song's end. Every song fades in and out at its own ends, except where it crossfades.
 - [ ] A project saved before #37 opens with its songs back to back and
       sounds as before.
 - [ ] Zoom in all the way and scroll along a long song: the lane stays its
@@ -602,7 +602,7 @@ Things CI cannot verify. Run before tagging a milestone.
 - [ ] Texts tab: 19 blocks under Titles, Captions, Lower thirds, Credits, Effects; the stills appear within a moment; the names and sample wording follow the language (switch to German in Settings while the tab is open).
 - [ ] Pointing at a tile plays its entrance, a hold and its exit in a loop; leaving it shows the still again; with the keyboard the selected tile plays while the grid has the focus. The app stays fluent while a tile plays.
 - [ ] Double-click and Enter add the block at the playhead in a free lane, selected, with its look, place, animations and length; Cmd/Ctrl+Z removes it in one step.
-- [ ] Drag a block onto empty timeline space: the ghost turns accent and says "Add text"; the text lands at the pointer's time (snapping to clip edges when snapping is on) in the lane under the pointer if free, else in a free lane; one undo removes it. Dropping outside the timeline or pressing Esc during the drag does nothing.
+- [ ] Drag a block onto empty timeline space: the ghost turns accent and says "Add text"; the text starts and ends with the clip under the pointer (over a gap: at the pointer's time, snapping to clip edges when snapping is on) in the lane under the pointer if free, else in a free lane; one undo removes it. Dropping outside the timeline or pressing Esc during the drag does nothing.
 - [ ] Drag a block over an unselected text: only that text is outlined, the ghost says "Apply to 1 text"; dropping restyles it and keeps its wording, start, length and lane. Over a selected text: every selected text is outlined and restyled. One undo step each.
 - [ ] Select texts, select a block, "Apply to N texts" restyles them all in one undo step; without a selected text or block the button is disabled and reads "Apply to selection".
 - [ ] Edit a text added from the gallery (move, retype, restyle, change motion): the gallery tile does not change.
@@ -777,6 +777,13 @@ With a real mouse on macOS and Windows, on a long show (100+ clips):
 - [ ] With only sharp photos (or videos and colour cards) "Export…" goes straight to the file dialog, as before.
 - [ ] Choose 4K, click "Export…": photos that were green at 1080p may now be listed; the project then judges its timeline badges at 4K (after saving and reopening too).
 - [ ] With hundreds of fresh photos "Export…" shows "Checking sharpness…" with a disabled button until all are scored, then continues; changing an option or closing the window during that cancels the wait.
+
+### v0.7 fixes
+
+- [ ] Two songs with a gap, Fade in and Fade out at 3 s: both songs fade at both ends in the preview and in the export; overlapping songs crossfade instead.
+- [ ] Export a long photo with three texts one after another: all three are in the video, animations included.
+- [ ] Drag the playhead on the ruler near a clip edge: it sticks to the edge; with Cmd/Ctrl held or snapping off it does not.
+- [ ] Alt+Cmd/Ctrl+C on a text, select others, Alt+Cmd/Ctrl+V: they take its look (macOS and Windows), one undo.
 
 ### Several audio tracks (#31)
 

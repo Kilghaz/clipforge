@@ -18,8 +18,13 @@ pub(crate) mod tiles;
 pub(crate) enum GalleryDrop {
     /// Restyle these texts (indices into the project's texts).
     Restyle(Vec<usize>),
-    /// Add a new text at this time; in `lane` if it is free there.
-    Insert { start: Ticks, lane: Option<u8> },
+    /// Add a new text at this time; in `lane` if it is free there. On a
+    /// clip it takes the clip's start and end.
+    Insert {
+        start: Ticks,
+        lane: Option<u8>,
+        on_clip: bool,
+    },
 }
 
 /// A text from `preset` at the playhead (at 0 past the end of the show) in
@@ -137,6 +142,7 @@ pub(crate) fn drop_at(
     GalleryDrop::Insert {
         start: time.max(Ticks::ZERO),
         lane,
+        on_clip: false,
     }
 }
 
@@ -323,7 +329,8 @@ mod tests {
             drop_at(&texts, &blocks, &[], 50.0, Some(1), at),
             GalleryDrop::Insert {
                 start: at,
-                lane: Some(1)
+                lane: Some(1),
+                on_clip: false,
             }
         );
         // Over the clips: no lane.
@@ -331,7 +338,8 @@ mod tests {
             drop_at(&texts, &blocks, &[], 50.0, None, at),
             GalleryDrop::Insert {
                 start: at,
-                lane: None
+                lane: None,
+                on_clip: false,
             }
         );
     }

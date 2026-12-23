@@ -2,7 +2,7 @@
 
 Status: draft 2026-09-25, touched 2026-10-12 (#18 "Generate music…"), 2026-12-17 (#37 move, trim, split, crossfade; `docs/ux/decisions/song-editing.md`)
 Implementation: `crates/app/ui/editor.slint` → `MusicLane` (inside `TimelineStrip`)
-Gallery rows: "MusicLane (40 px): back to back with a looped repeat and fade-out; a gap, an overlap with its crossfade, a trimmed song, one selected, a song past the end of the show, keyboard focus, drop marker; empty (Add music… and Generate music…), empty at 330 px (narrow window); songs but no clips"; screenshot scene `music`
+Gallery rows: "MusicLane (40 px): back to back with a looped repeat, each song fading in and out; a gap, an overlap with its crossfade, a trimmed song, one selected, a song past the end of the show, keyboard focus, drop marker; empty (Add music… and Generate music…), empty at 330 px (narrow window); songs but no clips"; screenshot scene `music`
 
 ## References (read, not remembered)
 
@@ -26,7 +26,7 @@ Gallery rows: "MusicLane (40 px): back to back with a looped repeat and fade-out
 | Song name | label on the block | music icon 16 px + caption 11 px, elided | ✅ | gallery |
 | Missing file (#43) | Spectrum Badge; `docs/ux/decisions/missing-files.md` | `warning` icon in `Theme.warning` instead of the music note, 1 px `Theme.warning` outline (selection keeps its 2 px border), tooltip and accessible name "File missing: <path>" | ✅ | gallery row "missing files", scene `music`, `a_song_with_a_missing_file_is_shown_as_missing` |
 | Looped repeat | — (ours) | same block at 22 %, not selectable, from the last song's end | ✅ | gallery row 1 |
-| Fade-out | waveform/ramp in editors | gradient to `surface-window` from fade start to music end | ✅ | gallery rows 1–2 |
+| Fades | waveform/ramp in editors | gradient to `surface-window` towards the silent end of every fade in and fade out (ADR-0027); none where songs crossfade | ✅ | gallery rows 1–2 |
 | Empty state | Primer: what + one action + drag hint | icon, "Drop songs here or", `ActionButton` "Add music…", secondary `ActionButton` "Generate music…" (#18) | ✅ | gallery row 3 |
 | Empty state, narrow | nothing overlaps or truncates without ellipsis (DESIGN §5) | below 520 px the hint goes, below 400 px "Generate music…" becomes an `IconButton` with that tooltip | ✅ | gallery row 4 |
 | Songs but no clips | — | caption "{n} songs play under the slideshow once it has clips" | ✅ | gallery row 4 |

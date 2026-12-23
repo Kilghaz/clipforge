@@ -118,6 +118,14 @@ export struct CrossfadeView {
     width: float,
 }
 
+/// A song's fade at one of its own ends on the music lane (strip x).
+export struct MusicFadeView {
+    x: float,
+    width: float,
+    /// Fade in (silent at the left end), else fade out.
+    rising: bool,
+}
+
 /// One entry of the playlist in the inspector.
 export struct SongItem {
     title: string,
@@ -257,8 +265,7 @@ export global EditorState {
     // Music.
     in-out property <[SongBlockView]> song-blocks;
     in-out property <[CrossfadeView]> music-crossfades;
-    in-out property <float> music-fade-x;
-    in-out property <float> music-end-x;
+    in-out property <[MusicFadeView]> music-fades;
     /// End of the show and of the last song (songs may sit past the show).
     in-out property <float> music-show-end-x;
     in-out property <float> music-songs-end-x;
@@ -301,7 +308,11 @@ export global EditorState {
     /// (reorder with the insert marker instead of moving in place).
     callback clip-dragged(float, bool);
     callback clip-released(float, bool);
-    callback scrub(float);
+    /// Playhead to strip x: snaps to clip edges when snapping is on; the
+    /// flag (Cmd/Ctrl held) flips that.
+    callback scrub(float, bool);
+    /// Playhead to strip x exactly.
+    callback seek(float);
     callback toggle-play();
     callback zoom-changed(float);
     callback select-all();
@@ -396,6 +407,11 @@ export global EditorState {
     callback copy-clips();
     callback paste-clips();
     in-out property <bool> can-paste-clips;
+    /// The look of a text (font, colours, animations): copied from the
+    /// selected text, pasted onto every selected text.
+    callback copy-text-style();
+    callback paste-text-style();
+    in-out property <bool> can-paste-text-style;
     /// Selected clips in capture order / reversed, within their places.
     callback sort-clips-by-date();
     callback reverse-clips();
@@ -856,6 +872,16 @@ export component TextLane inherits Rectangle {
             }
             if EditorState.menu-text-index >= 0 : MenuSeparator { }
             if EditorState.menu-text-index >= 0 : MenuItem {
+                title: @tr("Copy text style");
+                activated => { EditorState.copy-text-style(); }
+            }
+            if EditorState.menu-text-index >= 0 : MenuItem {
+                title: @tr("Paste text style");
+                enabled: EditorState.can-paste-text-style;
+                activated => { EditorState.paste-text-style(); }
+            }
+            if EditorState.menu-text-index >= 0 : MenuSeparator { }
+            if EditorState.menu-text-index >= 0 : MenuItem {
                 title: @tr("Remove text");
                 activated => { EditorState.delete-selected(); }
             }
@@ -866,7 +892,7 @@ export component TextLane inherits Rectangle {
         double-clicked => { EditorState.text-lane-double-clicked(self.mouse-x / 1px); }
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                EditorState.scrub(self.mouse-x / 1px);
+                EditorState.scrub(self.mouse-x / 1px, e.modifiers.control || e.modifiers.meta);
             }
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
                 EditorState.text-lane-context(-1, self.mouse-x / 1px, floor(self.mouse-y / root.row-height));
@@ -1211,12 +1237,11 @@ export component TextOverlay inherits Rectangle {
 /// block per song on the strip's time scale, where it sits (also past the
 /// end of the show, shaded). Drag a song to move it, its edges to trim;
 /// overlaps show a crossfade mark; repeats of a looped arrangement are
-/// dimmed; the fade-out darkens the lane. Enter or Space selects every song.
+/// dimmed; the lane darkens where a song fades in or out. Enter or Space selects every song.
 export component MusicLane inherits Rectangle {
     in property <[SongBlockView]> blocks;
     in property <[CrossfadeView]> crossfades;
-    in property <float> fade-x;
-    in property <float> end-x;
+    in property <[MusicFadeView]> fades;
     /// End of the show: songs past it are silent (shaded).
     in property <float> show-end-x: 1000000;
     in property <float> songs-end-x;
@@ -1274,7 +1299,7 @@ export component MusicLane inherits Rectangle {
     TouchArea {
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
-                EditorState.scrub(self.mouse-x / 1px);
+                EditorState.scrub(self.mouse-x / 1px, e.modifiers.control || e.modifiers.meta);
             }
         }
     }
@@ -1391,19 +1416,22 @@ export component MusicLane inherits Rectangle {
         height: parent.height;
         background: Theme.accent;
     }
-    // Fade-out: the lane darkens towards the end of the music.
-    if root.end-x > root.fade-x : Rectangle {
+    // Fades: the lane darkens towards the silent end of each.
+    for f in root.fades : Rectangle {
         // The drawn part keeps the darkening of the whole fade.
-        property <length> left: max(root.fade-x * 1px, root.draw-left);
-        property <length> right: max(min(root.end-x * 1px, root.draw-right), self.left);
-        property <float> span: max(root.end-x - root.fade-x, 0.001);
+        property <length> left: max(f.x * 1px, root.draw-left);
+        property <length> right: max(min((f.x + f.width) * 1px, root.draw-right), self.left);
+        property <float> span: max(f.width, 0.001);
+        property <float> from: clamp((self.left / 1px - f.x) / self.span, 0, 1);
+        property <float> to: clamp((self.right / 1px - f.x) / self.span, 0, 1);
+        visible: self.right > self.left;
         x: self.left;
         y: Theme.space-xs;
         width: self.right - self.left;
         height: parent.height - 2 * Theme.space-xs;
         background: @linear-gradient(90deg,
-            Theme.surface-window.with-alpha((self.left / 1px - root.fade-x) / self.span) 0%,
-            Theme.surface-window.with-alpha((self.right / 1px - root.fade-x) / self.span) 100%);
+            Theme.surface-window.with-alpha(f.rising ? 1 - self.from : self.from) 0%,
+            Theme.surface-window.with-alpha(f.rising ? 1 - self.to : self.to) 100%);
     }
     if root.blocks.length == 0 : HorizontalLayout {
         x: 0;
@@ -1652,7 +1680,7 @@ export component TimelineStrip inherits Rectangle {
                         self.press-x = self.mouse-x;
                     }
                     if (e.kind == PointerEventKind.down || e.kind == PointerEventKind.move) && self.pressed {
-                        EditorState.scrub(self.mouse-x / 1px);
+                        EditorState.scrub(self.mouse-x / 1px, e.modifiers.control || e.modifiers.meta);
                     }
                     // A click (no drag) on empty space below the ruler
                     // clears the selection; the inspector then shows its
@@ -1868,8 +1896,7 @@ export component TimelineStrip inherits Rectangle {
                 MusicLane {
                     blocks: EditorState.song-blocks;
                     crossfades: EditorState.music-crossfades;
-                    fade-x: EditorState.music-fade-x;
-                    end-x: EditorState.music-end-x;
+                    fades: EditorState.music-fades;
                     show-end-x: EditorState.music-show-end-x;
                     songs-end-x: EditorState.music-songs-end-x;
                     drop-x: EditorState.music-drop-x;
@@ -2909,6 +2936,7 @@ component Inspector inherits Rectangle {
                 expanded <=> InspectorSections.fades;
                 summary: @tr("In {0} s · out {1} s", round(EditorState.music-fade-in * 10) / 10, round(EditorState.music-fade-out * 10) / 10);
                 title: @tr("Fades");
+                Caption { text: @tr("Every song fades at its start and end. Overlapping songs crossfade instead."); wrap: word-wrap; overflow: clip; }
                 SecondaryText { text: @tr("Fade in"); }
                 ValueSlider {
                     minimum: 0;
@@ -2961,8 +2989,8 @@ export component EditorPage inherits Rectangle {
     /// Scrolls the timeline just enough to show the playhead.
     public function reveal-playhead() { strip.reveal-playhead(); }
     /// #25: playhead to the start / end of the timeline, scrolled into view.
-    public function go-to-start() { EditorState.scrub(0); strip.reveal-playhead(); }
-    public function go-to-end() { EditorState.scrub(EditorState.strip-width); strip.reveal-playhead(); }
+    public function go-to-start() { EditorState.seek(0); strip.reveal-playhead(); }
+    public function go-to-end() { EditorState.seek(EditorState.strip-width); strip.reveal-playhead(); }
     /// #33: Alt/Option + wheel over the monitor zooms it; without Alt the
     /// step is not used (the monitor does not scroll).
     function monitor-wheel(delta: length, alt: bool) -> bool {

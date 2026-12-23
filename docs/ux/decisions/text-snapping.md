@@ -12,6 +12,9 @@ a pressed state), Apple HIG "Toolbars", NN/G "Visibility of system status"
 Decisions:
 
 - Targets are clip starts and ends only (no playhead, no other texts).
+- The playhead snaps too (v0.7): pressing or dragging on the ruler or empty
+  strip space lands on a clip edge within reach; Cmd / Ctrl inverts it. Home,
+  End and the frame steps are exact.
 - Capture distance is 8 px at any zoom; the nearest target wins.
 - The guide (1 px, `Theme.guide`, like the preview guides) shows only while
   the snapped edge of the text sits on the clip edge.

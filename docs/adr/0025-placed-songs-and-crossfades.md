@@ -1,7 +1,7 @@
 # ADR-0025: Songs are placed on the music lane and crossfade where they overlap
 
 Date: 2026-12-17
-Status: Accepted
+Status: Accepted (fade rule superseded by ADR-0027)
 
 ## Context
 

@@ -783,6 +783,15 @@ msgstr "Orange"
 msgid "Pink"
 msgstr "Pink"
 
+msgid "Every song fades at its start and end. Overlapping songs crossfade instead."
+msgstr "Jeder Song wird am Anfang und am Ende ein- und ausgeblendet. Überlappende Songs gehen stattdessen ineinander über."
+
+msgid "Copy text style"
+msgstr "Textstil kopieren"
+
+msgid "Paste text style"
+msgstr "Textstil einfügen"
+
 msgid "Remove text"
 msgstr "Text entfernen"
 
