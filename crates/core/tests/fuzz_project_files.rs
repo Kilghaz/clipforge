@@ -132,6 +132,8 @@ fn exercise(p: &Project) {
         for at in [s.start, s.start + s.length / 2, s.end()] {
             let g = s.crossfade_at(at.as_seconds_f64());
             assert!(g.is_finite() && (0.0..=1.0).contains(&g), "crossfade {g}");
+            let g = s.level_at(at.as_seconds_f64());
+            assert!(g.is_finite() && (0.0..=1.0).contains(&g), "level {g}");
         }
     }
     let _ = placed_spans(p, &p.music);

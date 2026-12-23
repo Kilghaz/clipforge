@@ -1,5 +1,6 @@
 //! Producing the frames of an export.
 
+use clipforge_core::text::{TextId, paint_order};
 use clipforge_core::timeline::frame_at;
 use clipforge_core::{Project, Ticks};
 #[cfg(test)]
@@ -33,6 +34,10 @@ pub trait FrameSource {
     fn frame(&mut self, index: u64) -> FrameRef;
 }
 
+/// What a still frame shows: the clip and the texts on it. Two frames with
+/// the same key look the same.
+type StillKey = (usize, Vec<TextId>);
+
 /// Frames of a project timeline at full quality.
 pub struct TimelineFrames<'a> {
     project: &'a Project,
@@ -42,7 +47,8 @@ pub struct TimelineFrames<'a> {
     hdr: bool,
     frame_rate: clipforge_core::FrameRate,
     len: u64,
-    last_key: Option<(usize, Ticks)>,
+    /// What the last frame showed, if it was a still picture.
+    last_key: Option<StillKey>,
 }
 
 impl std::fmt::Debug for TimelineFrames<'_> {
@@ -112,8 +118,9 @@ impl FrameSource for TimelineFrames<'_> {
     fn frame(&mut self, index: u64) -> FrameRef {
         let t = self.time_of(index);
         // A still photo outside any transition shows the same picture for
-        // every frame: key it by clip index so repeats are free. Moving
-        // photos (Ken Burns) and the opening transition change every frame.
+        // every frame: key it by clip index and the texts on it so repeats
+        // are free. Moving photos (Ken Burns), the opening transition and
+        // texts coming in or going out change every frame.
         let key = frame_at(&self.project.clips, t).and_then(|at| {
             let (idx, local) = at.current;
             let clip = &self.project.clips[idx];
@@ -124,7 +131,14 @@ impl FrameSource for TimelineFrames<'_> {
             let still = clip.is_still()
                 && clip.motion == clipforge_core::Motion::None
                 && !self.project.clip_moves(clip);
-            (still && at.outgoing.is_none() && !in_opening).then_some((idx, Ticks::ZERO))
+            if !still || at.outgoing.is_some() || in_opening {
+                return None;
+            }
+            let texts = paint_order(&self.project.texts, t);
+            texts
+                .iter()
+                .all(|text| text.is_still_at(t))
+                .then(|| (idx, texts.iter().map(|text| text.id).collect()))
         });
         if key.is_some() && key == self.last_key {
             return FrameRef::SameAsPrevious;
@@ -190,6 +204,47 @@ mod tests {
             }
         }
         assert_eq!(new, 2, "one render per still");
+    }
+
+    #[test]
+    fn texts_on_a_still_photo_all_show_up() {
+        use clipforge_core::text::{TextAnimation, TextItem, TextMotion};
+        let (mut p, provider) = project(&[10], false);
+        let secs = Ticks::from_seconds;
+        let cut = TextAnimation {
+            kind: TextMotion::Cut,
+            ..TextAnimation::default()
+        };
+        let mut first = TextItem::new("One", secs(1), secs(2));
+        (first.enter, first.exit) = (cut, cut);
+        // Fades in and out over half a second (the default).
+        let second = TextItem::new("Two", secs(5), secs(2));
+        Command::InsertTexts {
+            entries: vec![(0, first), (1, second)],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let c = Compositor::new();
+        let mut frames = TimelineFrames::new(&p, &c, &provider, RenderQuality::Preview);
+        // What the encoder gets: the last new frame, repeated.
+        let mut shown: Option<Frame> = None;
+        let mut new = 0;
+        for i in 0..frames.len() {
+            if let FrameRef::New(f) = frames.frame(i) {
+                shown = Some(f);
+                new += 1;
+            }
+            // Full renders are slow: compare a few frames around the texts.
+            if [0, 29, 30, 60, 89, 90, 149, 157, 180, 202, 210, 299].contains(&i) {
+                let t = Ticks::from_frames(i as i64, p.settings.frame_rate);
+                let want = c.render(&p, t, RenderQuality::Preview, &provider);
+                assert!(
+                    shown.as_ref().is_some_and(|f| f.rgba == want.rgba),
+                    "frame {i}"
+                );
+            }
+        }
+        assert!(new < 45, "still stretches are repeated, {new} rendered");
     }
 
     #[test]

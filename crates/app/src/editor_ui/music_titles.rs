@@ -17,7 +17,7 @@ use super::Inner;
 use crate::editor_view::media_ref_for;
 use crate::format;
 use crate::song_view;
-use crate::ui::{CrossfadeView, EditorState, SongBlockView, SongItem, Strings};
+use crate::ui::{CrossfadeView, EditorState, MusicFadeView, SongBlockView, SongItem, Strings};
 
 /// Songs picked with "Add music…" are given up on after this long.
 const PENDING_SONG_TIMEOUT: Duration = Duration::from_secs(120);
@@ -78,11 +78,10 @@ impl Inner {
         self.set_music(music, Vec::new());
     }
 
-    pub(super) fn music_fades(&mut self, fade_in: f32, fade_out: f32) {
-        let secs = |s: f32| Ticks::from_seconds_f64(f64::from(s.max(0.0)));
+    pub(super) fn music_fades(&mut self, fade_in: Ticks, fade_out: Ticks) {
         let music = Music {
-            fade_in: secs(fade_in),
-            fade_out: secs(fade_out),
+            fade_in,
+            fade_out,
             ..self.project.music.clone()
         };
         if music != self.project.music {
@@ -336,8 +335,16 @@ impl Inner {
             })
             .collect();
         s.set_music_crossfades(ModelRc::new(VecModel::from(crossfades)));
-        s.set_music_fade_x(lane.fade_x);
-        s.set_music_end_x(lane.end_x);
+        let fades: Vec<MusicFadeView> = lane
+            .fades
+            .iter()
+            .map(|f| MusicFadeView {
+                x: f.x,
+                width: f.width,
+                rising: f.rising,
+            })
+            .collect();
+        s.set_music_fades(ModelRc::new(VecModel::from(fades)));
         s.set_music_show_end_x(lane.show_end_x);
         s.set_music_songs_end_x(lane.songs_end_x);
         s.set_music_selected(self.music_selected());

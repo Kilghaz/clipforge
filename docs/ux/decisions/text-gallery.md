@@ -43,8 +43,9 @@ Decisions:
     selected) is outlined as the drop target and the ghost says
     "Apply to N texts". Dropping restyles them (below).
   - Elsewhere over the strip: the ghost says "Add text"; dropping inserts
-    the block with its start at the time under the pointer (snapped to clip
-    edges like a text drag when snapping is on, else whole frames), in the
+    the block with the start and end of the clip under the pointer (v0.7).
+    Over a gap it keeps its length and starts under the pointer (snapped to
+    clip edges when snapping is on, else whole frames). It goes in the
     text lane under the pointer if free there, else the first free lane.
   - Outside the strip: nothing happens on release. Esc cancels the drag.
 - **Apply:** "Apply to N texts" (button in the gallery header, enabled with

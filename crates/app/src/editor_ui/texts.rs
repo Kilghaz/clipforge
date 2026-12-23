@@ -120,11 +120,22 @@ impl Inner {
             .unwrap_or_default();
         let item = text_view::new_text(
             &placeholder,
-            self.playhead,
+            self.new_text_time(),
             total_duration(&self.project.clips),
             &self.project.texts,
         );
+        let item = text_view::on_clip(item, None, &self.project.clips, &self.project.texts);
         self.insert_text(item, true);
+    }
+
+    /// Where a text added "at the playhead" goes: at the end of the show
+    /// (Home/End, snapping) that is the last clip.
+    pub(super) fn new_text_time(&self) -> Ticks {
+        let total = total_duration(&self.project.clips);
+        match clipforge_core::timeline::placements(&self.project.clips).last() {
+            Some(last) if self.playhead >= total => last.start,
+            _ => self.playhead,
+        }
     }
 
     /// Double-click on empty text lane space.
@@ -136,6 +147,7 @@ impl Inner {
             .map(|w| w.global::<Strings>().get_new_text().to_string())
             .unwrap_or_default();
         let item = text_view::new_text_at(&placeholder, t, &self.project.texts);
+        let item = text_view::on_clip(item, None, &self.project.clips, &self.project.texts);
         self.insert_text(item, true);
     }
 
@@ -179,6 +191,42 @@ impl Inner {
         true
     }
 
+    // ----- copying the look -------------------------------------------------
+
+    /// "Copy text style": the look of the focused selected text, else of
+    /// the first selected one.
+    pub(super) fn copy_text_style(&mut self) {
+        let Some(text) = self
+            .text_focus
+            .filter(|id| self.text_selection.contains(id))
+            .and_then(|id| self.project.text_index(id))
+            .or_else(|| self.selected_text_indices().first().copied())
+            .and_then(|i| self.project.texts.get(i))
+        else {
+            return;
+        };
+        self.copied_look = Some(text_view::TextLook::of(text));
+        if let Some(w) = self.state() {
+            w.global::<EditorState>().set_can_paste_text_style(true);
+        }
+    }
+
+    /// "Paste text style": the copied look on every selected text (one undo
+    /// step); wording, time and place stay.
+    pub(super) fn paste_text_style(&mut self) {
+        let Some(look) = &self.copied_look else {
+            return;
+        };
+        let entries = look.entries(&self.project.texts, &self.selected_text_indices());
+        if entries.is_empty() {
+            return;
+        }
+        self.end_inline_edit();
+        self.apply(Command::SetTexts { entries });
+        self.preview_dirty = true;
+        self.sync_all();
+    }
+
     // ----- context menu -----------------------------------------------------
 
     /// Right-click on the text track: remembers where (for "Add text
@@ -187,7 +235,10 @@ impl Inner {
     pub(super) fn text_lane_context(&mut self, index: i32, x: f32, lane: i32) {
         self.end_inline_edit();
         let boxes = layout(&self.project.clips, self.pps);
-        let time = editor_view::time_at_x(&self.project.clips, &boxes, x).max(Ticks::ZERO);
+        // Beside a clip, "Add text here" means that clip.
+        let time = text_view::clip_near(&self.project.clips, &boxes, x)
+            .unwrap_or_else(|| editor_view::time_at_x(&self.project.clips, &boxes, x))
+            .max(Ticks::ZERO);
         let lane = u8::try_from(lane.max(0)).unwrap_or(0);
         self.text_menu_at = (time, lane);
         let target = usize::try_from(index)
@@ -198,6 +249,8 @@ impl Inner {
             if !self.text_selection.contains(&id) {
                 self.select_text(i, false, false);
             }
+            // The menu's "Copy text style" takes this one.
+            self.text_focus = Some(id);
         }
         let moving: Vec<(usize, TextItem)> = self
             .selected_text_indices()
@@ -214,18 +267,17 @@ impl Inner {
         self.sync_all();
     }
 
-    /// Context menu "Add text here": at the right-click time, in the lane
-    /// under the pointer if it has room, else the first free lane.
+    /// Context menu "Add text here": with the clip under or beside the
+    /// right-click (its start and end), else at that time; in the lane under
+    /// the pointer if it has room, else the first free lane.
     pub(super) fn text_lane_add_here(&mut self) {
         let (time, lane) = self.text_menu_at;
         let placeholder = self
             .state()
             .map(|w| w.global::<Strings>().get_new_text().to_string())
             .unwrap_or_default();
-        let mut item = text_view::new_text_at(&placeholder, time, &self.project.texts);
-        if clipforge_core::text::lane_free(&self.project.texts, lane, item.start, item.end(), &[]) {
-            item.lane = lane;
-        }
+        let item = text_view::new_text_at(&placeholder, time, &self.project.texts);
+        let item = text_view::on_clip(item, Some(lane), &self.project.clips, &self.project.texts);
         self.insert_text(item, true);
     }
 
@@ -770,14 +822,14 @@ impl Inner {
         self.edit_texts(|t| t.style.shadow = on);
     }
 
-    pub(super) fn text_duration(&mut self, secs: f32) {
-        let d = Ticks::from_seconds_f64(f64::from(secs)).max(TextItem::MIN_DURATION);
+    pub(super) fn text_duration(&mut self, duration: Ticks) {
+        let d = duration.max(TextItem::MIN_DURATION);
         self.edit_texts(|t| t.duration = d);
     }
 
     pub(super) fn text_enter(&mut self, index: i32, secs: f32) {
         let kind = TextMotion::from_index(usize::try_from(index).unwrap_or(0));
-        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.0)));
+        let duration = super::durations::exact(secs);
         self.edit_texts(|t| {
             t.enter.kind = kind;
             t.enter.duration = duration;
@@ -786,7 +838,7 @@ impl Inner {
 
     pub(super) fn text_exit(&mut self, index: i32, secs: f32) {
         let kind = TextMotion::from_index(usize::try_from(index).unwrap_or(0));
-        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.0)));
+        let duration = super::durations::exact(secs);
         self.edit_texts(|t| {
             t.exit.kind = kind;
             t.exit.duration = duration;
@@ -816,14 +868,12 @@ impl Inner {
         self.preview_dirty = true;
     }
 
-    /// The animation length sliders: every text keeps its own animation.
-    pub(super) fn text_enter_duration(&mut self, secs: f32) {
-        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.0)));
+    /// The animation duration fields: every text keeps its own animation.
+    pub(super) fn text_enter_duration(&mut self, duration: Ticks) {
         self.edit_texts(|t| t.enter.duration = duration);
     }
 
-    pub(super) fn text_exit_duration(&mut self, secs: f32) {
-        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.0)));
+    pub(super) fn text_exit_duration(&mut self, duration: Ticks) {
         self.edit_texts(|t| t.exit.duration = duration);
     }
 
@@ -1037,5 +1087,135 @@ mod tests {
             })
             .collect();
         assert_eq!(parsed, TEXT_COLORS.to_vec());
+    }
+
+    fn s(n: i64) -> Ticks {
+        Ticks::from_seconds(n)
+    }
+
+    /// Photos of 4, 6 and 5 s, back to back.
+    fn photos(i: &mut Inner) {
+        use clipforge_core::project::{MediaRef, RefKind};
+        use clipforge_core::{Clip, MediaId};
+        let mut entries = Vec::new();
+        let mut media = Vec::new();
+        for (k, secs) in [4, 6, 5].into_iter().enumerate() {
+            let id = MediaId::new();
+            media.push(MediaRef::new(id, RefKind::Photo, "/p"));
+            entries.push((k, Clip::photo(id, s(secs))));
+        }
+        i.apply(Command::InsertClips { entries, media });
+    }
+
+    #[test]
+    fn a_new_text_starts_and_ends_with_the_clip_it_is_put_on() {
+        let env = crate::test_support::env();
+        let c = env.editor();
+        let mut i = c.inner.borrow_mut();
+        photos(&mut i);
+        let span = |i: &Inner| {
+            let t = i.project.texts.last().unwrap();
+            (t.start, t.end(), t.lane)
+        };
+        i.playhead = s(7);
+        i.add_text();
+        assert_eq!(span(&i), (s(4), s(10), 0), "Cmd/Ctrl+T");
+        assert_eq!(i.playhead, s(7), "the playhead stays");
+        #[allow(clippy::cast_precision_loss)]
+        let x = i.pps * 12.0;
+        i.text_lane_double_clicked(x);
+        assert_eq!(span(&i), (s(10), s(15), 0), "double-click");
+        i.text_menu_at = (s(5), 1);
+        i.text_lane_add_here();
+        assert_eq!(span(&i), (s(4), s(10), 1), "Add text here");
+        // Past the last clip: beside it that clip is meant, further off
+        // the text keeps its own length.
+        #[allow(clippy::cast_precision_loss)]
+        let end = i.pps * 15.0;
+        i.text_lane_context(-1, end + 20.0, 0);
+        i.text_lane_add_here();
+        assert_eq!((span(&i).0, span(&i).1), (s(10), s(15)), "beside a clip");
+        i.undo();
+        i.text_lane_context(-1, end + 200.0, 0);
+        i.text_lane_add_here();
+        assert_eq!((span(&i).0, span(&i).1), (s(15), s(19)), "no clip near");
+        i.undo();
+        i.playhead = s(1);
+        i.gallery_activate(0);
+        assert_eq!(span(&i), (s(0), s(4), 0), "a gallery block");
+        // The end of the show, reached by snapping, is the last clip's.
+        i.snapping = true;
+        let end = i.pps * 15.0 - 5.0;
+        i.scrub(end, false);
+        assert_eq!(i.playhead, s(15));
+        assert!(i.shown_time() < s(15), "the last frame, not black");
+        i.add_text();
+        let t = i.project.texts.last().unwrap();
+        assert_eq!((t.start, t.end()), (s(10), s(15)), "at the end");
+    }
+
+    #[test]
+    fn a_text_style_is_copied_onto_the_selected_texts() {
+        let env = crate::test_support::env();
+        let c = env.editor();
+        let mut i = c.inner.borrow_mut();
+        let mut styled = TextItem::new("A", s(0), s(2));
+        styled.style.points = 120;
+        styled.style.italic = true;
+        styled.enter.kind = TextMotion::Pop;
+        let mut b = TextItem::new("B", s(3), s(2));
+        b.y = 8_000;
+        let d = TextItem::new("C", s(6), s(2));
+        let ids = [styled.id, b.id, d.id];
+        i.apply(Command::InsertTexts {
+            entries: vec![(0, styled.clone()), (1, b.clone()), (2, d.clone())],
+        });
+        i.text_selection = vec![ids[1]];
+        i.paste_text_style();
+        assert_eq!(i.project.texts[1].style, b.style, "nothing copied yet");
+        i.text_selection = vec![ids[0]];
+        i.copy_text_style();
+        i.text_selection = vec![ids[1], ids[2]];
+        i.paste_text_style();
+        for (k, before) in [(1, &b), (2, &d)] {
+            let t = &i.project.texts[k];
+            assert_eq!(t.style, styled.style);
+            assert_eq!((t.enter, t.exit), (styled.enter, styled.exit));
+            assert_eq!(
+                (&t.text, t.start, t.y),
+                (&before.text, before.start, before.y)
+            );
+        }
+        i.undo();
+        assert_eq!(i.project.texts[1].style, b.style, "one undo step");
+        assert_eq!(i.project.texts[2].style, d.style);
+        // The context menu copies the text it was opened on.
+        i.text_selection = vec![ids[0], ids[1]];
+        i.text_focus = Some(ids[1]);
+        i.text_lane_context(0, 0.0, 0);
+        i.copy_text_style();
+        i.text_selection = vec![ids[2]];
+        i.paste_text_style();
+        assert_eq!(i.project.texts[2].style, styled.style);
+    }
+
+    #[test]
+    fn the_playhead_snaps_to_clip_edges() {
+        let env = crate::test_support::env();
+        let c = env.editor();
+        let mut i = c.inner.borrow_mut();
+        photos(&mut i);
+        i.snapping = true;
+        let near = i.pps * 4.0 + 5.0;
+        i.scrub(near, false);
+        assert_eq!(i.playhead, s(4), "5 px from the edge");
+        i.scrub(near, true);
+        assert!(i.playhead > s(4), "Cmd/Ctrl: exactly there");
+        let far = i.pps * 4.0 + 12.0;
+        i.scrub(far, false);
+        assert!(i.playhead > s(4), "too far to snap");
+        i.snapping = false;
+        i.scrub(near, false);
+        assert!(i.playhead > s(4), "snapping off");
     }
 }

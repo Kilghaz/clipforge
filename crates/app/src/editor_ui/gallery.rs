@@ -300,10 +300,11 @@ impl Inner {
         let item = tg::text_at_playhead(
             &p,
             &wording,
-            self.playhead,
+            self.new_text_time(),
             total_duration(&self.project.clips),
             &self.project.texts,
         );
+        let item = text_view::on_clip(item, None, &self.project.clips, &self.project.texts);
         self.insert_text(item, false);
     }
 
@@ -368,8 +369,16 @@ impl Inner {
             time,
         );
         Some(match drop {
-            GalleryDrop::Insert { start, lane } => {
-                // The block's edges snap to clip edges like a text drag.
+            GalleryDrop::Insert { start, lane, .. } => {
+                // On a clip the text takes the clip's start and end.
+                if let Some(p) = text_view::clip_at(&self.project.clips, start) {
+                    return Some(GalleryDrop::Insert {
+                        start: p.start,
+                        lane,
+                        on_clip: true,
+                    });
+                }
+                // Elsewhere the block's edges snap to clip edges like a text drag.
                 let p = self.gallery.presets.get(slot)?;
                 let probe = p.text("", Ticks::ZERO);
                 let snapped = text_view::snap_lane_dt(
@@ -384,6 +393,7 @@ impl Inner {
                 GalleryDrop::Insert {
                     start: snapped.dt.max(Ticks::ZERO),
                     lane,
+                    on_clip: false,
                 }
             }
             other => other,
@@ -459,12 +469,19 @@ impl Inner {
         self.gallery_end_drag();
         match drop {
             Some(GalleryDrop::Restyle(targets)) => self.gallery_restyle(index, &targets),
-            Some(GalleryDrop::Insert { start, lane }) => {
+            Some(GalleryDrop::Insert {
+                start,
+                lane,
+                on_clip,
+            }) => {
                 let Some(p) = self.gallery.presets.get(press.index).cloned() else {
                     return;
                 };
                 let wording = self.gallery_wording(press.index);
-                let item = tg::dropped_text(&p, &wording, start, lane, &self.project.texts);
+                let mut item = tg::dropped_text(&p, &wording, start, lane, &self.project.texts);
+                if on_clip {
+                    item = text_view::on_clip(item, lane, &self.project.clips, &self.project.texts);
+                }
                 self.insert_text(item, false);
             }
             None => {}

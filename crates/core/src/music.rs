@@ -105,11 +105,11 @@ pub struct Music {
     /// Gain in percent (100 = unchanged, 0–200).
     #[serde(default = "default_volume")]
     pub volume_percent: u16,
-    /// Fade in from the start of the first song.
+    /// Fade in at the start of every song that does not crossfade in.
     #[serde(default)]
     pub fade_in: Ticks,
-    /// Fade out before the music ends (the end of the show, or of the last
-    /// song when it ends earlier and the music does not loop).
+    /// Fade out before the end of every song that does not crossfade out,
+    /// and before the end of the show.
     #[serde(default = "default_fade_out")]
     pub fade_out: Ticks,
     /// Repeat the songs from the end of the last one while the show lasts.
@@ -178,6 +178,52 @@ pub struct Crossfade {
     pub rising: bool,
 }
 
+/// The fades at the outer ends of a song: `None` where it crossfades with
+/// another song (or the fade is off). A split song's pieces share the fades
+/// of the whole.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct EdgeFades {
+    /// Silent at the first time, full level at the second.
+    pub fade_in: Option<(Ticks, Ticks)>,
+    /// Full level at the first time, silent at the second.
+    pub fade_out: Option<(Ticks, Ticks)>,
+}
+
+impl EdgeFades {
+    /// The fades of a stretch of music playing `start..end`. Fades that do
+    /// not fit share the stretch in proportion to their lengths.
+    fn new(music: &Music, start: Ticks, end: Ticks, crossfades: &[Crossfade]) -> EdgeFades {
+        let length = (end - start).max(Ticks::ZERO);
+        let wanted = |on: bool, d: Ticks| if on { d.max(Ticks::ZERO) } else { Ticks::ZERO };
+        let mut fade_in = wanted(
+            !crossfades.iter().any(|f| f.rising && f.start == start),
+            music.fade_in,
+        );
+        let mut fade_out = wanted(
+            !crossfades.iter().any(|f| !f.rising && f.end == end),
+            music.fade_out,
+        );
+        let both = fade_in.saturating_add(fade_out);
+        if both > length {
+            let share = fade_in.as_seconds_f64() / both.as_seconds_f64();
+            fade_in = Ticks::from_seconds_f64(length.as_seconds_f64() * share).min(length);
+            fade_out = length - fade_in;
+        }
+        EdgeFades {
+            fade_in: (fade_in > Ticks::ZERO).then_some((start, start + fade_in)),
+            fade_out: (fade_out > Ticks::ZERO).then_some((end - fade_out, end)),
+        }
+    }
+
+    fn shifted(self, by: Ticks) -> EdgeFades {
+        let shift = |f: Option<(Ticks, Ticks)>| f.map(|(a, b)| (a + by, b + by));
+        EdgeFades {
+            fade_in: shift(self.fade_in),
+            fade_out: shift(self.fade_out),
+        }
+    }
+}
+
 /// Where one song plays on the timeline.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SongSpan {
@@ -195,6 +241,11 @@ pub struct SongSpan {
     /// Crossfades with overlapping songs. Outside a ramp the song plays at
     /// full level.
     pub fades: Vec<Crossfade>,
+    /// Fade in and out at the outer ends of the song.
+    pub edges: EdgeFades,
+    /// The unbroken stretch this span is part of (a split song counts as
+    /// one), before the end of the show cuts it.
+    run: (Ticks, Ticks),
 }
 
 impl SongSpan {
@@ -218,6 +269,29 @@ impl SongSpan {
             g *= if f.rising { u.sin() } else { u.cos() };
         }
         g as f32
+    }
+
+    /// Whether the song always plays at full level (no fade of any kind).
+    #[must_use]
+    pub fn is_level(&self) -> bool {
+        self.fades.is_empty() && self.edges == EdgeFades::default()
+    }
+
+    /// The song's own level at timeline time `t` (seconds): its crossfades
+    /// times the linear fades at its outer ends.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn level_at(&self, t: f64) -> f32 {
+        let mut g = 1.0f64;
+        if let Some((s, e)) = self.edges.fade_in {
+            let (s, e) = (s.as_seconds_f64(), e.as_seconds_f64());
+            g *= ((t - s) / (e - s)).clamp(0.0, 1.0);
+        }
+        if let Some((s, e)) = self.edges.fade_out {
+            let (s, e) = (s.as_seconds_f64(), e.as_seconds_f64());
+            g *= ((e - t) / (e - s)).clamp(0.0, 1.0);
+        }
+        g as f32 * self.crossfade_at(t)
     }
 }
 
@@ -342,8 +416,12 @@ struct Run {
     fades: Vec<Crossfade>,
 }
 
-/// Crossfade ramps of every placed song (same order as `placed`).
-fn crossfades(music: &Music, placed: &[(usize, Ticks, Ticks)]) -> Vec<Vec<Crossfade>> {
+/// The run (start, end) of every placed song and its crossfade ramps (same
+/// order as `placed`).
+fn crossfades(
+    music: &Music,
+    placed: &[(usize, Ticks, Ticks)],
+) -> Vec<((Ticks, Ticks), Vec<Crossfade>)> {
     let mut runs: Vec<Run> = Vec::new();
     for (k, &(i, start, len)) in placed.iter().enumerate() {
         let song = &music.songs[i];
@@ -390,10 +468,10 @@ fn crossfades(music: &Music, placed: &[(usize, Ticks, Ticks)]) -> Vec<Vec<Crossf
             }
         }
     }
-    let mut out = vec![Vec::new(); placed.len()];
+    let mut out = vec![((Ticks::ZERO, Ticks::ZERO), Vec::new()); placed.len()];
     for run in runs {
         for k in run.members {
-            out[k].clone_from(&run.fades);
+            out[k] = ((run.start, run.end), run.fades.clone());
         }
     }
     out
@@ -409,14 +487,16 @@ pub fn placed_spans(project: &Project, music: &Music) -> Vec<SongSpan> {
     placed
         .iter()
         .zip(fades)
-        .map(|(&(i, start, length), fades)| SongSpan {
+        .map(|(&(i, start, length), (run, fades))| SongSpan {
             song: i,
             media: music.songs[i].media,
             start,
             source_start: music.songs[i].source_in,
             length,
             pass: 0,
+            edges: EdgeFades::new(music, run.0, run.1, &fades),
             fades,
+            run,
         })
         .collect()
 }
@@ -459,10 +539,18 @@ pub fn song_spans_of(project: &Project, music: &Music, show_end: Ticks) -> Vec<S
             if start >= show_end {
                 continue;
             }
+            // The end of the show cuts the song: it fades out there.
+            let edges = if s.run.1 + offset > show_end {
+                EdgeFades::new(music, s.run.0, show_end - offset, &s.fades)
+            } else {
+                s.edges
+            };
             out.push(SongSpan {
                 start,
                 length: s.length.min(show_end - start),
                 pass,
+                edges: edges.shifted(offset),
+                run: (s.run.0 + offset, s.run.1 + offset),
                 fades: s
                     .fades
                     .iter()
@@ -810,15 +898,12 @@ fn clamp_trims(project: &mut Project) {
     }
 }
 
-/// Music level over time: volume, fades and ducking. Built once per mix;
-/// `gain_at` is cheap enough to call every few samples. Crossfades between
-/// songs are per song ([`SongSpan::crossfade_at`]) and multiply this.
+/// Music level over time: volume and ducking. Built once per mix; `gain_at`
+/// is cheap enough to call every few samples. Fades and crossfades are per
+/// song ([`SongSpan::level_at`]) and multiply this.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MusicEnvelope {
     volume: f32,
-    /// Seconds.
-    fade_in: f64,
-    fade_out: f64,
     /// When the music starts and stops (seconds).
     music_start: f64,
     music_end: f64,
@@ -842,8 +927,6 @@ impl MusicEnvelope {
         };
         MusicEnvelope {
             volume: music.gain(),
-            fade_in: music.fade_in.max(Ticks::ZERO).as_seconds_f64(),
-            fade_out: music.fade_out.max(Ticks::ZERO).as_seconds_f64(),
             music_start: music_start.as_seconds_f64(),
             music_end: music_end.as_seconds_f64(),
             ducked,
@@ -851,7 +934,7 @@ impl MusicEnvelope {
         }
     }
 
-    /// Linear gain at timeline time `t` (seconds), crossfades aside.
+    /// Linear gain at timeline time `t` (seconds), the songs' own fades aside.
     #[must_use]
     #[allow(clippy::cast_possible_truncation)]
     pub fn gain_at(&self, t: f64) -> f32 {
@@ -859,14 +942,6 @@ impl MusicEnvelope {
             return 0.0;
         }
         let mut g = f64::from(self.volume);
-        let since = t - self.music_start;
-        if self.fade_in > 0.0 && since < self.fade_in {
-            g *= since / self.fade_in;
-        }
-        let left = self.music_end - t;
-        if self.fade_out > 0.0 && left < self.fade_out {
-            g *= left / self.fade_out;
-        }
         g *= self.duck_factor(t);
         g as f32
     }
@@ -1047,28 +1122,101 @@ mod tests {
         assert_eq!(spans.len(), 3);
     }
 
+    /// Level of the music at `t` seconds of a show of `secs` seconds: every
+    /// song that plays then, times the envelope.
+    fn level(p: &Project, secs: i64, t: f64) -> f32 {
+        let end = Ticks::from_seconds(secs);
+        let songs: f32 = song_spans(p, end)
+            .iter()
+            .filter(|s| t >= s.start.as_seconds_f64() && t < s.end().as_seconds_f64())
+            .map(|s| s.level_at(t))
+            .sum();
+        songs * MusicEnvelope::new(p, end).gain_at(t)
+    }
+
     #[test]
-    fn envelope_fades_in_and_out_at_the_music_ends() {
+    fn music_fades_in_and_out_at_the_ends_of_the_show() {
         let mut p = show(5, &[60]); // music plays 0..20 s
         p.music.fade_in = Ticks::from_seconds(2);
         p.music.fade_out = Ticks::from_seconds(4);
         p.music.volume_percent = 50;
+        for (t, want) in [(0.0, 0.0), (1.0, 0.25), (10.0, 0.5), (18.0, 0.25)] {
+            assert!((level(&p, 20, t) - want).abs() < 1e-6, "{t} s");
+        }
         let env = MusicEnvelope::new(&p, Ticks::from_seconds(20));
-        assert!(env.gain_at(0.0).abs() < 1e-6);
-        assert!((env.gain_at(1.0) - 0.25).abs() < 1e-6);
-        assert!((env.gain_at(10.0) - 0.5).abs() < 1e-6);
-        assert!((env.gain_at(18.0) - 0.25).abs() < 1e-6);
         assert!(env.gain_at(20.0).abs() < 1e-6);
         assert!(env.gain_at(-1.0).abs() < 1e-6);
-        // A playlist shorter than the show, not looped, fades at its own end.
+    }
+
+    #[test]
+    fn every_song_fades_in_and_out_at_its_own_ends() {
+        // 0..10 s, a gap, 15..25 s, touching 25..35 s; the show lasts 40 s.
+        let mut p = show(10, &[10, 10, 10]);
+        place(&mut p, 1, 15, 0, None);
+        place(&mut p, 2, 25, 0, None);
+        p.music.looped = false;
+        p.music.fade_in = Ticks::from_seconds(2);
+        p.music.fade_out = Ticks::from_seconds(4);
+        for start in [0.0, 15.0, 25.0] {
+            for (t, want) in [(0.0, 0.0), (1.0, 0.5), (3.0, 1.0), (8.0, 0.5), (9.0, 0.25)] {
+                let got = level(&p, 40, start + t);
+                assert!((got - want).abs() < 1e-6, "{} s: {got}", start + t);
+            }
+        }
+        // Repeats of a looped arrangement fade like the songs themselves.
+        let mut p = show(5, &[10]);
+        p.music.fade_out = Ticks::from_seconds(4);
+        assert!((level(&p, 20, 8.0) - 0.5).abs() < 1e-6);
+        assert!((level(&p, 20, 18.0) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_crossfade_replaces_the_fades_where_songs_overlap() {
+        let mut p = show(5, &[10, 10]);
+        place(&mut p, 1, 8, 0, None); // 0..10 and 8..18 s
+        p.music.looped = false;
+        p.music.fade_in = Ticks::from_seconds(2);
+        p.music.fade_out = Ticks::from_seconds(4);
+        let spans = song_spans(&p, Ticks::from_seconds(20));
+        let s = Ticks::from_seconds;
+        assert_eq!(spans[0].edges.fade_in, Some((s(0), s(2))));
+        assert_eq!(spans[0].edges.fade_out, None);
+        assert_eq!(spans[1].edges.fade_in, None);
+        assert_eq!(spans[1].edges.fade_out, Some((s(14), s(18))));
+        // The show ends inside the crossfade: both songs fade out there.
+        let spans = song_spans(&p, s(9));
+        for span in &spans {
+            let end = span.edges.fade_out.map(|(_, e)| e);
+            assert_eq!(end, Some(s(9)));
+        }
+    }
+
+    #[test]
+    fn a_split_song_fades_only_at_its_outer_ends() {
         let mut p = show(5, &[10]);
         p.music.looped = false;
-        let env = MusicEnvelope::new(&p, Ticks::from_seconds(20));
-        assert!(
-            (env.gain_at(8.5) - 0.5).abs() < 1e-6,
-            "3 s fade out from 7 s"
-        );
-        assert!(env.gain_at(12.0).abs() < 1e-6);
+        p.music.fade_in = Ticks::from_seconds(2);
+        let id = p.music.songs[0].id;
+        let whole: Vec<f32> = (0..20).map(|k| level(&p, 20, f64::from(k) * 0.5)).collect();
+        // Cut inside the fade-out and in the middle.
+        for at in [5, 8] {
+            let mut q = p.clone();
+            q.music = split_songs(&q, &q.music, &[id], Ticks::from_seconds(at)).unwrap();
+            assert_eq!(q.music.songs.len(), 2);
+            let split: Vec<f32> = (0..20).map(|k| level(&q, 20, f64::from(k) * 0.5)).collect();
+            assert_eq!(whole, split, "cut at {at} s");
+        }
+    }
+
+    #[test]
+    fn fades_longer_than_the_song_share_it() {
+        let mut p = show(5, &[3]);
+        p.music.looped = false;
+        p.music.fade_in = Ticks::from_seconds(4);
+        p.music.fade_out = Ticks::from_seconds(8);
+        assert!((level(&p, 20, 0.5) - 0.5).abs() < 1e-6);
+        assert!((level(&p, 20, 1.0) - 1.0).abs() < 1e-6);
+        assert!((level(&p, 20, 2.0) - 0.5).abs() < 1e-6);
     }
 
     #[test]
@@ -1178,10 +1326,9 @@ mod tests {
         let mut p = show(5, &[10]);
         place(&mut p, 0, 4, 0, None);
         p.music.fade_in = Ticks::from_seconds(2);
-        let env = MusicEnvelope::new(&p, Ticks::from_seconds(20));
-        assert!(env.gain_at(4.0).abs() < 1e-6);
-        assert!((env.gain_at(5.0) - 0.5).abs() < 1e-6);
-        assert!((env.gain_at(7.0) - 1.0).abs() < 1e-6);
+        assert!(level(&p, 20, 4.0).abs() < 1e-6);
+        assert!((level(&p, 20, 5.0) - 0.5).abs() < 1e-6);
+        assert!((level(&p, 20, 7.0) - 1.0).abs() < 1e-6);
     }
 
     #[test]

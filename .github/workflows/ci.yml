@@ -43,7 +43,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest]
+        # Windows only until 1.0 (ADR-0028); the macOS steps below stay for
+        # the day macos-latest comes back.
+        os: [windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -76,6 +78,18 @@ jobs:
         run: ffprobe -version
       - name: Format
         run: cargo fmt --all --check
+      # Before the slow steps, and retried: it downloads the advisory database,
+      # and one failed download cost a two-hour macOS run (PR #45). A real
+      # finding fails every attempt.
+      - name: Licences and advisories
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if cargo deny check; then exit 0; fi
+            echo "cargo deny check failed (attempt $attempt of 3)"
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
+          done
+          exit 1
       # Pinned SHA-256, never committed; cached by the pin so CI downloads it once.
       - name: Cache the retouch model
         uses: actions/cache@v4
@@ -101,8 +115,6 @@ jobs:
           cargo run --quiet --profile ci -p xtask -- check-deps
           cargo run --quiet --profile ci -p xtask -- fixtures --verify
           cargo run --quiet --profile ci -p xtask -- fluent-icons --verify
-      - name: Licences and advisories
-        run: cargo deny check
       - name: Third-party licence report
         run: cargo about generate about.hbs -o target/THIRD_PARTY_LICENSES.html
       - uses: actions/upload-artifact@v4
@@ -158,8 +170,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            formats: app,dmg
+          # ADR-0028: `- os: macos-latest` with `formats: app,dmg` until then.
           - os: windows-latest
             formats: nsis
     steps:
@@ -258,10 +269,6 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
-          name: clipforge-macos-15
-          path: artifacts/macos
-      - uses: actions/download-artifact@v4
-        with:
           name: clipforge-windows-latest
           path: artifacts/windows
       - uses: actions/download-artifact@v4
@@ -282,13 +289,12 @@ jobs:
             echo "::error::Tag $TAG already exists."
             exit 1
           fi
-      # D2: the four assets of a release.
+      # D2: the assets of a release (Windows only, ADR-0028).
       - name: Collect the assets and checksums
         run: |
           mkdir release
-          cp "$(find artifacts/macos -name '*.dmg' | head -n1)" release/
           cp "$(find artifacts/windows -name '*.exe' | head -n1)" release/
-          cp "$(find artifacts/macos -name THIRD_PARTY_LICENSES.html | head -n1)" release/
+          cp "$(find artifacts/windows -name THIRD_PARTY_LICENSES.html | head -n1)" release/
           cd release
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
@@ -311,7 +317,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest]
+        os: [windows-latest]
         key: [check, package]
     steps:
       - uses: actions/checkout@v4

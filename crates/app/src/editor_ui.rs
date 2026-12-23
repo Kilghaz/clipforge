@@ -33,6 +33,7 @@ use crate::ui::{EditorState, ExportState, ExportWindow, MainWindow, TimelineClip
 
 mod cell_menu;
 mod collage;
+mod durations;
 mod export;
 mod files;
 mod framing;
@@ -180,6 +181,10 @@ struct Inner {
     /// another project too).
     clipboard: Vec<clipforge_core::Clip>,
     clipboard_media: Vec<clipforge_core::MediaRef>,
+    /// "Copy text style": the look for "Paste text style".
+    copied_look: Option<crate::text_view::TextLook>,
+    /// Typed into a duration field, not applied yet.
+    pending_duration: Option<durations::PendingDuration>,
     /// The collage the inspector shows (a new one drops a picked cell).
     collage_shown: Option<clipforge_core::ClipId>,
     /// Library hook preparing the picture menu for a picture.
@@ -354,6 +359,8 @@ impl EditorController {
             menu_cell: None,
             clipboard: Vec::new(),
             clipboard_media: Vec::new(),
+            copied_look: None,
+            pending_duration: None,
             trim: None,
             export: None,
             last_export: None,
@@ -398,18 +405,22 @@ impl EditorController {
             ($setter:ident, |$i:ident $(, $arg:ident)*| $body:expr) => {{
                 let inner = Rc::clone(&inner);
                 state.$setter(move |$($arg),*| {
-                    #[allow(unused_mut)]
                     let mut $i = inner.borrow_mut();
+                    // A duration typed but not applied yet belongs to what
+                    // is selected now: apply it before anything else.
+                    $i.duration_finish();
                     $body
                 });
             }};
         }
+        durations::wire(&inner, &state);
         on!(on_clip_pressed, |i, idx, shift, toggle| i
             .clip_pressed(idx, shift, toggle));
         on!(on_clip_dragged, |i, x, reorder| i.clip_dragged(x, reorder));
         on!(on_clip_released, |i, x, reorder| i
             .clip_released(x, reorder));
-        on!(on_scrub, |i, x| i.scrub(x));
+        on!(on_scrub, |i, x, invert| i.scrub(x, invert));
+        on!(on_seek, |i, x| i.seek(x));
         on!(on_toggle_play, |i| i.toggle_play());
         on!(on_zoom_changed, |i, pps| {
             i.pps = pps;
@@ -426,10 +437,7 @@ impl EditorController {
         on!(on_duplicate_selected, |i| i.duplicate_selected());
         on!(on_undo, |i| i.undo());
         on!(on_redo, |i| i.redo());
-        on!(on_duration_changed, |i, secs| i.set_duration(secs));
         on!(on_fit_changed, |i, idx| i.set_fit(idx));
-        on!(on_transition_duration_changed, |i, secs| i
-            .set_transition_duration(secs));
         on!(on_transition_changed, |i, idx, secs| i
             .set_transition(idx, secs));
         on!(on_rotate_selected, |i| i.rotate_selected());
@@ -535,7 +543,8 @@ impl EditorController {
             let inner = Rc::clone(&inner);
             state.on_save_project_as(move || {
                 let (name, window) = {
-                    let i = inner.borrow();
+                    let mut i = inner.borrow_mut();
+                    i.duration_finish();
                     (i.copy_file_name(), i.window.clone())
                 };
                 let dialog = rfd::FileDialog::new().set_file_name(name);
@@ -679,6 +688,8 @@ impl EditorController {
             i.copy_clips();
         });
         on!(on_paste_clips, |i| i.paste_clips());
+        on!(on_copy_text_style, |i| i.copy_text_style());
+        on!(on_paste_text_style, |i| i.paste_text_style());
         on!(on_sort_clips_by_date, |i| {
             let indices = i.targets();
             if let Some(cmd) = editor_view::sort_by_date(&i.project, &indices) {
@@ -732,14 +743,9 @@ impl EditorController {
         on!(on_text_box_changed, |i, on| i.text_box(on));
         on!(on_text_box_color_changed, |i, idx| i.text_box_color(idx));
         on!(on_text_shadow_changed, |i, on| i.text_shadow(on));
-        on!(on_text_duration_changed, |i, v| i.text_duration(v));
         on!(on_text_enter_changed, |i, idx, secs| i
             .text_enter(idx, secs));
         on!(on_text_exit_changed, |i, idx, secs| i.text_exit(idx, secs));
-        on!(on_text_enter_duration_changed, |i, secs| i
-            .text_enter_duration(secs));
-        on!(on_text_exit_duration_changed, |i, secs| i
-            .text_exit_duration(secs));
         on!(on_title_background_changed, |i, idx| i
             .title_background_changed(idx));
         on!(on_add_opening_title, |i| i.add_title(false));
@@ -770,8 +776,6 @@ impl EditorController {
         on!(on_song_context, |i, idx| i.song_context(idx));
         on!(on_split_songs, |i| i.split_songs_at_playhead());
         on!(on_music_volume_changed, |i, v| i.music_volume(v));
-        on!(on_music_fades_changed, |i, fade_in, fade_out| i
-            .music_fades(fade_in, fade_out));
         on!(on_music_loop_changed, |i, on| i.music_loop(on));
         on!(on_music_duck_changed, |i, on| i.music_duck(on));
         on!(on_fit_to_music, |i| i.fit_to_music());
@@ -1056,8 +1060,10 @@ impl Inner {
         // Text commands also close the lanes they leave empty, in the same
         // undo step (the one place for this: undo and redo replay inverses).
         let command = crate::text_view::compact_after(&self.project, command);
+        let music = self.project.music.clone();
         match self.history.apply(&mut self.project, command) {
             Ok(()) => {
+                self.music_changed_from(&music);
                 self.selection.retain_existing(&self.project.clips);
                 self.retain_text_selection();
                 self.retain_song_selection();
@@ -1065,6 +1071,14 @@ impl Inner {
                 self.sync_all();
             }
             Err(e) => warn!(error = %e, "command rejected"),
+        }
+    }
+
+    /// Playback mixes a copy of the project: changed music (fades, volume,
+    /// moved songs) starts it again at the playhead, so it is heard at once.
+    fn music_changed_from(&self, before: &clipforge_core::Music) {
+        if self.playing && self.project.music != *before {
+            self.preview.player.play_audio(&self.project, self.playhead);
         }
     }
 
@@ -1582,7 +1596,9 @@ impl Inner {
 
     fn undo(&mut self) {
         let before = self.project.media.clone();
+        let music = self.project.music.clone();
         if self.history.undo(&mut self.project).is_some() {
+            self.music_changed_from(&music);
             self.write_fixes_back(&before);
             self.follow_library_paths_after(&before);
             self.selection.retain_existing(&self.project.clips);
@@ -1596,7 +1612,9 @@ impl Inner {
 
     fn redo(&mut self) {
         let before = self.project.media.clone();
+        let music = self.project.music.clone();
         if self.history.redo(&mut self.project).is_some() {
+            self.music_changed_from(&music);
             self.write_fixes_back(&before);
             self.follow_library_paths_after(&before);
             self.selection.retain_existing(&self.project.clips);
@@ -1648,16 +1666,18 @@ impl Inner {
         self.preview_dirty = true;
     }
 
-    fn set_duration(&mut self, secs: f32) {
+    fn set_duration(&mut self, duration: Ticks) {
         let indices: Vec<usize> = self
             .targets()
             .into_iter()
-            .filter(|&i| self.project.clips[i].is_still())
+            .filter(|&i| {
+                let clip = &self.project.clips[i];
+                clip.is_still() && clip.duration() != duration
+            })
             .collect();
         if indices.is_empty() {
             return;
         }
-        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.1)));
         self.apply(Command::SetPhotoDuration { indices, duration });
         self.preview_dirty = true;
     }
@@ -1676,7 +1696,7 @@ impl Inner {
         let kind = TransitionKind::from_index(usize::try_from(idx).unwrap_or(0));
         let transition = Transition {
             kind,
-            duration: Ticks::from_seconds_f64(f64::from(secs.max(0.1))),
+            duration: durations::exact(secs.max(0.1)),
         };
         let indices = self.targets();
         if indices.is_empty() {
@@ -1689,9 +1709,8 @@ impl Inner {
         self.preview_dirty = true;
     }
 
-    /// The transition length slider: every target keeps its own kind.
-    fn set_transition_duration(&mut self, secs: f32) {
-        let duration = Ticks::from_seconds_f64(f64::from(secs.max(0.1)));
+    /// The transition duration field: every target keeps its own kind.
+    fn set_transition_duration(&mut self, duration: Ticks) {
         let entries =
             editor_view::transition_durations(&self.project.clips, &self.targets(), duration);
         if entries.is_empty() {
@@ -1833,15 +1852,37 @@ impl Inner {
 
     // ----- transport --------------------------------------------------------
 
-    fn scrub(&mut self, x: f32) {
+    /// A press or drag on the ruler or empty strip space: the playhead goes
+    /// there, onto a clip edge close by when snapping is on.
+    fn scrub(&mut self, x: f32, invert_snap: bool) {
+        let boxes = layout(&self.project.clips, self.pps);
+        let raw = editor_view::time_at_x(&self.project.clips, &boxes, x);
+        let edge = crate::text_view::snap_dt(
+            &[Ticks::ZERO],
+            raw,
+            &crate::text_view::clip_edges(&self.project.clips),
+            self.pps,
+            self.project.settings.frame_rate,
+            self.snapping != invert_snap,
+        )
+        .edge;
+        self.move_playhead(edge.unwrap_or(raw));
+    }
+
+    /// Playhead to strip x exactly (Home, End).
+    fn seek(&mut self, x: f32) {
+        let boxes = layout(&self.project.clips, self.pps);
+        self.move_playhead(editor_view::time_at_x(&self.project.clips, &boxes, x));
+    }
+
+    fn move_playhead(&mut self, t: Ticks) {
         if self.music_selected() || !self.text_selection.is_empty() {
             // A click on empty strip space leaves the music and the texts.
             self.leave_music();
             self.leave_texts();
             self.sync_all();
         }
-        let boxes = layout(&self.project.clips, self.pps);
-        self.playhead = editor_view::time_at_x(&self.project.clips, &boxes, x);
+        self.playhead = t;
         self.set_playing(false);
         self.preview_dirty = true;
         self.sync_transport();
@@ -1935,13 +1976,24 @@ impl Inner {
 
     // ----- preview ----------------------------------------------------------
 
+    /// The time the monitor shows: at the very end of the show, where no
+    /// clip plays any more, the last frame.
+    fn shown_time(&self) -> Ticks {
+        let total = total_duration(&self.project.clips);
+        if self.playhead < total {
+            return self.playhead;
+        }
+        let frame = self.project.settings.frame_rate.frame_duration();
+        (total - frame).max(Ticks::ZERO)
+    }
+
     /// Hands the current playhead to the worker thread. The finished frame
     /// is picked up in `tick`.
     fn render_preview(&mut self) {
         self.preview_dirty = false;
         self.last_preview = Instant::now();
         self.worker
-            .request(Arc::clone(&self.snapshot), self.playhead);
+            .request(Arc::clone(&self.snapshot), self.shown_time());
         if !self.playing {
             self.prefetch_neighbours();
         }

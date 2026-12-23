@@ -52,8 +52,10 @@ first, so they edit text in a text field and clips on the timeline.
 | Shift+Cmd/Ctrl+Z, Ctrl+Y | Redo (also while the library has the focus) | M2 |
 | Esc | Clear the selection; cancel a trim or drag in progress | M3 |
 | T (clips selected) | Focus the transition picker in the inspector, opening its section (↑ ↓ to choose, Return to apply) | M4 |
-| S | Snapping on / off: texts snap to photo and video edges on the timeline (also the toolbar button and View > Snapping) | v0.2 |
-| Cmd/Ctrl+T | Add a text at the playhead (selected; typing replaces the placeholder) | M5 |
+| S | Snapping on / off: texts, songs and the playhead snap to photo and video edges on the timeline (also the toolbar button and View > Snapping) | v0.2 |
+| Alt/Option+Cmd/Ctrl+C / V | Copy the look of the selected text / paste it onto the selected texts (one undo step; also in the Edit menu and a text's context menu) | v0.7 |
+| Cmd/Ctrl+drag on the ruler | Move the playhead with snapping flipped | v0.7 |
+| Cmd/Ctrl+T | Add a text over the clip at the playhead, as long as the clip (selected; typing replaces the placeholder) | M5 |
 | Mouse wheel / trackpad over the timeline | Scroll the timeline sideways; one wheel notch = 15 % of the visible width at any zoom, a trackpad follows the fingers 1:1 (dragging never scrolls; it moves, trims or scrubs) | v0.4 |
 | Alt/Option + mouse wheel / trackpad over the timeline | Zoom the timeline around the pointer | M8+ |
 | Alt/Option + mouse wheel / trackpad over the monitor | Zoom the monitor out / in (10-100 % of Fit, also in transform mode); never changed automatically, not saved | v0.5 |
@@ -90,6 +92,7 @@ While the monitor shows the transform handles (one photo clip selected, Transfor
 | ↑ / ↓ (text lane) | Previous / next text, selected, playhead to its start; Shift extends the selection, Cmd/Ctrl moves the focus only (as for clips) | Audit |
 | Alt/Option + ← / → (texts selected, text lane) | Move the selected texts one frame earlier / later; with Shift ten frames (one undo step) | Audit |
 | Cmd/Ctrl+A (text lane) | Select all texts | Audit |
+| ↑ / ↓, Page Up / Page Down (duration field) | One step, ten steps longer / shorter; Enter applies what is typed, Escape puts the old value back | v0.7.0 |
 | Shift+click on a text | Select the texts from the anchor to this one | Audit |
 | Start field in the inspector (text selected) | Type when the text starts | Audit |
 | Enter / Space (text lane) | Select the focused text; Enter again edits it in place | M5 |

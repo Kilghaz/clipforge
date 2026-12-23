@@ -3,7 +3,7 @@
 Status: audited 2026-09-24
 Implementation: `crates/app/ui/editor.slint` → `ValueSlider` (wraps `std:Slider` from `std-widgets.slint`; the timeline zoom slider in the transport bar uses a bare `std:Slider` and is covered in the behaviour rows below)
 Gallery rows: "Section + ValueSlider (inspector form), 280 px wide; EmptyState; DialogButtons Windows / macOS" and the bare `Slider` in "SearchField empty / with text / disabled; std ComboBox, CheckBox, Slider, ProgressIndicator at control-height" in `crates/app/ui/gallery.slint`
-Used in: inspector "Photo duration" (0.5–20 s, step 0.5), "Volume" (0–100 %, step 5, disabled while muted; capped at the source level since 2026-09-29), "Transition duration" (0.2–3 s, step 0.1, disabled for "Cut")
+Used in: inspector "Volume" and "Music volume" (0–100 %, step 5, disabled while muted; capped at the source level since 2026-09-29). Durations moved to `DurationField` on 2026-12-23 ([card](duration-field.md)): users wanted exact values. The rows below still mention them as audited.
 
 ## References (read, not remembered)
 

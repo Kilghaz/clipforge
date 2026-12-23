@@ -445,6 +445,14 @@ impl TextItem {
         }
     }
 
+    /// Whether the item is shown in full at `t`: no entrance or exit is
+    /// running, so it looks the same until one starts.
+    #[must_use]
+    pub fn is_still_at(&self, t: Ticks) -> bool {
+        let phase = self.phase_at(t);
+        phase.enter.1 >= 1.0 && phase.exit.1 >= 1.0
+    }
+
     /// Checks value ranges.
     pub fn validate(&self) -> Result<(), String> {
         if self.duration < Self::MIN_DURATION {

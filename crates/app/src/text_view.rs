@@ -2,8 +2,9 @@
 //! lane layout, preview geometry and the drag gestures. No Slint here.
 
 use clipforge_core::text::{
-    FRAME_UNITS, MAX_LANES, TextItem, TextStyle, first_free_lane, lane_free,
+    FRAME_UNITS, MAX_LANES, TextAnimation, TextItem, TextStyle, first_free_lane, lane_free,
 };
+use clipforge_core::timeline::{Placement, frame_at, placements};
 use clipforge_core::{Clip, Ticks};
 
 use crate::editor_view::{ClipBox, x_at_time};
@@ -358,6 +359,90 @@ pub(crate) fn new_text_at(text: &str, start: Ticks, texts: &[TextItem]) -> TextI
     }
     item.lane = first_free_lane(texts, start, item.end());
     item
+}
+
+/// A new text fitted to the clip it is put on (the one showing at its
+/// start): it starts and ends with the clip. Over a gap or past the clips it
+/// keeps its own length. In `lane` if that is free, else the first free one.
+#[must_use]
+pub(crate) fn on_clip(
+    mut item: TextItem,
+    lane: Option<u8>,
+    clips: &[Clip],
+    texts: &[TextItem],
+) -> TextItem {
+    if let Some(p) = clip_at(clips, item.start) {
+        item.start = p.start;
+        item.duration = p.duration().max(TextItem::MIN_DURATION);
+    }
+    item.lane = lane
+        .filter(|l| lane_free(texts, *l, item.start, item.end(), &[]))
+        .unwrap_or_else(|| first_free_lane(texts, item.start, item.end()));
+    item
+}
+
+/// Where the clip showing at `t` sits (the incoming one in a transition).
+#[must_use]
+pub(crate) fn clip_at(clips: &[Clip], t: Ticks) -> Option<Placement> {
+    let at = frame_at(clips, t)?;
+    placements(clips).get(at.current.0).copied()
+}
+
+/// Px beside a clip that still mean the clip ("Add text here").
+const CLIP_REACH: f32 = 48.0;
+
+/// The start of the clip whose start or end is closest to strip x, when `x`
+/// lies beside the clips but within [`CLIP_REACH`] of one. `None` on a clip.
+#[must_use]
+pub(crate) fn clip_near(clips: &[Clip], boxes: &[ClipBox], x: f32) -> Option<Ticks> {
+    let distance = |b: &ClipBox| (b.x - x).max(x - (b.x + b.width)).max(0.0);
+    let (i, d) = boxes
+        .iter()
+        .map(distance)
+        .enumerate()
+        .min_by(|a, b| a.1.total_cmp(&b.1))?;
+    (d > 0.0 && d <= CLIP_REACH)
+        .then(|| placements(clips).get(i).map(|p| p.start))
+        .flatten()
+}
+
+/// How a text looks and moves, without its wording, time and place: what
+/// "Copy text style" takes and "Paste text style" gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TextLook {
+    style: TextStyle,
+    enter: TextAnimation,
+    exit: TextAnimation,
+}
+
+impl TextLook {
+    #[must_use]
+    pub(crate) fn of(text: &TextItem) -> TextLook {
+        TextLook {
+            style: text.style.clone(),
+            enter: text.enter,
+            exit: text.exit,
+        }
+    }
+
+    /// `SetTexts` entries giving the texts at `indices` this look; texts
+    /// that already have it are left out (empty: nothing to do).
+    #[must_use]
+    pub(crate) fn entries(&self, texts: &[TextItem], indices: &[usize]) -> Vec<(usize, TextItem)> {
+        indices
+            .iter()
+            .filter_map(|&i| {
+                let t = texts.get(i)?;
+                let after = TextItem {
+                    style: self.style.clone(),
+                    enter: self.enter,
+                    exit: self.exit,
+                    ..t.clone()
+                };
+                (after != *t).then_some((i, after))
+            })
+            .collect()
+    }
 }
 
 /// The texts from `a` to `b` in time order (both included): a Shift-click

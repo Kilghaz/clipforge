@@ -39,6 +39,8 @@ Decisions:
   over to it in the first half of the inner song and back in the second
   half, while the lane draws one X over the whole overlap (the mark says
   where both play, not how the two fades are shaped).
+- **Fades (v0.7, ADR-0027).** Fade in and Fade out apply to every song, except
+  at an end where it crossfades; the lane darkens towards the silent end.
 - **Split.** Cmd/Ctrl+B, "Split at playhead" in a song's context menu and in
   the Edit menu cut the selected songs under the playhead, else every song
   under the playhead, into two songs that play on seamlessly. The menu items

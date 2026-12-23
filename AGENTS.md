@@ -104,7 +104,8 @@ Tooling: Rust pinned in `rust-toolchain.toml`; `cargo install cargo-nextest carg
 
 ## Definition of done
 
-- Tests written and green on macOS and Windows CI.
+- Tests written; green locally on macOS and on Windows CI (no macOS CI
+  until 1.0, ADR-0028).
 - `cargo fmt`, `cargo clippy -D warnings`, `cargo deny check` clean.
 - New strings translated; new commands/jobs documented in
   `docs/ARCHITECTURE.md` if they add a concept.

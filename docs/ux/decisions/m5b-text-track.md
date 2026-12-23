@@ -56,6 +56,15 @@ cards become plain colour cards; the title text lives on the text track.
 
 ## Behaviour
 
+- **Length of a new text (v0.7):** a text added over a clip starts and ends
+  with that clip (in a transition: the incoming clip), however it is added
+  (Cmd/Ctrl+T, double-click, "Add text here", gallery). Over a gap it keeps
+  its own length.
+- **Copying the look (v0.7):** "Copy text style" / "Paste text style" (Edit
+  menu, a text's context menu, Alt+Cmd/Ctrl+C / V as in other editors) carry
+  font, size, bold / italic / underline, colour, alignment, box, shadow and
+  both animations. Wording, time, lane, position and width stay. Pasting onto
+  several texts is one undo step.
 - **Selection:** texts, clips and the music are separate selections; picking
   one clears the others. Click a text block on the lane or a visible text on
   the preview to select it; Shift / Ctrl / Cmd-click adds on the lane.
@@ -76,8 +85,9 @@ cards become plain colour cards; the title text lives on the text track.
   Ctrl/Cmd+T adds a text at the playhead.
 - **Timing on the lane:** drag a block to move it in time; drag its edges to
   change start or end (at least 0.2 s); one undo step each. Double-click on
-  empty lane space adds a 4 s text there.
-- **New text:** "Your text" at the playhead (or 0), 4 s, centred, default
+  empty lane space adds a text there.
+- **New text:** "Your text" at the playhead (at the end of the show: on the
+  last clip), as long as its clip, centred, default
   style, fade in and out; selected, and the inline editor opens so typing
   replaces the placeholder.
 - **Bulk:** inspector controls apply to all selected texts in one step; a

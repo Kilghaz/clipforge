@@ -29,11 +29,12 @@ cargo build --release -p clipforge-app && cargo packager --release -p clipforge-
 
 ## Running a CI build
 
-CI attaches a `.dmg` (macOS) and an NSIS installer (Windows) to every run on
-`main` (Actions → run → Artifacts). The builds are ad-hoc signed but not
-notarized, so both operating systems warn once:
+CI builds an NSIS installer (Windows) for every release on `main` (Actions →
+run → Artifacts, and the Releases page). There are no macOS builds from CI
+until 1.0 (ADR-0028). The builds are not signed by a known publisher, so the
+operating system warns once:
 
-- **macOS:** open the `.dmg`, drag ClipForge to Applications, start it once.
+- **macOS** (v0.6.3 and earlier, or a `.dmg` you built): open the `.dmg`, drag ClipForge to Applications, start it once.
   macOS says it cannot verify the app. Go to System Settings → Privacy &
   Security, scroll down, click "Open Anyway", confirm. Alternative from a
   terminal: `xattr -dr com.apple.quarantine /Applications/ClipForge.app`.

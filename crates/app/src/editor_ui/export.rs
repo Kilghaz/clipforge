@@ -95,6 +95,7 @@ impl Inner {
     /// Every way of quitting (window close, File > Exit, Cmd/Ctrl+Q): a
     /// running export asks first instead of running on without a window.
     pub(super) fn request_quit(&mut self) {
+        self.duration_finish();
         if self.export.is_some() {
             if let Some(w) = self.state() {
                 w.global::<EditorState>().set_quit_confirm_open(true);

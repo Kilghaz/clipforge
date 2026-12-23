@@ -299,10 +299,10 @@ Project.music: Music { songs: [Song { id, media, start, source_in, source_out }]
    music::song_spans(project, show_end)  songs where they sit (ADR-0025): gaps silent, equal-power
                                          crossfades per overlap (at most two at once), the whole
                                          arrangement looped from the last song's end, cut at the end
-   music::MusicEnvelope                  volume × fades (from the first song) × ducking under video sound
+   music::MusicEnvelope                  volume × ducking under video sound; each song's own fades and crossfades are SongSpan::level_at (ADR-0027)
    music::{move_songs, trim_song, split_songs, add_songs}  pure edits within the rules → SetMusic
 export::audio::Mixer(project, sources, from)
-   voices = video clips (transition cross-fades) + song spans (envelope × own crossfade), opened lazily
+   voices = video clips (transition cross-fades) + song spans (envelope × own fades and crossfades), opened lazily
    ├─ export: write_mix → WAV (streamed, cancellable) → ffmpeg
    └─ preview: player feed thread → cpal ring buffer
 ClipSource::Title { duration, background }   colour card on the video track

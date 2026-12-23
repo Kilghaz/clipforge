@@ -1,6 +1,6 @@
 import { Button, Palette } from "std-widgets.slint";
 import { LibraryPage, LibraryState, MediaCell, GridRow, InspectorInfo } from "library.slint";
-import { EditorPage, EditorState, TimelineClip, StripRect, InspectorSections, TextMotions, TransformView, TransformPoint } from "editor.slint";
+import { EditorPage, EditorState, DurationKind, MusicFadeView, TimelineClip, StripRect, InspectorSections, TextMotions, TransformView, TransformPoint } from "editor.slint";
 import { CropAreaWindow } from "crop_area_window.slint";
 import { RetouchWindow } from "retouch_window.slint";
 import { Shell } from "shell.slint";
@@ -15,7 +15,7 @@ import { ProjectsWindow, ProjectCard } from "projects_window.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, Title, Caption, BodyText, DialogFrame } from "components.slint";
 
-export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard, AboutWindow, ProjectSettingsWindow, CropAreaWindow, RetouchWindow, InspectorSections, Theme, TextMotions, TextGalleryState, TextBlockGroup, TextBlockTileData, GenerateMusicWindow, GenerateState, GeneratedTrack, TransformView, TransformPoint }
+export { LibraryState, MediaCell, GridRow, InspectorInfo, EditorState, DurationKind, MusicFadeView, TimelineClip, StripRect, Shell, GalleryWindow, ExportWindow, ExportState, SettingsWindow, ProjectsWindow, ProjectCard, AboutWindow, ProjectSettingsWindow, CropAreaWindow, RetouchWindow, InspectorSections, Theme, TextMotions, TextGalleryState, TextBlockGroup, TextBlockTileData, GenerateMusicWindow, GenerateState, GeneratedTrack, TransformView, TransformPoint }
 
 /// Strings Rust needs in the current UI language.
 export global Strings {
@@ -104,6 +104,8 @@ export component MainWindow inherits Window {
             MenuItem { title: @tr("Cut clips"); enabled: EditorState.selected-count > 0; activated => { EditorState.cut-clips(); } }
             MenuItem { title: @tr("Copy clips"); enabled: EditorState.selected-count > 0; activated => { EditorState.copy-clips(); } }
             MenuItem { title: @tr("Paste clips"); enabled: EditorState.can-paste-clips; activated => { EditorState.paste-clips(); } }
+            MenuItem { title: @tr("Copy text style"); shortcut: @keys(Control + Alt + "c"); enabled: EditorState.text-selected-count > 0; activated => { EditorState.copy-text-style(); } }
+            MenuItem { title: @tr("Paste text style"); shortcut: @keys(Control + Alt + "v"); enabled: EditorState.can-paste-text-style && EditorState.text-selected-count > 0; activated => { EditorState.paste-text-style(); } }
             MenuSeparator {}
             MenuItem { title: @tr("Select all clips"); enabled: EditorState.clip-count > 0; activated => { EditorState.select-all(); } }
             MenuItem { title: @tr("Sort selected clips by date"); enabled: EditorState.selected-count > 1; activated => { EditorState.sort-clips-by-date(); } }

@@ -510,6 +510,40 @@ mod tests {
         }
     }
 
+    /// A partly transparent PNG as the first photo was almost black in the
+    /// video: the GPU blended it, the preview did not.
+    #[test]
+    fn a_transparent_photo_renders_the_same_on_gpu_and_cpu() {
+        use clipforge_render::FrameRenderer;
+        let a = media_ref(fixture("photo_portrait.png"));
+        let mut p = Project::new();
+        Command::InsertClips {
+            entries: vec![(0, Clip::photo(a.id, Ticks::SECOND))],
+            media: vec![a],
+        }
+        .apply(&mut p)
+        .unwrap();
+        let s = FileSources::for_project(&p, Backends::new(None));
+        let mean = |r: &dyn FrameRenderer| {
+            let f = r.render(&p, Ticks::ZERO, RenderQuality::Preview, &s);
+            let sum: u64 = f
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| c[..3].iter().map(|v| u64::from(*v)).sum::<u64>())
+                .sum();
+            sum / (f.rgba.len() as u64 / 4 * 3)
+        };
+        let cpu = mean(&Compositor::new());
+        assert!(cpu > 30, "the picture shows: {cpu}");
+        let Some(gpu) = clipforge_render::GpuCompositor::new() else {
+            eprintln!("no GPU; skipping");
+            return;
+        };
+        assert!(mean(&gpu).abs_diff(cpu) <= 1, "{} != {cpu}", mean(&gpu));
+    }
+
     #[test]
     fn decodes_real_files_and_caches() {
         let a = media_ref(fixture("photo_landscape.jpg"));

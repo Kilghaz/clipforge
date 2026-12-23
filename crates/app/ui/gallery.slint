@@ -11,7 +11,7 @@ import { CellView, KindBadge, CleanedBadge, MediaCell, ListItemView, FolderView,
 import { BlurryPhotoList } from "export_window.slint";
 import { RetouchCanvas } from "retouch_window.slint";
 import { ProjectCardView } from "projects_window.slint";
-import { ClipView, ValueSlider, TimelineClip, TimelineStrip, EditorState, MusicLane, TextLane, TextOverlay, CollageSlots } from "editor.slint";
+import { ClipView, ValueSlider, DurationField, DurationKind, TimelineClip, TimelineStrip, EditorState, MusicLane, TextLane, TextOverlay, CollageSlots } from "editor.slint";
 
 component Row inherits VerticalLayout {
     in property <string> title;
@@ -486,25 +486,25 @@ export component GalleryWindow inherits Window {
             }
         }
         Row {
-            title: "MusicLane (40 px): back to back with a looped repeat and fade-out; a gap, an overlap with its crossfade, a trimmed song, one selected, a song past the end of the show, keyboard focus, drop marker; missing files (#43), one selected; empty (Add music… and Generate music…), empty at 330 px (narrow window); songs but no clips; a long song at a high zoom (drawn only in view)";
+            title: "MusicLane (40 px): back to back with a looped repeat, each song fading in and out; a gap, an overlap with its crossfade, a trimmed song, one selected, a song past the end of the show, keyboard focus, drop marker; missing files (#43), one selected; empty (Add music… and Generate music…), empty at 330 px (narrow window); songs but no clips; a long song at a high zoom (drawn only in view)";
             VerticalLayout {
                 spacing: Theme.space-s;
                 MusicLane {
                     width: 560px; height: Theme.bar-height; viewport-width: 560px; song-count: 2;
                     blocks: [{ index: 0, x: 0, width: 240, title: "Sunny road.mp3" }, { index: 1, x: 240, width: 180, title: "Evening.m4a" }, { index: -1, x: 420, width: 140, title: "Sunny road.mp3", repeat: true }];
-                    fade-x: 480; end-x: 560; show-end-x: 560; songs-end-x: 420;
+                    fades: [{ x: 160, width: 80 }, { x: 240, width: 40, rising: true }, { x: 340, width: 80 }, { x: 480, width: 80 }]; show-end-x: 560; songs-end-x: 420;
                 }
                 MusicLane {
                     width: 560px; height: Theme.bar-height; viewport-width: 560px; song-count: 3; selected-count: 1; show-focus: true;
                     blocks: [{ index: 0, x: 40, width: 200, title: "Sunny road.mp3" }, { index: 1, x: 190, width: 150, title: "Evening (trimmed).m4a", selected: true, lead: 50 }, { index: 2, x: 400, width: 160, title: "Past the end.flac" }];
                     crossfades: [{ x: 190, width: 50 }];
-                    fade-x: 380; end-x: 480; show-end-x: 480; songs-end-x: 560; drop-x: 360;
+                    fades: [{ x: 40, width: 40, rising: true }, { x: 280, width: 60 }, { x: 400, width: 80 }]; show-end-x: 480; songs-end-x: 560; drop-x: 360;
                 }
                 // #43: the middle song's file is missing (one unselected, one selected).
                 MusicLane {
                     width: 560px; height: Theme.bar-height; viewport-width: 560px; song-count: 3; selected-count: 1;
                     blocks: [{ index: 0, x: 0, width: 180, title: "Sunny road.mp3" }, { index: 1, x: 180, width: 200, title: "Waves.flac", missing: true, missing-path: "D:\\Music\\Waves.flac" }, { index: 2, x: 380, width: 180, title: "Gone too.mp3", selected: true, missing: true, missing-path: "D:\\Music\\Gone too.mp3" }];
-                    fade-x: 500; end-x: 560; show-end-x: 560; songs-end-x: 560;
+                    fades: [{ x: 500, width: 60 }]; show-end-x: 560; songs-end-x: 560;
                 }
                 MusicLane { width: 560px; height: Theme.bar-height; viewport-width: 560px; song-count: 0; }
                 MusicLane { width: 330px; height: Theme.bar-height; viewport-width: 330px; song-count: 0; }
@@ -516,7 +516,7 @@ export component GalleryWindow inherits Window {
                         // 16,000 px: the 2x gallery renderer's own limit.
                         x: 0; y: 0; width: 16000px; height: Theme.bar-height; viewport-width: 560px; song-count: 1; selected-count: 1;
                         blocks: [{ index: 0, x: 40, width: 15900, title: "Long song.mp3", selected: true }];
-                        fade-x: 15340; end-x: 15940; show-end-x: 2400; songs-end-x: 15940;
+                        fades: [{ x: 15340, width: 600 }]; show-end-x: 2400; songs-end-x: 15940;
                     }
                 }
             }
@@ -557,6 +557,13 @@ export component GalleryWindow inherits Window {
             }
         }
         Row {
+            title: "DurationField (inspector form), 248 px wide: default, hundredths, at the shortest, disabled";
+            DurationField { width: 248px; kind: DurationKind.photo; value: 4; label: "Photo duration"; }
+            DurationField { width: 248px; kind: DurationKind.transition; value: 1.25; maximum: 10; step: 0.1; label: "Transition duration"; }
+            DurationField { width: 248px; kind: DurationKind.music-fade-in; value: 0; minimum: 0; label: "Fade in"; }
+            DurationField { width: 248px; kind: DurationKind.transition; value: 1; enabled: false; label: "Transition duration"; }
+        }
+        Row {
             title: "Section + ValueSlider (inspector form), 280 px wide; EmptyState; DialogButtons Windows / macOS";
             Rectangle {
                 width: 280px;
@@ -566,7 +573,7 @@ export component GalleryWindow inherits Window {
                     spacing: Theme.space-xl;
                     Section {
                         title: "Photo duration";
-                        ValueSlider { minimum: 0.5; maximum: 20; step: 0.5; value: 4; value-text: "4 s"; label: "Photo duration"; }
+                        DurationField { kind: DurationKind.photo; value: 4; label: "Photo duration"; }
                         ChoiceGroup { label: "Photo duration presets"; options: ["2 s", "3 s", "4 s", "5 s", "8 s"]; selected-index: 2; }
                     }
                     Section {
